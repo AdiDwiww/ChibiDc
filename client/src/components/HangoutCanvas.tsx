@@ -5,10 +5,14 @@ import {
   CAMERA_VIEW_CLOSEUP,
   CAMERA_VIEW_NORMAL,
   CAMPFIRE_POS,
+  COOP_PROPS,
+  CROP_DEFS,
   findBedAtGrid,
   findClickableSpotAtGrid,
   findNearestInteractable,
   findStationAtGrid,
+  FISH_POND_PROP,
+  GARDEN_PLOTS,
   getDistanceToPool,
   getFloorSurfaceAtGrid,
   getZoneAtGrid,
@@ -17,6 +21,7 @@ import {
   isInPoolWater,
   isPointNearRadio,
   isRadioAtGrid,
+  KITCHEN_PROPS,
   MAJOR_GIFT_ITEMS,
   MAP_ZONES,
   pickBestSeat,
@@ -25,6 +30,7 @@ import {
   ROOM_STATIONS,
   ROOM_WIDTH,
   SCREEN_MOVE_SPEED,
+  SHOWER_BOOTHS,
   SLOTS,
   SPRITE_HEIGHT,
   STATION_LIST,
@@ -45,10 +51,16 @@ import {
   renderApartmentWorldFrame,
   type ClickMarker,
   type RenderableCat,
+  type RenderableChicken,
   type RenderablePlayer,
 } from '../engine/roomRenderer';
 import { soundManager } from '../engine/soundManager';
-import type { CatPettedEvent, PlayerSocialEvent } from '../services/socket';
+import type {
+  CatPettedEvent,
+  CoopFedEvent,
+  FishCaughtEvent,
+  PlayerSocialEvent,
+} from '../services/socket';
 import type {
   ActiveInteraction,
   CameraZoomMode,
@@ -56,6 +68,7 @@ import type {
   CatState,
   CharacterState,
   ChatBubble,
+  CoLivingState,
   Direction,
   FloatingEmote,
   GiftedStatus,
@@ -80,11 +93,33 @@ export type ContextActionTarget =
   | { kind: 'bed'; id: SlotId; label: string; icon: string; color: string; isWake: boolean }
   | { kind: 'cat'; id: CatId; name: string; label: string; icon: string; color: string }
   | { kind: 'radio'; id: 'radio'; label: string; icon: string; color: string }
+  | { kind: 'fridge'; id: 'fridge'; label: string; icon: string; color: string }
+  | { kind: 'stove'; id: 'stove'; label: string; icon: string; color: string }
+  | { kind: 'shower'; id: 'shower_1' | 'shower_2'; label: string; icon: string; color: string }
+  | {
+      kind: 'garden';
+      id: number;
+      action: 'plant' | 'water' | 'harvest' | 'growing';
+      label: string;
+      icon: string;
+      color: string;
+    }
+  | { kind: 'coop_feed'; id: 'coop_feed'; label: string; icon: string; color: string }
+  | { kind: 'coop_nest'; id: 'coop_nest'; eggs: number; label: string; icon: string; color: string }
+  | {
+      kind: 'fish_pond';
+      id: 'fish_pond';
+      phase: 'idle' | 'casting' | 'bite';
+      label: string;
+      icon: string;
+      color: string;
+    }
   | { kind: 'player'; id: string; nickname: string; label: string; icon: string; color: string };
 
 interface HangoutCanvasProps {
   players: PlayerState[];
   cats: CatState[];
+  coLiving: CoLivingState | null;
   selfId: string | null;
   chatBubbles: Map<string, ChatBubble>;
   giftedStatuses: Map<string, GiftedStatus>;
@@ -97,9 +132,13 @@ interface HangoutCanvasProps {
   touchMode: boolean;
   teleportNonce: number;
   quickModeCommand: QuickModeCommand | null;
+  cookingAnimTrigger: { nonce: number; active: boolean } | null;
   lastJumpEvent: { nonce: number; playerId: string } | null;
   lastSocialEvent: (PlayerSocialEvent & { nonce: number }) | null;
   lastCatPetEvent: (CatPettedEvent & { nonce: number }) | null;
+  lastCoopFedEvent: (CoopFedEvent & { nonce: number }) | null;
+  lastFishCaughtEvent: (FishCaughtEvent & { nonce: number }) | null;
+  roomNotice: string | null;
   onLocalMove: (
     gx: number,
     gy: number,
@@ -115,6 +154,15 @@ interface HangoutCanvasProps {
   onToggleWeather: () => void;
   onToggleBgm: () => void;
   onSendEmote: (emote: string) => void;
+  onOpenFridge: () => void;
+  onOpenStove: () => void;
+  onOpenSeedPicker: (plotId: number) => void;
+  onWaterPlot: (plotId: number) => void;
+  onHarvestPlot: (plotId: number) => void;
+  onFeedCoop: () => void;
+  onCollectEggs: () => void;
+  onFinishFishing: () => void;
+  onShowerComplete: () => void;
 }
 
 interface WalkPlan {
@@ -125,6 +173,12 @@ interface WalkPlan {
   arrivalSleepBed?: SlotId;
   arrivalOpenRadio?: boolean;
   arrivalPetCat?: CatId;
+  arrivalOpenFridge?: boolean;
+  arrivalOpenStove?: boolean;
+  arrivalShowerId?: 'shower_1' | 'shower_2';
+  arrivalGardenPlotId?: number;
+  arrivalCoopAction?: 'feed' | 'collect';
+  arrivalFishPond?: boolean;
 }
 
 interface CameraState {
@@ -140,10 +194,10 @@ const JUMP_VELOCITY = 114;
 const JUMP_GRAVITY = 385;
 const CAT_MOVE_SPEED = 44;
 const CAM_CENTER_BOUNDS = {
-  minX: -410,
-  maxX: 410,
-  minY: 110,
-  maxY: 485,
+  minX: -480,
+  maxX: 480,
+  minY: 115,
+  maxY: 575,
 };
 
 function screenDeltaToIsoDir(sx: number, sy: number, prev: Direction): Direction {
@@ -157,6 +211,7 @@ function screenDeltaToIsoDir(sx: number, sy: number, prev: Direction): Direction
 export function HangoutCanvas({
   players,
   cats,
+  coLiving,
   selfId,
   chatBubbles,
   giftedStatuses,
@@ -169,9 +224,13 @@ export function HangoutCanvas({
   touchMode,
   teleportNonce,
   quickModeCommand,
+  cookingAnimTrigger,
   lastJumpEvent,
   lastSocialEvent,
   lastCatPetEvent,
+  lastCoopFedEvent,
+  lastFishCaughtEvent,
+  roomNotice,
   onLocalMove,
   onLocalStateChange,
   onLocalJump,
@@ -181,6 +240,15 @@ export function HangoutCanvas({
   onToggleWeather,
   onToggleBgm,
   onSendEmote,
+  onOpenFridge,
+  onOpenStove,
+  onOpenSeedPicker,
+  onWaterPlot,
+  onHarvestPlot,
+  onFeedCoop,
+  onCollectEggs,
+  onFinishFishing,
+  onShowerComplete,
 }: HangoutCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -204,7 +272,9 @@ export function HangoutCanvas({
 
   const renderPlayersRef = useRef<Map<string, RenderablePlayer>>(new Map());
   const renderCatsRef = useRef<Map<CatId, RenderableCat>>(new Map());
+  const renderChickensRef = useRef<Map<string, RenderableChicken>>(new Map());
   const catPathsRef = useRef<Map<CatId, Array<{ gx: number; gy: number }>>>(new Map());
+  const coLivingRef = useRef<CoLivingState | null>(coLiving);
   const selfIdRef = useRef<string | null>(selfId);
   const emotesRef = useRef<FloatingEmote[]>(emotes);
   const activeInteractionsRef = useRef<ActiveInteraction[]>(activeInteractions);
@@ -212,6 +282,13 @@ export function HangoutCanvas({
   const weatherRef = useRef<WeatherMode>(weather);
   const bgmPlayingRef = useRef<boolean>(bgmPlaying);
   const zoomModeRef = useRef<CameraZoomMode>(zoomMode);
+
+  // State internal untuk animasi Mandi (3 dtk) & Mancing (cast -> bite -> reel)
+  const showerEndTimeRef = useRef<number>(0);
+  const fishingPhaseRef = useRef<'idle' | 'casting' | 'bite'>('idle');
+  const fishingBiteAtRef = useRef<number>(0);
+  const fishingAutoReelAtRef = useRef<number>(0);
+  const chickenCluckTimerRef = useRef<number>(6);
 
   const cameraRef = useRef<CameraState>({
     x: -240,
@@ -231,9 +308,14 @@ export function HangoutCanvas({
     geografi: 0.3,
     bahasa_inggris: 0.3,
     lounge: 0.12,
+    kitchen: 0.16,
+    bathroom: 0.16,
     terrace: 0,
     pool: 0,
     garden: 0,
+    farm: 0,
+    coop: 0,
+    fish_pond: 0,
   });
 
   const keysRef = useRef<Set<string>>(new Set());
@@ -250,11 +332,30 @@ export function HangoutCanvas({
   const onLocalJumpRef = useRef(onLocalJump);
   const onTriggerInteractRef = useRef(onTriggerInteract);
   const onPetCatRef = useRef(onPetCat);
+  const onOpenFridgeRef = useRef(onOpenFridge);
+  const onOpenStoveRef = useRef(onOpenStove);
+  const onOpenSeedPickerRef = useRef(onOpenSeedPicker);
+  const onWaterPlotRef = useRef(onWaterPlot);
+  const onHarvestPlotRef = useRef(onHarvestPlot);
+  const onFeedCoopRef = useRef(onFeedCoop);
+  const onCollectEggsRef = useRef(onCollectEggs);
+  const onFinishFishingRef = useRef(onFinishFishing);
+  const onShowerCompleteRef = useRef(onShowerComplete);
   onLocalMoveRef.current = onLocalMove;
   onLocalStateChangeRef.current = onLocalStateChange;
   onLocalJumpRef.current = onLocalJump;
   onTriggerInteractRef.current = onTriggerInteract;
   onPetCatRef.current = onPetCat;
+  onOpenFridgeRef.current = onOpenFridge;
+  onOpenStoveRef.current = onOpenStove;
+  onOpenSeedPickerRef.current = onOpenSeedPicker;
+  onWaterPlotRef.current = onWaterPlot;
+  onHarvestPlotRef.current = onHarvestPlot;
+  onFeedCoopRef.current = onFeedCoop;
+  onCollectEggsRef.current = onCollectEggs;
+  onFinishFishingRef.current = onFinishFishing;
+  onShowerCompleteRef.current = onShowerComplete;
+  coLivingRef.current = coLiving;
 
   const [stageLayout, setStageLayout] = useState<{
     width: number;
@@ -387,6 +488,8 @@ export function HangoutCanvas({
         existing.isSpeaking = p.isSpeaking;
         existing.discordUserId = p.discordUserId;
         existing.heldItemId = p.heldItemId ?? null;
+        existing.hunger = p.hunger ?? existing.hunger ?? 85;
+        existing.hygiene = p.hygiene ?? existing.hygiene ?? 85;
 
         if (!isSelf) {
           existing.x = p.x;
@@ -498,6 +601,75 @@ export function HangoutCanvas({
       soundManager.playGiftSparkle();
     }
   }, [lastSocialEvent]);
+
+  // Sinkronkan 3 Ekor Ayam Kandang dari server CoLivingState
+  useEffect(() => {
+    if (!coLiving) return;
+    const chMap = renderChickensRef.current;
+    for (const ch of coLiving.coop.chickens) {
+      const existing = chMap.get(ch.id);
+      if (!existing) {
+        chMap.set(ch.id, {
+          ...ch,
+          renderGx: ch.x,
+          renderGy: ch.y,
+          animTime: Math.random() * 4,
+        });
+      } else {
+        existing.x = ch.x;
+        existing.y = ch.y;
+        existing.targetX = ch.targetX;
+        existing.targetY = ch.targetY;
+        existing.direction = ch.direction;
+        existing.state = ch.state;
+      }
+    }
+  }, [coLiving]);
+
+  // Sinkronkan animasi memasak di kompor dari CookingModal
+  useEffect(() => {
+    if (!cookingAnimTrigger || !selfIdRef.current) return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self) return;
+    if (cookingAnimTrigger.active) {
+      self.state = 'cooking';
+      self.direction = KITCHEN_PROPS.stove.interactSpot.direction;
+      onLocalMoveRef.current(
+        Math.round(self.renderGx * 100) / 100,
+        Math.round(self.renderGy * 100) / 100,
+        self.direction,
+        'cooking',
+        null
+      );
+    } else if (self.state === 'cooking') {
+      self.state = 'idle';
+      onLocalMoveRef.current(
+        Math.round(self.renderGx * 100) / 100,
+        Math.round(self.renderGy * 100) / 100,
+        self.direction,
+        'idle',
+        null
+      );
+    }
+  }, [cookingAnimTrigger]);
+
+  // Partikel taburan jagung & hati saat siapa pun memberi pakan ayam
+  useEffect(() => {
+    if (!lastCoopFedEvent || !particlesRef.current) return;
+    const pt = gridToIso(
+      COOP_PROPS.trough.promptAnchor.gx,
+      COOP_PROPS.trough.promptAnchor.gy,
+      8
+    );
+    particlesRef.current.emitCornScatter(pt.x, pt.y);
+  }, [lastCoopFedEvent]);
+
+  // Partikel cipratan saat ikan berhasil ditarik dari kolam ikan
+  useEffect(() => {
+    if (!lastFishCaughtEvent || !particlesRef.current) return;
+    const bp = gridToIso(FISH_POND_PROP.bobberSpot.gx, FISH_POND_PROP.bobberSpot.gy, -3);
+    particlesRef.current.emitBigPoolSplash(bp.x, bp.y);
+  }, [lastFishCaughtEvent]);
 
   // Event mengelus kucing (hati ❤️ + hop senang + meow!)
   useEffect(() => {
@@ -709,7 +881,80 @@ export function HangoutCanvas({
     };
   };
 
+  const startShowerNow = (self: RenderablePlayer, showerId: 'shower_1' | 'shower_2') => {
+    const sh = SHOWER_BOOTHS.find((s) => s.id === showerId) ?? SHOWER_BOOTHS[0];
+    self.renderGx = sh.standSpot.gx;
+    self.renderGy = sh.standSpot.gy;
+    self.x = sh.standSpot.gx;
+    self.y = sh.standSpot.gy;
+    self.direction = sh.standSpot.direction;
+    self.state = 'shower';
+    self.sleepBedId = null;
+    walkPlanRef.current = null;
+    showerEndTimeRef.current = performance.now() + 3000;
+    soundManager.playShowerWater();
+    onLocalMoveRef.current(sh.standSpot.gx, sh.standSpot.gy, sh.standSpot.direction, 'shower', null);
+  };
+
+  const handleGardenPlotNow = (plotId: number) => {
+    const co = coLivingRef.current;
+    const plot = co?.garden.find((p) => p.id === plotId);
+    const meta = GARDEN_PLOTS.find((p) => p.id === plotId);
+    if (!meta) return;
+    const iso = gridToIso(meta.cx, meta.cy, 4);
+
+    if (!plot || !plot.crop) {
+      onOpenSeedPickerRef.current(plotId);
+      return;
+    }
+    const ready = Date.now() - plot.plantedAt >= plot.growDurationMs - 800;
+    if (ready) {
+      const cmeta = CROP_DEFS[plot.crop];
+      particlesRef.current?.emitHarvestBurst(iso.x, iso.y, cmeta.fruitColor);
+      onHarvestPlotRef.current(plotId);
+    } else if (!plot.watered) {
+      particlesRef.current?.emitWateringDrops(iso.x, iso.y);
+      onWaterPlotRef.current(plotId);
+    }
+  };
+
+  const startOrReelFishingNow = (self: RenderablePlayer) => {
+    if (fishingPhaseRef.current === 'bite') {
+      fishingPhaseRef.current = 'idle';
+      fishingBiteAtRef.current = 0;
+      fishingAutoReelAtRef.current = 0;
+      self.state = 'idle';
+      onLocalMoveRef.current(
+        Math.round(self.renderGx * 100) / 100,
+        Math.round(self.renderGy * 100) / 100,
+        self.direction,
+        'idle',
+        null
+      );
+      onFinishFishingRef.current();
+      return;
+    }
+    if (fishingPhaseRef.current === 'casting') return;
+
+    self.renderGx = FISH_POND_PROP.interactSpot.gx;
+    self.renderGy = FISH_POND_PROP.interactSpot.gy;
+    self.x = self.renderGx;
+    self.y = self.renderGy;
+    self.direction = FISH_POND_PROP.interactSpot.direction;
+    self.state = 'fishing';
+    self.sleepBedId = null;
+    walkPlanRef.current = null;
+
+    const now = performance.now();
+    fishingPhaseRef.current = 'casting';
+    fishingBiteAtRef.current = now + 3000 + Math.random() * 2000;
+    fishingAutoReelAtRef.current = 0;
+    soundManager.playFishCast();
+    onLocalMoveRef.current(self.x, self.y, self.direction, 'fishing', null);
+  };
+
   const executeContextTarget = (target: ContextActionTarget) => {
+    const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
     if (target.kind === 'station') {
       setShowRadioPanel(false);
       setSelectedSocialPlayerId(null);
@@ -725,6 +970,95 @@ export function HangoutCanvas({
     } else if (target.kind === 'radio') {
       setSelectedSocialPlayerId(null);
       navigateAndOpenRadio();
+    } else if (target.kind === 'fridge' && self) {
+      if (self.state === 'sleep') wakeFromBed(self);
+      const sp = KITCHEN_PROPS.fridge.interactSpot;
+      if (Math.hypot(self.renderGx - sp.gx, self.renderGy - sp.gy) <= 1.75) {
+        onOpenFridgeRef.current();
+      } else {
+        const path = findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalDirection: sp.direction, arrivalOpenFridge: true };
+          clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'stove' && self) {
+      if (self.state === 'sleep') wakeFromBed(self);
+      const sp = KITCHEN_PROPS.stove.interactSpot;
+      if (Math.hypot(self.renderGx - sp.gx, self.renderGy - sp.gy) <= 1.8) {
+        onOpenStoveRef.current();
+      } else {
+        const path = findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalDirection: sp.direction, arrivalOpenStove: true };
+          clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'shower' && self) {
+      if (self.state === 'sleep') wakeFromBed(self);
+      const sh = SHOWER_BOOTHS.find((s) => s.id === target.id) ?? SHOWER_BOOTHS[0];
+      if (Math.hypot(self.renderGx - sh.standSpot.gx, self.renderGy - sh.standSpot.gy) <= 1.55) {
+        startShowerNow(self, sh.id);
+      } else {
+        const path = findAStarPath(self.renderGx, self.renderGy, sh.standSpot.gx, sh.standSpot.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalDirection: sh.standSpot.direction, arrivalShowerId: sh.id };
+          clickMarkerRef.current = { gx: sh.standSpot.gx, gy: sh.standSpot.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'garden' && self) {
+      if (self.state === 'sleep') wakeFromBed(self);
+      const plotMeta = GARDEN_PLOTS.find((p) => p.id === target.id);
+      if (!plotMeta) return;
+      if (Math.hypot(self.renderGx - plotMeta.cx, self.renderGy - plotMeta.cy) <= 1.8) {
+        handleGardenPlotNow(plotMeta.id);
+      } else {
+        const path = findAStarPath(self.renderGx, self.renderGy, plotMeta.cx, plotMeta.cy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalGardenPlotId: plotMeta.id };
+          clickMarkerRef.current = { gx: plotMeta.cx, gy: plotMeta.cy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'coop_feed' && self) {
+      if (self.state === 'sleep') wakeFromBed(self);
+      const sp = COOP_PROPS.trough.interactSpot;
+      if (Math.hypot(self.renderGx - sp.gx, self.renderGy - sp.gy) <= 1.85) {
+        onFeedCoopRef.current();
+      } else {
+        const path = findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalDirection: sp.direction, arrivalCoopAction: 'feed' };
+          clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'coop_nest' && self) {
+      if (self.state === 'sleep') wakeFromBed(self);
+      const sp = COOP_PROPS.nest.interactSpot;
+      if (Math.hypot(self.renderGx - sp.gx, self.renderGy - sp.gy) <= 1.95) {
+        onCollectEggsRef.current();
+      } else {
+        const path = findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalDirection: sp.direction, arrivalCoopAction: 'collect' };
+          clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'fish_pond' && self) {
+      if (self.state === 'sleep') wakeFromBed(self);
+      if (fishingPhaseRef.current === 'bite') {
+        startOrReelFishingNow(self);
+        return;
+      }
+      const sp = FISH_POND_PROP.interactSpot;
+      if (Math.hypot(self.renderGx - sp.gx, self.renderGy - sp.gy) <= 1.65) {
+        startOrReelFishingNow(self);
+      } else {
+        const path = findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalDirection: sp.direction, arrivalFishPond: true };
+          clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
     } else if (target.kind === 'player') {
       soundManager.playUiPop();
       setShowRadioPanel(false);
@@ -939,6 +1273,8 @@ export function HangoutCanvas({
               ? 'swim'
               : 'walk';
             selfPlayer.sleepBedId = null;
+            showerEndTimeRef.current = 0;
+            fishingPhaseRef.current = 'idle';
             selfPlayer.x = selfPlayer.renderGx;
             selfPlayer.y = selfPlayer.renderGy;
           } else if (walkPlanRef.current && walkPlanRef.current.waypoints.length > 0) {
@@ -973,6 +1309,23 @@ export function HangoutCanvas({
                   selfPlayer.state = 'idle';
                   soundManager.playUiPop();
                   setShowRadioPanel(true);
+                } else if (plan.arrivalOpenFridge) {
+                  selfPlayer.state = 'idle';
+                  onOpenFridgeRef.current();
+                } else if (plan.arrivalOpenStove) {
+                  selfPlayer.state = 'idle';
+                  onOpenStoveRef.current();
+                } else if (plan.arrivalShowerId) {
+                  startShowerNow(selfPlayer, plan.arrivalShowerId);
+                } else if (typeof plan.arrivalGardenPlotId === 'number') {
+                  selfPlayer.state = 'idle';
+                  handleGardenPlotNow(plan.arrivalGardenPlotId);
+                } else if (plan.arrivalCoopAction) {
+                  selfPlayer.state = 'idle';
+                  if (plan.arrivalCoopAction === 'feed') onFeedCoopRef.current();
+                  else onCollectEggsRef.current();
+                } else if (plan.arrivalFishPond) {
+                  startOrReelFishingNow(selfPlayer);
                 } else if (plan.arrivalPetCat) {
                   selfPlayer.state = 'idle';
                   onPetCatRef.current(plan.arrivalPetCat);
@@ -1049,7 +1402,43 @@ export function HangoutCanvas({
             footstepTimerRef.current = 0.08;
           }
 
-          // Cek objek interaktif terdekat: bangun tidur -> stasiun / kasur -> Radio -> Kucing -> Teman dekat!
+          // Timer selesai Mandi (3 detik -> Bersih 100% + Sparkle!)
+          if (
+            selfPlayer.state === 'shower' &&
+            showerEndTimeRef.current > 0 &&
+            now >= showerEndTimeRef.current
+          ) {
+            showerEndTimeRef.current = 0;
+            selfPlayer.state = 'idle';
+            const cleanIso = gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 0);
+            particles.emitCleanSparkles(cleanIso.x, cleanIso.y);
+            onShowerCompleteRef.current();
+          }
+
+          // Timer siklus Mancing (3–5 dtk menunggu -> Bite '!' -> 2 dtk tarik otomatis jika santai!)
+          if (selfPlayer.state === 'fishing') {
+            if (
+              fishingPhaseRef.current === 'casting' &&
+              fishingBiteAtRef.current > 0 &&
+              now >= fishingBiteAtRef.current
+            ) {
+              fishingPhaseRef.current = 'bite';
+              fishingAutoReelAtRef.current = now + 2200;
+              soundManager.playFishBite();
+              const bp = gridToIso(FISH_POND_PROP.bobberSpot.gx, FISH_POND_PROP.bobberSpot.gy, -3);
+              particles.emitSwimSplash('fish_bite', bp.x, bp.y, 1);
+            } else if (
+              fishingPhaseRef.current === 'bite' &&
+              fishingAutoReelAtRef.current > 0 &&
+              now >= fishingAutoReelAtRef.current
+            ) {
+              startOrReelFishingNow(selfPlayer);
+            }
+          } else if (fishingPhaseRef.current !== 'idle') {
+            fishingPhaseRef.current = 'idle';
+          }
+
+          // Cek objek interaktif terdekat: bangun -> tarik pancing -> stasiun/kasur -> dapur/mandi/kebun/ayam/kolam -> radio/kucing/teman!
           let nextContext: ContextActionTarget | null = null;
           if (selfPlayer.state === 'sleep' && selfPlayer.sleepBedId) {
             const b = BED_SPOTS[selfPlayer.sleepBedId];
@@ -1060,6 +1449,15 @@ export function HangoutCanvas({
               icon: '☀️',
               color: '#bae6fd',
               isWake: true,
+            };
+          } else if (selfPlayer.state === 'fishing') {
+            nextContext = {
+              kind: 'fish_pond',
+              id: 'fish_pond',
+              phase: fishingPhaseRef.current,
+              label: fishingPhaseRef.current === 'bite' ? 'Tarik Kail! 🐟' : 'Menunggu Ikan...',
+              icon: fishingPhaseRef.current === 'bite' ? '🐟' : '🎣',
+              color: fishingPhaseRef.current === 'bite' ? '#facc15' : '#2dd4bf',
             };
           } else {
             const near = findNearestInteractable(selfPlayer.renderGx, selfPlayer.renderGy);
@@ -1080,58 +1478,211 @@ export function HangoutCanvas({
                 color: '#bae6fd',
                 isWake: false,
               };
-            } else if (isPointNearRadio(selfPlayer.renderGx, selfPlayer.renderGy)) {
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - KITCHEN_PROPS.fridge.interactSpot.gx,
+                selfPlayer.renderGy - KITCHEN_PROPS.fridge.interactSpot.gy
+              ) <= KITCHEN_PROPS.fridge.interactRadius
+            ) {
               nextContext = {
-                kind: 'radio',
-                id: 'radio',
-                label: 'Radio & Cuaca',
-                icon: '📻',
-                color: '#fde047',
+                kind: 'fridge',
+                id: 'fridge',
+                label: 'Buka Kulkas',
+                icon: '🧊',
+                color: '#86efac',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - KITCHEN_PROPS.stove.interactSpot.gx,
+                selfPlayer.renderGy - KITCHEN_PROPS.stove.interactSpot.gy
+              ) <= KITCHEN_PROPS.stove.interactRadius
+            ) {
+              nextContext = {
+                kind: 'stove',
+                id: 'stove',
+                label: 'Masak',
+                icon: '🍳',
+                color: '#fbbf24',
+              };
+            } else if (
+              SHOWER_BOOTHS.some(
+                (sh) =>
+                  Math.hypot(
+                    selfPlayer!.renderGx - sh.standSpot.gx,
+                    selfPlayer!.renderGy - sh.standSpot.gy
+                  ) <= 1.55
+              )
+            ) {
+              const nearestSh = SHOWER_BOOTHS.reduce((best, sh) =>
+                Math.hypot(
+                  selfPlayer!.renderGx - sh.standSpot.gx,
+                  selfPlayer!.renderGy - sh.standSpot.gy
+                ) <
+                Math.hypot(
+                  selfPlayer!.renderGx - best.standSpot.gx,
+                  selfPlayer!.renderGy - best.standSpot.gy
+                )
+                  ? sh
+                  : best
+              );
+              nextContext = {
+                kind: 'shower',
+                id: nearestSh.id,
+                label: 'Mandi (3 dtk)',
+                icon: '🚿',
+                color: '#7dd3fc',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - FISH_POND_PROP.interactSpot.gx,
+                selfPlayer.renderGy - FISH_POND_PROP.interactSpot.gy
+              ) <= FISH_POND_PROP.interactRadius
+            ) {
+              nextContext = {
+                kind: 'fish_pond',
+                id: 'fish_pond',
+                phase: 'idle',
+                label: 'Mancing',
+                icon: '🎣',
+                color: '#2dd4bf',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - COOP_PROPS.trough.interactSpot.gx,
+                selfPlayer.renderGy - COOP_PROPS.trough.interactSpot.gy
+              ) <= COOP_PROPS.trough.interactRadius
+            ) {
+              nextContext = {
+                kind: 'coop_feed',
+                id: 'coop_feed',
+                label: 'Beri Pakan Ayam',
+                icon: '🌽',
+                color: '#facc15',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - COOP_PROPS.nest.interactSpot.gx,
+                selfPlayer.renderGy - COOP_PROPS.nest.interactSpot.gy
+              ) <= COOP_PROPS.nest.interactRadius
+            ) {
+              const eggs = coLivingRef.current?.coop.eggsInNest ?? 0;
+              nextContext = {
+                kind: 'coop_nest',
+                id: 'coop_nest',
+                eggs,
+                label: eggs > 0 ? `Ambil Telur (${eggs})` : 'Sarang Telur (Kosong)',
+                icon: '🥚',
+                color: '#fde68a',
               };
             } else {
-              // Cek 2 kucing apartemen terdekat (Mochi / Oreo)
-              let nearCat: RenderableCat | null = null;
-              let nearCatDist = 1.85;
-              for (const cat of renderCatsRef.current.values()) {
-                const d = Math.hypot(selfPlayer.renderGx - cat.renderGx, selfPlayer.renderGy - cat.renderGy);
-                if (d < nearCatDist) {
-                  nearCatDist = d;
-                  nearCat = cat;
+              // Cek petak tanah Kebun Bersama terdekat (<= 1.45 tile)
+              let nearPlot: (typeof GARDEN_PLOTS)[number] | null = null;
+              let nearPlotD = 1.45;
+              for (const gp of GARDEN_PLOTS) {
+                const d = Math.hypot(selfPlayer.renderGx - gp.cx, selfPlayer.renderGy - gp.cy);
+                if (d < nearPlotD) {
+                  nearPlotD = d;
+                  nearPlot = gp;
                 }
               }
-              if (nearCat) {
-                nextContext = {
-                  kind: 'cat',
-                  id: nearCat.id,
-                  name: nearCat.name,
-                  label: `Elus ${nearCat.name}`,
-                  icon: '🐱',
-                  color: '#fda4af',
-                };
-              } else {
-                // Cek teman terdekat (<= 2.4 tile) untuk tombol aksi interaksi sosial cepat
-                let nearFriend: RenderablePlayer | null = null;
-                let nearFriendDist = 2.4;
-                for (const other of map.values()) {
-                  if (other.id === currentSelfId) continue;
-                  const d = Math.hypot(
-                    selfPlayer.renderGx - other.renderGx,
-                    selfPlayer.renderGy - other.renderGy
-                  );
-                  if (d < nearFriendDist) {
-                    nearFriendDist = d;
-                    nearFriend = other;
+              if (nearPlot) {
+                const st = coLivingRef.current?.garden.find((p) => p.id === nearPlot!.id);
+                if (!st || !st.crop) {
+                  nextContext = {
+                    kind: 'garden',
+                    id: nearPlot.id,
+                    action: 'plant',
+                    label: `Tanam Bibit (#${nearPlot.id + 1})`,
+                    icon: '🌱',
+                    color: '#4ade80',
+                  };
+                } else {
+                  const remMs = st.growDurationMs - (Date.now() - st.plantedAt);
+                  const cmeta = CROP_DEFS[st.crop];
+                  if (remMs <= 800) {
+                    nextContext = {
+                      kind: 'garden',
+                      id: nearPlot.id,
+                      action: 'harvest',
+                      label: `Panen ${cmeta.name}`,
+                      icon: cmeta.icon,
+                      color: '#fde047',
+                    };
+                  } else if (!st.watered) {
+                    nextContext = {
+                      kind: 'garden',
+                      id: nearPlot.id,
+                      action: 'water',
+                      label: `Siram ${cmeta.name}`,
+                      icon: '💧',
+                      color: '#38bdf8',
+                    };
+                  } else {
+                    nextContext = {
+                      kind: 'garden',
+                      id: nearPlot.id,
+                      action: 'growing',
+                      label: `${cmeta.name} (${Math.max(1, Math.ceil(remMs / 1000))}d)`,
+                      icon: cmeta.icon,
+                      color: '#86efac',
+                    };
                   }
                 }
-                if (nearFriend) {
+              } else if (isPointNearRadio(selfPlayer.renderGx, selfPlayer.renderGy)) {
+                nextContext = {
+                  kind: 'radio',
+                  id: 'radio',
+                  label: 'Radio & Cuaca',
+                  icon: '📻',
+                  color: '#fde047',
+                };
+              } else {
+                // Cek 2 kucing apartemen terdekat (Mochi / Oreo)
+                let nearCat: RenderableCat | null = null;
+                let nearCatDist = 1.85;
+                for (const cat of renderCatsRef.current.values()) {
+                  const d = Math.hypot(
+                    selfPlayer.renderGx - cat.renderGx,
+                    selfPlayer.renderGy - cat.renderGy
+                  );
+                  if (d < nearCatDist) {
+                    nearCatDist = d;
+                    nearCat = cat;
+                  }
+                }
+                if (nearCat) {
                   nextContext = {
-                    kind: 'player',
-                    id: nearFriend.id,
-                    nickname: nearFriend.nickname,
-                    label: `Interaksi ${nearFriend.nickname}`,
-                    icon: '🤝',
-                    color: '#67e8f9',
+                    kind: 'cat',
+                    id: nearCat.id,
+                    name: nearCat.name,
+                    label: `Elus ${nearCat.name}`,
+                    icon: '🐱',
+                    color: '#fda4af',
                   };
+                } else {
+                  let nearFriend: RenderablePlayer | null = null;
+                  let nearFriendDist = 2.4;
+                  for (const other of map.values()) {
+                    if (other.id === currentSelfId) continue;
+                    const d = Math.hypot(
+                      selfPlayer.renderGx - other.renderGx,
+                      selfPlayer.renderGy - other.renderGy
+                    );
+                    if (d < nearFriendDist) {
+                      nearFriendDist = d;
+                      nearFriend = other;
+                    }
+                  }
+                  if (nearFriend) {
+                    nextContext = {
+                      kind: 'player',
+                      id: nearFriend.id,
+                      nickname: nearFriend.nickname,
+                      label: `Interaksi ${nearFriend.nickname}`,
+                      icon: '🤝',
+                      color: '#67e8f9',
+                    };
+                  }
                 }
               }
             }
@@ -1258,6 +1809,40 @@ export function HangoutCanvas({
         } else if (p.state === 'swim' || nowInPool) {
           const isoPt = gridToIso(p.renderGx, p.renderGy, -4);
           particles.emitSwimSplash(p.id, isoPt.x, isoPt.y, dt);
+        } else if (p.state === 'shower') {
+          const isoPt = gridToIso(p.renderGx, p.renderGy, 4);
+          particles.emitShowerFoam(p.id, isoPt.x, isoPt.y, dt);
+        } else if (p.state === 'cooking') {
+          const stovePt = gridToIso(8.4, 20.6, 16);
+          particles.emitCookingSteam(stovePt.x, stovePt.y, dt);
+        }
+
+        // Efek awan hijau tipis jika karakter sedang kotor (Bersih < 25%, terlihat semua pemain)
+        if ((p.hygiene ?? 85) < 25) {
+          const isoPt = gridToIso(p.renderGx, p.renderGy, p.state === 'sleep' ? 6 : 0);
+          particles.emitStinkCloud(p.id, isoPt.x, isoPt.y, dt);
+        }
+      }
+
+      // Update gerak halus 3 Ekor Ayam di Kandang Ayam + cluck lembut saat dekat kandang
+      const chLerp = 1 - Math.exp(-3.8 * dt);
+      for (const ch of renderChickensRef.current.values()) {
+        ch.animTime += dt;
+        const dx = ch.targetX - ch.renderGx;
+        const dy = ch.targetY - ch.renderGy;
+        if (Math.hypot(dx, dy) > 0.04) {
+          ch.renderGx += dx * chLerp;
+          ch.renderGy += dy * chLerp;
+        }
+      }
+      if (selfPlayer) {
+        const dCoop = Math.hypot(selfPlayer.renderGx - 20.5, selfPlayer.renderGy - 36.8);
+        if (dCoop < 5.2) {
+          chickenCluckTimerRef.current -= dt;
+          if (chickenCluckTimerRef.current <= 0) {
+            chickenCluckTimerRef.current = 11 + Math.random() * 8;
+            soundManager.playChickenCluck();
+          }
         }
       }
 
@@ -1353,7 +1938,7 @@ export function HangoutCanvas({
         : gridToIso(20, 15, 12);
 
       const minCamY = Math.max(CAM_CENTER_BOUNDS.minY, cam.h / 2 + 14);
-      const maxCamY = Math.min(CAM_CENTER_BOUNDS.maxY, 622 - cam.h / 2);
+      const maxCamY = Math.min(CAM_CENTER_BOUNDS.maxY, 712 - cam.h / 2);
       const clampedX = Math.max(CAM_CENTER_BOUNDS.minX, Math.min(CAM_CENTER_BOUNDS.maxX, focusPos.x));
       const clampedY = Math.max(minCamY, Math.min(maxCamY, focusPos.y));
       const desiredX = clampedX - cam.w / 2;
@@ -1393,6 +1978,22 @@ export function HangoutCanvas({
         highlightBox = { box: bd.footprint, color: '#bae6fd' };
       } else if (promptTarget?.kind === 'radio') {
         highlightBox = { box: RADIO_PROP.footprint, color: '#fde047' };
+      } else if (promptTarget?.kind === 'fridge') {
+        highlightBox = { box: KITCHEN_PROPS.fridge.footprint, color: '#86efac' };
+      } else if (promptTarget?.kind === 'stove') {
+        highlightBox = { box: KITCHEN_PROPS.stove.footprint, color: '#fbbf24' };
+      } else if (promptTarget?.kind === 'shower') {
+        const sh = SHOWER_BOOTHS.find((s) => s.id === promptTarget.id);
+        if (sh) highlightBox = { box: sh.footprint, color: '#7dd3fc' };
+      } else if (promptTarget?.kind === 'garden') {
+        const gp = GARDEN_PLOTS.find((g) => g.id === promptTarget.id);
+        if (gp) highlightBox = { box: gp.footprint, color: promptTarget.color };
+      } else if (promptTarget?.kind === 'coop_feed') {
+        highlightBox = { box: COOP_PROPS.trough.footprint, color: '#facc15' };
+      } else if (promptTarget?.kind === 'coop_nest') {
+        highlightBox = { box: COOP_PROPS.nest.footprint, color: '#fde68a' };
+      } else if (promptTarget?.kind === 'fish_pond') {
+        highlightBox = { box: FISH_POND_PROP.pierFootprint, color: '#2dd4bf' };
       }
 
       // 4. Render 5-Layer World ke offscreen canvas -> display canvas resolusi layar (smooth sub-pixel)
@@ -1417,6 +2018,11 @@ export function HangoutCanvas({
         offCanvas.width = offPxW;
         offCanvas.height = offPxH;
       }
+      const biteSet = new Set<string>();
+      if (currentSelfId && fishingPhaseRef.current === 'bite') {
+        biteSet.add(currentSelfId);
+      }
+
       const offCtx = offCanvas.getContext('2d')!;
       offCtx.setTransform(subScale, 0, 0, subScale, 0, 0);
       renderApartmentWorldFrame(
@@ -1427,6 +2033,9 @@ export function HangoutCanvas({
         offH,
         Array.from(map.values()),
         Array.from(renderCatsRef.current.values()),
+        Array.from(renderChickensRef.current.values()),
+        coLivingRef.current,
+        biteSet,
         currentSelfId,
         activeInteractionsRef.current,
         dims,
@@ -1593,6 +2202,27 @@ export function HangoutCanvas({
         } else if (promptTarget.kind === 'radio') {
           const ap = RADIO_PROP.promptAnchor;
           anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'fridge') {
+          const ap = KITCHEN_PROPS.fridge.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'stove') {
+          const ap = KITCHEN_PROPS.stove.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'shower') {
+          const sh = SHOWER_BOOTHS.find((s) => s.id === promptTarget.id);
+          if (sh) anchor = gridToIso(sh.promptAnchor.gx, sh.promptAnchor.gy, sh.promptAnchor.gz);
+        } else if (promptTarget.kind === 'garden') {
+          const gp = GARDEN_PLOTS.find((g) => g.id === promptTarget.id);
+          if (gp) anchor = gridToIso(gp.promptAnchor.gx, gp.promptAnchor.gy, gp.promptAnchor.gz);
+        } else if (promptTarget.kind === 'coop_feed') {
+          const ap = COOP_PROPS.trough.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'coop_nest') {
+          const ap = COOP_PROPS.nest.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'fish_pond') {
+          const ap = FISH_POND_PROP.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
         } else if (promptTarget.kind === 'cat') {
           const c = renderCatsRef.current.get(promptTarget.id);
           if (c) anchor = gridToIso(c.renderGx, c.renderGy, 20);
@@ -1712,7 +2342,7 @@ export function HangoutCanvas({
     }
 
     const { gx, gy } = isoToGrid(wx, wy);
-    // 2. Cek klik/hover pada Radio footprint
+    // 2. Cek klik/hover pada Radio, Kulkas, Kompor, Shower, Kebun, Ayam, & Kolam Ikan!
     if (isRadioAtGrid(gx, gy)) {
       return {
         kind: 'radio',
@@ -1721,6 +2351,90 @@ export function HangoutCanvas({
         icon: '📻',
         color: '#fde047',
       };
+    }
+
+    const inBox = (b: GridBox, pad = 0.16) =>
+      gx >= b.minX - pad && gx <= b.maxX + pad && gy >= b.minY - pad && gy <= b.maxY + pad;
+
+    if (inBox(KITCHEN_PROPS.fridge.footprint, 0.25)) {
+      return { kind: 'fridge', id: 'fridge', label: 'Buka Kulkas', icon: '🧊', color: '#86efac' };
+    }
+    if (inBox(KITCHEN_PROPS.stove.footprint, 0.22)) {
+      return { kind: 'stove', id: 'stove', label: 'Masak', icon: '🍳', color: '#fbbf24' };
+    }
+    for (const sh of SHOWER_BOOTHS) {
+      if (inBox(sh.footprint, 0.12)) {
+        return { kind: 'shower', id: sh.id, label: 'Mandi (3 dtk)', icon: '🚿', color: '#7dd3fc' };
+      }
+    }
+    if (inBox(COOP_PROPS.trough.footprint, 0.22)) {
+      return { kind: 'coop_feed', id: 'coop_feed', label: 'Beri Pakan Ayam', icon: '🌽', color: '#facc15' };
+    }
+    if (inBox(COOP_PROPS.nest.footprint, 0.22)) {
+      const eggs = coLivingRef.current?.coop.eggsInNest ?? 0;
+      return {
+        kind: 'coop_nest',
+        id: 'coop_nest',
+        eggs,
+        label: eggs > 0 ? `Ambil Telur (${eggs})` : 'Sarang Telur (Kosong)',
+        icon: '🥚',
+        color: '#fde68a',
+      };
+    }
+    if (inBox(FISH_POND_PROP.pierFootprint, 0.22) || inBox(FISH_POND_PROP.waterBounds, 0.1)) {
+      return {
+        kind: 'fish_pond',
+        id: 'fish_pond',
+        phase: fishingPhaseRef.current,
+        label: fishingPhaseRef.current === 'bite' ? 'Tarik Kail! 🐟' : 'Mancing',
+        icon: fishingPhaseRef.current === 'bite' ? '🐟' : '🎣',
+        color: fishingPhaseRef.current === 'bite' ? '#facc15' : '#2dd4bf',
+      };
+    }
+    for (const gp of GARDEN_PLOTS) {
+      if (inBox(gp.footprint, 0.08)) {
+        const st = coLivingRef.current?.garden.find((p) => p.id === gp.id);
+        if (!st || !st.crop) {
+          return {
+            kind: 'garden',
+            id: gp.id,
+            action: 'plant',
+            label: `Tanam Bibit (#${gp.id + 1})`,
+            icon: '🌱',
+            color: '#4ade80',
+          };
+        }
+        const remMs = st.growDurationMs - (Date.now() - st.plantedAt);
+        const cmeta = CROP_DEFS[st.crop];
+        if (remMs <= 800) {
+          return {
+            kind: 'garden',
+            id: gp.id,
+            action: 'harvest',
+            label: `Panen ${cmeta.name}`,
+            icon: cmeta.icon,
+            color: '#fde047',
+          };
+        }
+        if (!st.watered) {
+          return {
+            kind: 'garden',
+            id: gp.id,
+            action: 'water',
+            label: `Siram ${cmeta.name}`,
+            icon: '💧',
+            color: '#38bdf8',
+          };
+        }
+        return {
+          kind: 'garden',
+          id: gp.id,
+          action: 'growing',
+          label: `${cmeta.name} (${Math.max(1, Math.ceil(remMs / 1000))}d)`,
+          icon: cmeta.icon,
+          color: '#86efac',
+        };
+      }
     }
 
     // 3. Cek klik/hover pada salah satu 8 kasur tidur
@@ -1902,6 +2616,13 @@ export function HangoutCanvas({
               <span>📍</span>
               <span>{zoneBanner.icon}</span>
               <strong>{zoneBanner.label}</strong>
+            </div>
+          )}
+
+          {/* Notifikasi Ringan Co-Living (Panen, Mancing, Telur, Masak) */}
+          {roomNotice && (
+            <div className="coliving-notice-toast" role="status">
+              {roomNotice}
             </div>
           )}
 

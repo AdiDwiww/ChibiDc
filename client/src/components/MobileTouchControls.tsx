@@ -43,6 +43,48 @@ function getActionMeta(prompt: ContextActionTarget): { icon: string; label: stri
   if (prompt.kind === 'radio') {
     return { icon: '📻', label: 'Radio', color: '#fde047' };
   }
+  if (prompt.kind === 'fridge') {
+    return { icon: '🧊', label: 'Kulkas', color: '#86efac' };
+  }
+  if (prompt.kind === 'stove') {
+    return { icon: '🍳', label: 'Masak', color: '#fbbf24' };
+  }
+  if (prompt.kind === 'shower') {
+    return { icon: '🚿', label: 'Mandi', color: '#7dd3fc' };
+  }
+  if (prompt.kind === 'garden') {
+    const short =
+      prompt.action === 'plant'
+        ? 'Tanam'
+        : prompt.action === 'water'
+          ? 'Siram'
+          : prompt.action === 'harvest'
+            ? 'Panen'
+            : 'Tumbuh';
+    return { icon: prompt.icon, label: short, color: prompt.color };
+  }
+  if (prompt.kind === 'coop_feed') {
+    return { icon: '🌽', label: 'Pakan', color: '#facc15' };
+  }
+  if (prompt.kind === 'coop_nest') {
+    return {
+      icon: '🥚',
+      label: prompt.eggs > 0 ? `Telur (${prompt.eggs})` : 'Sarang',
+      color: '#fde68a',
+    };
+  }
+  if (prompt.kind === 'fish_pond') {
+    return {
+      icon: prompt.phase === 'bite' ? '🐟' : '🎣',
+      label:
+        prompt.phase === 'bite'
+          ? 'Tarik!'
+          : prompt.phase === 'casting'
+            ? 'Tunggu'
+            : 'Mancing',
+      color: prompt.phase === 'bite' ? '#facc15' : '#2dd4bf',
+    };
+  }
   if (prompt.kind === 'player') {
     return { icon: '🤝', label: prompt.nickname.slice(0, 9), color: '#a5f3fc' };
   }

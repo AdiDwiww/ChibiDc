@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MAP_ZONE_LIST, POOL_WATER_BOUNDS, SLOTS } from '../config/roomLayout';
+import { FISH_POND_PROP, MAP_ZONE_LIST, POOL_WATER_BOUNDS, SLOTS } from '../config/roomLayout';
 import type { MapZoneId, PlayerState } from '../types';
 
 interface MinimapRadarProps {
@@ -11,9 +11,9 @@ interface MinimapRadarProps {
 }
 
 const MAP_MIN_X = 4;
-const MAP_MAX_X = 36;
+const MAP_MAX_X = 43;
 const MAP_MIN_Y = 4;
-const MAP_MAX_Y = 35;
+const MAP_MAX_Y = 41;
 const SPAN_X = MAP_MAX_X - MAP_MIN_X;
 const SPAN_Y = MAP_MAX_Y - MAP_MIN_Y;
 
@@ -132,6 +132,16 @@ export function MinimapRadar({
               top: `${toPctY(POOL_WATER_BOUNDS.minY)}%`,
               width: `${((POOL_WATER_BOUNDS.maxX - POOL_WATER_BOUNDS.minX) / SPAN_X) * 100}%`,
               height: `${((POOL_WATER_BOUNDS.maxY - POOL_WATER_BOUNDS.minY) / SPAN_Y) * 100}%`,
+            }}
+          />
+
+          <div
+            className="minimap-water-rect fish-pond"
+            style={{
+              left: `${toPctX(FISH_POND_PROP.waterBounds.minX)}%`,
+              top: `${toPctY(FISH_POND_PROP.waterBounds.minY)}%`,
+              width: `${((FISH_POND_PROP.waterBounds.maxX - FISH_POND_PROP.waterBounds.minX) / SPAN_X) * 100}%`,
+              height: `${((FISH_POND_PROP.waterBounds.maxY - FISH_POND_PROP.waterBounds.minY) / SPAN_Y) * 100}%`,
             }}
           />
 

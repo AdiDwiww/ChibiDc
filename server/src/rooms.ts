@@ -4,12 +4,19 @@ import type {
   CatId,
   CatState,
   CharacterState,
+  ChickenState,
+  CoLivingState,
+  CookedDishEntry,
+  CropId,
   Direction,
+  FishCatchId,
   HairStyle,
   HeadAccessory,
+  IngredientId,
   OccupiedSlotsMap,
   OutfitStyle,
   PlayerState,
+  RecipeId,
   SlotId,
   SocialActionKind,
   WeatherMode,
@@ -60,6 +67,9 @@ const VALID_STATES = new Set<CharacterState>([
   'mode_chat',
   'mode_phone',
   'mode_relax',
+  'cooking',
+  'fishing',
+  'shower',
   'interact_ilkom_1',
   'interact_ilkom_2',
   'interact_ilkom_3',
@@ -69,6 +79,185 @@ const VALID_STATES = new Set<CharacterState>([
   'interact_geografi',
   'interact_bahasa_inggris',
 ]);
+
+const CROP_GROW_MS: Record<CropId, number> = {
+  tomat: 75_000,
+  bayam: 60_000,
+  jagung: 85_000,
+  stroberi: 90_000,
+  cabai: 70_000,
+};
+
+const CROP_LABELS: Record<CropId, { name: string; icon: string }> = {
+  tomat: { name: 'Tomat', icon: '🍅' },
+  bayam: { name: 'Bayam', icon: '🥬' },
+  jagung: { name: 'Jagung', icon: '🌽' },
+  stroberi: { name: 'Stroberi', icon: '🍓' },
+  cabai: { name: 'Cabai', icon: '🌶️' },
+};
+
+const VALID_CROPS = new Set<CropId>(['tomat', 'bayam', 'jagung', 'stroberi', 'cabai']);
+
+interface ServerRecipeRule {
+  id: RecipeId;
+  name: string;
+  icon: string;
+  hungerRestore: number;
+  requiresAnyFish?: boolean;
+  ingredients: Partial<Record<IngredientId, number>>;
+}
+
+export const SERVER_RECIPES: Record<RecipeId, ServerRecipeRule> = {
+  mie_telur: {
+    id: 'mie_telur',
+    name: 'Mie Telur Hangat',
+    icon: '🍜',
+    hungerRestore: 42,
+    ingredients: { mie: 1, telur: 1 },
+  },
+  nasi_goreng: {
+    id: 'nasi_goreng',
+    name: 'Nasi Goreng Pedas',
+    icon: '🍛',
+    hungerRestore: 58,
+    ingredients: { beras: 1, telur: 1, cabai: 1 },
+  },
+  ikan_bakar: {
+    id: 'ikan_bakar',
+    name: 'Ikan Bakar Kecap',
+    icon: '🐟',
+    hungerRestore: 56,
+    requiresAnyFish: true,
+    ingredients: { cabai: 1 },
+  },
+  sup_ikan: {
+    id: 'sup_ikan',
+    name: 'Sup Ikan Tomat',
+    icon: '🍲',
+    hungerRestore: 65,
+    requiresAnyFish: true,
+    ingredients: { tomat: 1, bayam: 1 },
+  },
+  udang_mentega: {
+    id: 'udang_mentega',
+    name: 'Udang Goreng Mentega',
+    icon: '🍤',
+    hungerRestore: 52,
+    ingredients: { udang: 1, jagung: 1 },
+  },
+  smoothie_stroberi: {
+    id: 'smoothie_stroberi',
+    name: 'Smoothie Stroberi',
+    icon: '🍓',
+    hungerRestore: 38,
+    ingredients: { stroberi: 1, susu: 1 },
+  },
+};
+
+const CHICKEN_ROAM_SPOTS: Array<{ x: number; y: number }> = [
+  { x: 18.0, y: 37.2 },
+  { x: 18.6, y: 38.2 },
+  { x: 19.4, y: 36.2 },
+  { x: 20.6, y: 35.8 },
+  { x: 21.8, y: 36.8 },
+  { x: 22.8, y: 37.4 },
+  { x: 23.4, y: 38.2 },
+  { x: 19.0, y: 36.7 },
+];
+
+const CHICKEN_FEED_SPOTS: Array<{ x: number; y: number }> = [
+  { x: 19.9, y: 37.1 },
+  { x: 20.8, y: 37.1 },
+  { x: 21.7, y: 37.9 },
+];
+
+interface CoLivingRuntime extends CoLivingState {
+  lastStapleRestockAt: number;
+}
+
+function createInitialCoLiving(): CoLivingRuntime {
+  const now = Date.now();
+  return {
+    garden: Array.from({ length: 8 }, (_, id) => ({
+      id,
+      crop: null,
+      plantedAt: 0,
+      growDurationMs: 0,
+      watered: false,
+    })),
+    coop: {
+      eggsInNest: 2,
+      nextEggAt: now + 68_000,
+      fedBoostUntil: 0,
+      chickens: [
+        {
+          id: 'putih',
+          colorTheme: 'white',
+          x: 18.8,
+          y: 36.9,
+          targetX: 18.8,
+          targetY: 36.9,
+          direction: 'down_right',
+          state: 'idle',
+        },
+        {
+          id: 'coklat',
+          colorTheme: 'brown',
+          x: 21.6,
+          y: 36.6,
+          targetX: 21.6,
+          targetY: 36.6,
+          direction: 'down_left',
+          state: 'peck',
+        },
+        {
+          id: 'krem',
+          colorTheme: 'cream',
+          x: 22.8,
+          y: 37.8,
+          targetX: 22.8,
+          targetY: 37.8,
+          direction: 'up_left',
+          state: 'idle',
+        },
+      ],
+    },
+    fridge: {
+      ingredients: {
+        mie: 4,
+        beras: 4,
+        susu: 4,
+        telur: 4,
+        tomat: 2,
+        bayam: 2,
+        jagung: 2,
+        stroberi: 2,
+        cabai: 2,
+        ikan_nila: 1,
+        ikan_mas: 1,
+        udang: 1,
+      },
+      cookedDishes: [],
+    },
+    lastStapleRestockAt: now,
+  };
+}
+
+function toPublicCoLiving(rt: CoLivingRuntime): CoLivingState {
+  return {
+    garden: rt.garden.map((p) => ({ ...p })),
+    coop: {
+      eggsInNest: rt.coop.eggsInNest,
+      nextEggAt: rt.coop.nextEggAt,
+      fedBoostUntil: rt.coop.fedBoostUntil,
+      chickens: rt.coop.chickens.map((c) => ({ ...c })),
+    },
+    fridge: {
+      ingredients: { ...rt.fridge.ingredients },
+      cookedDishes: rt.fridge.cookedDishes.map((d) => ({ ...d })),
+    },
+  };
+}
 
 export const SLOT_DISPLAY_NAMES: Record<SlotId, string> = {
   ilkom_1: 'Ilkom 1',
@@ -201,7 +390,7 @@ const CAT_WANDER_SPOTS: Array<{ x: number; y: number }> = [
   { x: 24.5, y: 11.8 },
   { x: 18.5, y: 22.4 },
   { x: 21.5, y: 22.4 },
-  { x: 28.0, y: 22.0 },
+  { x: 12.5, y: 22.0 },
   { x: 8.6, y: 28.0 },
   { x: 16.6, y: 29.0 },
   { x: 12.4, y: 8.3 },
@@ -283,7 +472,372 @@ export class RoomManager {
   private roomSlots = new Map<string, Map<SlotId, string>>();
   private roomWeather = new Map<string, WeatherMode>();
   private roomCats = new Map<string, CatRuntime[]>();
+  private roomCoLiving = new Map<string, CoLivingRuntime>();
   private socketToRoom = new Map<string, string>();
+
+  private ensureCoLiving(roomId: string): CoLivingRuntime {
+    let co = this.roomCoLiving.get(roomId);
+    if (!co) {
+      co = createInitialCoLiving();
+      this.roomCoLiving.set(roomId, co);
+    }
+    return co;
+  }
+
+  getRoomCoLiving(roomId: string): CoLivingState {
+    return toPublicCoLiving(this.ensureCoLiving(roomId));
+  }
+
+  updateStats(socketId: string, hunger: number, hygiene: number): PlayerState | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    if (Number.isFinite(hunger)) {
+      player.hunger = Math.max(0, Math.min(100, Math.round(hunger)));
+    }
+    if (Number.isFinite(hygiene)) {
+      player.hygiene = Math.max(0, Math.min(100, Math.round(hygiene)));
+    }
+    player.lastUpdated = Date.now();
+    return player;
+  }
+
+  plantPlot(
+    socketId: string,
+    plotId: number,
+    crop: CropId
+  ): { roomId: string; coLiving: CoLivingState; notice: string } | null {
+    const player = this.getPlayer(socketId);
+    if (!player || !VALID_CROPS.has(crop)) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    const plot = co.garden.find((p) => p.id === plotId);
+    if (!plot || plot.crop !== null) return null;
+
+    plot.crop = crop;
+    plot.plantedAt = Date.now();
+    plot.growDurationMs = CROP_GROW_MS[crop];
+    plot.watered = false;
+    plot.plantedBy = player.nickname;
+
+    const meta = CROP_LABELS[crop];
+    return {
+      roomId: player.roomId,
+      coLiving: toPublicCoLiving(co),
+      notice: `${meta.icon} ${player.nickname} menanam ${meta.name} di Kebun Bersama!`,
+    };
+  }
+
+  waterPlot(
+    socketId: string,
+    plotId: number
+  ): { roomId: string; coLiving: CoLivingState; notice: string } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    const plot = co.garden.find((p) => p.id === plotId);
+    if (!plot || !plot.crop || plot.watered) return null;
+
+    const now = Date.now();
+    const elapsed = Math.max(0, now - plot.plantedAt);
+    const remaining = plot.growDurationMs - elapsed;
+    if (remaining <= 1000) return null;
+
+    plot.growDurationMs = elapsed + Math.max(2000, Math.round(remaining * 0.6));
+    plot.watered = true;
+    const meta = CROP_LABELS[plot.crop];
+    return {
+      roomId: player.roomId,
+      coLiving: toPublicCoLiving(co),
+      notice: `💧 ${player.nickname} menyiram ${meta.name} (tumbuh 40% lebih cepat!)`,
+    };
+  }
+
+  harvestPlot(
+    socketId: string,
+    plotId: number
+  ): { roomId: string; coLiving: CoLivingState; crop: CropId; notice: string } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    const plot = co.garden.find((p) => p.id === plotId);
+    if (!plot || !plot.crop) return null;
+
+    const now = Date.now();
+    if (now - plot.plantedAt < plot.growDurationMs - 800) return null;
+
+    const harvestedCrop = plot.crop;
+    co.fridge.ingredients[harvestedCrop] = (co.fridge.ingredients[harvestedCrop] ?? 0) + 2;
+    plot.crop = null;
+    plot.plantedAt = 0;
+    plot.growDurationMs = 0;
+    plot.watered = false;
+    plot.plantedBy = undefined;
+
+    const meta = CROP_LABELS[harvestedCrop];
+    return {
+      roomId: player.roomId,
+      coLiving: toPublicCoLiving(co),
+      crop: harvestedCrop,
+      notice: `${meta.icon} ${player.nickname} panen 2 ${meta.name} → masuk Kulkas Bersama!`,
+    };
+  }
+
+  feedCoop(socketId: string): { roomId: string; coLiving: CoLivingState; notice: string } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    const now = Date.now();
+    co.coop.fedBoostUntil = now + 90_000;
+    const rem = co.coop.nextEggAt - now;
+    if (rem > 10_000) {
+      co.coop.nextEggAt = now + Math.max(8_000, Math.round(rem * 0.5));
+    }
+    co.coop.chickens.forEach((ch, idx) => {
+      const spot = CHICKEN_FEED_SPOTS[idx % CHICKEN_FEED_SPOTS.length];
+      ch.direction = directionFromDelta(spot.x - ch.x, spot.y - ch.y, ch.direction);
+      ch.targetX = spot.x;
+      ch.targetY = spot.y;
+      ch.state = 'peck';
+    });
+
+    return {
+      roomId: player.roomId,
+      coLiving: toPublicCoLiving(co),
+      notice: `🌽 ${player.nickname} memberi pakan ayam! Produksi telur makin cepat!`,
+    };
+  }
+
+  collectEggs(
+    socketId: string
+  ): { roomId: string; coLiving: CoLivingState; count: number; notice: string } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    if (co.coop.eggsInNest <= 0) return null;
+
+    const count = co.coop.eggsInNest;
+    co.coop.eggsInNest = 0;
+    const now = Date.now();
+    co.coop.nextEggAt = now + (now < co.coop.fedBoostUntil ? 36_000 : 68_000);
+    co.fridge.ingredients.telur = (co.fridge.ingredients.telur ?? 0) + count;
+
+    return {
+      roomId: player.roomId,
+      coLiving: toPublicCoLiving(co),
+      count,
+      notice: `🥚 ${player.nickname} mengambil ${count} Telur Segar → masuk Kulkas Bersama!`,
+    };
+  }
+
+  rollFishCatch(socketId: string): {
+    roomId: string;
+    player: PlayerState;
+    catchId: FishCatchId;
+    label: string;
+    icon: string;
+    isBoot: boolean;
+    coLiving: CoLivingState;
+    notice: string;
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    const r = Math.random();
+    let catchId: FishCatchId = 'ikan_nila';
+    let label = 'Ikan Nila';
+    let icon = '🐟';
+    let isBoot = false;
+
+    if (r < 0.38) {
+      catchId = 'ikan_nila';
+      label = 'Ikan Nila';
+      icon = '🐟';
+    } else if (r < 0.68) {
+      catchId = 'ikan_mas';
+      label = 'Ikan Mas';
+      icon = '🐠';
+    } else if (r < 0.9) {
+      catchId = 'udang';
+      label = 'Udang Segar';
+      icon = '🦐';
+    } else {
+      catchId = 'sepatu_bot';
+      label = 'Sepatu Bot Tua';
+      icon = '👢';
+      isBoot = true;
+    }
+
+    if (!isBoot) {
+      co.fridge.ingredients[catchId as IngredientId] =
+        (co.fridge.ingredients[catchId as IngredientId] ?? 0) + 1;
+    }
+
+    const notice = isBoot
+      ? `👢 ${player.nickname} mancing malah dapat Sepatu Bot Tua 😂`
+      : `${icon} ${player.nickname} menangkap ${label} → masuk Kulkas Bersama!`;
+
+    return {
+      roomId: player.roomId,
+      player,
+      catchId,
+      label,
+      icon,
+      isBoot,
+      coLiving: toPublicCoLiving(co),
+      notice,
+    };
+  }
+
+  cookRecipe(
+    socketId: string,
+    recipeId: RecipeId,
+    eatImmediately: boolean
+  ): {
+    roomId: string;
+    player: PlayerState;
+    recipe: ServerRecipeRule;
+    eatImmediately: boolean;
+    coLiving: CoLivingState;
+    notice: string;
+  } | null {
+    const player = this.getPlayer(socketId);
+    const recipe = SERVER_RECIPES[recipeId];
+    if (!player || !recipe) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    const inv = co.fridge.ingredients;
+
+    // Cek ketersediaan bahan
+    let fishToUse: 'ikan_nila' | 'ikan_mas' | null = null;
+    if (recipe.requiresAnyFish) {
+      if ((inv.ikan_nila ?? 0) >= 1) fishToUse = 'ikan_nila';
+      else if ((inv.ikan_mas ?? 0) >= 1) fishToUse = 'ikan_mas';
+      else return null;
+    }
+    for (const [ing, qty] of Object.entries(recipe.ingredients) as Array<[IngredientId, number]>) {
+      if ((inv[ing] ?? 0) < qty) return null;
+    }
+
+    // Kurangi bahan dari kulkas bersama
+    if (fishToUse) inv[fishToUse] = Math.max(0, (inv[fishToUse] ?? 0) - 1);
+    for (const [ing, qty] of Object.entries(recipe.ingredients) as Array<[IngredientId, number]>) {
+      inv[ing] = Math.max(0, (inv[ing] ?? 0) - qty);
+    }
+
+    let notice: string;
+    if (eatImmediately) {
+      player.hunger = Math.min(100, player.hunger + recipe.hungerRestore);
+      player.lastUpdated = Date.now();
+      notice = `${recipe.icon} ${player.nickname} memasak & menyantap ${recipe.name}!`;
+    } else {
+      const entry: CookedDishEntry = {
+        uid: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        recipeId,
+        cookedBy: player.nickname,
+        cookedAt: Date.now(),
+      };
+      co.fridge.cookedDishes.unshift(entry);
+      if (co.fridge.cookedDishes.length > 18) {
+        co.fridge.cookedDishes.length = 18;
+      }
+      notice = `${recipe.icon} ${player.nickname} memasak ${recipe.name} → disimpan di Kulkas Bersama!`;
+    }
+
+    return {
+      roomId: player.roomId,
+      player,
+      recipe,
+      eatImmediately,
+      coLiving: toPublicCoLiving(co),
+      notice,
+    };
+  }
+
+  eatFridgeDish(
+    socketId: string,
+    dishUid: string
+  ): {
+    roomId: string;
+    player: PlayerState;
+    recipe: ServerRecipeRule;
+    cookedBy: string;
+    coLiving: CoLivingState;
+    notice: string;
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player || !dishUid) return null;
+    const co = this.ensureCoLiving(player.roomId);
+    const idx = co.fridge.cookedDishes.findIndex((d) => d.uid === dishUid);
+    if (idx === -1) return null;
+
+    const [dish] = co.fridge.cookedDishes.splice(idx, 1);
+    const recipe = SERVER_RECIPES[dish.recipeId];
+    if (!recipe) return null;
+
+    player.hunger = Math.min(100, player.hunger + recipe.hungerRestore);
+    player.lastUpdated = Date.now();
+
+    return {
+      roomId: player.roomId,
+      player,
+      recipe,
+      cookedBy: dish.cookedBy,
+      coLiving: toPublicCoLiving(co),
+      notice: `${recipe.icon} ${player.nickname} menyantap ${recipe.name} buatan ${dish.cookedBy}!`,
+    };
+  }
+
+  tickAllRoomCoLiving(): Array<{ roomId: string; coLiving: CoLivingState }> {
+    const updates: Array<{ roomId: string; coLiving: CoLivingState }> = [];
+    const now = Date.now();
+
+    for (const [roomId, room] of this.rooms.entries()) {
+      if (room.size === 0) continue;
+      const co = this.ensureCoLiving(roomId);
+
+      // 1. Produksi telur di sarang ayam (max 6)
+      if (co.coop.eggsInNest < 6 && now >= co.coop.nextEggAt) {
+        co.coop.eggsInNest = Math.min(6, co.coop.eggsInNest + 1);
+        co.coop.nextEggAt = now + (now < co.coop.fedBoostUntil ? 36_000 : 68_000);
+      }
+
+      // 2. Gerakan 3 ekor ayam chibi di dalam kandang
+      const isFed = now < co.coop.fedBoostUntil;
+      co.coop.chickens.forEach((ch: ChickenState, idx: number) => {
+        ch.x = ch.targetX;
+        ch.y = ch.targetY;
+        const roll = Math.random();
+        if (isFed && roll < 0.65) {
+          const spot = CHICKEN_FEED_SPOTS[idx % CHICKEN_FEED_SPOTS.length];
+          ch.direction = directionFromDelta(spot.x - ch.x, spot.y - ch.y, ch.direction);
+          ch.targetX = spot.x;
+          ch.targetY = spot.y;
+          ch.state = 'peck';
+        } else if (roll < 0.6) {
+          const spot = CHICKEN_ROAM_SPOTS[Math.floor(Math.random() * CHICKEN_ROAM_SPOTS.length)];
+          ch.direction = directionFromDelta(spot.x - ch.x, spot.y - ch.y, ch.direction);
+          ch.targetX = spot.x;
+          ch.targetY = spot.y;
+          ch.state = 'walk';
+        } else if (roll < 0.85) {
+          ch.state = 'peck';
+        } else {
+          ch.state = 'idle';
+        }
+      });
+
+      // 3. Restock otomatis bahan pokok kulkas bersama secara pelan bila menipis (tiap 45 detik)
+      if (now - co.lastStapleRestockAt >= 45_000) {
+        co.lastStapleRestockAt = now;
+        const inv = co.fridge.ingredients;
+        if ((inv.mie ?? 0) < 3) inv.mie = (inv.mie ?? 0) + 1;
+        if ((inv.beras ?? 0) < 3) inv.beras = (inv.beras ?? 0) + 1;
+        if ((inv.susu ?? 0) < 3) inv.susu = (inv.susu ?? 0) + 1;
+        if ((inv.telur ?? 0) < 2) inv.telur = (inv.telur ?? 0) + 1;
+      }
+
+      updates.push({ roomId, coLiving: toPublicCoLiving(co) });
+    }
+    return updates;
+  }
 
   getRoomWeather(roomId: string): WeatherMode {
     return this.roomWeather.get(roomId) ?? 'clear';
@@ -476,6 +1030,7 @@ export class RoomManager {
     if (!this.roomCats.has(roomId)) {
       this.roomCats.set(roomId, createInitialCats());
     }
+    this.ensureCoLiving(roomId);
 
     const spawn = SLOT_SPAWN_SPOTS[assignedSlot];
     const player: PlayerState = {
@@ -489,6 +1044,8 @@ export class RoomManager {
       state: 'idle',
       sleepBedId: null,
       heldItemId: null,
+      hunger: 85,
+      hygiene: 85,
       isSpeaking: false,
       avatar,
       lastUpdated: Date.now(),
@@ -526,6 +1083,7 @@ export class RoomManager {
         this.roomSlots.delete(roomId);
         this.roomWeather.delete(roomId);
         this.roomCats.delete(roomId);
+        this.roomCoLiving.delete(roomId);
       }
     }
 
@@ -554,10 +1112,10 @@ export class RoomManager {
     if (!player) return null;
 
     if (Number.isFinite(x)) {
-      player.x = roundCoord(Math.max(3.6, Math.min(36.4, x)));
+      player.x = roundCoord(Math.max(3.6, Math.min(42.8, x)));
     }
     if (Number.isFinite(y)) {
-      player.y = roundCoord(Math.max(3.6, Math.min(35.4, y)));
+      player.y = roundCoord(Math.max(3.6, Math.min(41.2, y)));
     }
     if (VALID_DIRECTIONS.has(direction)) {
       player.direction = direction;

@@ -17,6 +17,8 @@ interface TopBarProps {
   connected: boolean;
   players: PlayerState[];
   selfId: string | null;
+  selfHunger: number;
+  selfHygiene: number;
   zoomMode: CameraZoomMode;
   touchMode: boolean;
   touchControlsMode: TouchControlsMode;
@@ -47,6 +49,9 @@ const STATE_LABEL: Record<PlayerState['state'], string> = {
   mode_chat: 'Ngobrol',
   mode_phone: 'Main HP',
   mode_relax: 'Santai ☀️',
+  cooking: 'Masak 🍳',
+  fishing: 'Mancing 🎣',
+  shower: 'Mandi 🚿',
   interact_ilkom_1: 'Ngoding',
   interact_ilkom_2: 'Ngoding',
   interact_ilkom_3: 'Desain/Kode',
@@ -77,6 +82,8 @@ export function TopBar({
   connected,
   players,
   selfId,
+  selfHunger,
+  selfHygiene,
   zoomMode,
   touchMode,
   touchControlsMode,
@@ -202,6 +209,36 @@ export function TopBar({
               </div>
             </div>
           )}
+        </div>
+
+        {/* 2 Bar Status Kompak: Lapar & Bersih */}
+        <div className="vital-bars-group" aria-label="Status Lapar dan Bersih">
+          <div
+            className={`vital-pill ${selfHunger < 25 ? 'low' : ''}`}
+            title={`Lapar: ${selfHunger}% — Masak atau ambil makanan di Kulkas Dapur Bersama`}
+          >
+            <span className="vital-icon">🍗</span>
+            <span className="vital-track">
+              <span
+                className="vital-fill hunger"
+                style={{ width: `${Math.max(0, Math.min(100, selfHunger))}%` }}
+              />
+            </span>
+            {!touchMode && <span className="vital-val">{selfHunger}</span>}
+          </div>
+          <div
+            className={`vital-pill ${selfHygiene < 25 ? 'low dirty' : ''}`}
+            title={`Bersih: ${selfHygiene}% — Mandi di Shower Kamar Mandi Bersama`}
+          >
+            <span className="vital-icon">🧼</span>
+            <span className="vital-track">
+              <span
+                className="vital-fill hygiene"
+                style={{ width: `${Math.max(0, Math.min(100, selfHygiene))}%` }}
+              />
+            </span>
+            {!touchMode && <span className="vital-val">{selfHygiene}</span>}
+          </div>
         </div>
       </div>
 

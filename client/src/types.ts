@@ -22,7 +22,17 @@ export type HairStyle =
 
 export type OutfitStyle = 'hoodie' | 'shirt' | 'cardigan' | 'lab_coat' | 'jacket';
 
-export type MapZoneId = SlotId | 'lounge' | 'terrace' | 'pool' | 'garden';
+export type MapZoneId =
+  | SlotId
+  | 'lounge'
+  | 'kitchen'
+  | 'bathroom'
+  | 'terrace'
+  | 'pool'
+  | 'garden'
+  | 'farm'
+  | 'coop'
+  | 'fish_pond';
 
 export type CharacterState =
   | 'idle'
@@ -32,6 +42,9 @@ export type CharacterState =
   | 'mode_chat'
   | 'mode_phone'
   | 'mode_relax'
+  | 'cooking'
+  | 'fishing'
+  | 'shower'
   | 'interact_ilkom_1'
   | 'interact_ilkom_2'
   | 'interact_ilkom_3'
@@ -99,6 +112,73 @@ export interface AudioSettings {
   bgmEnabled: boolean;
 }
 
+export type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
+
+export type IngredientId =
+  | 'mie'
+  | 'beras'
+  | 'susu'
+  | 'telur'
+  | CropId
+  | 'ikan_nila'
+  | 'ikan_mas'
+  | 'udang';
+
+export type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot';
+
+export type RecipeId =
+  | 'mie_telur'
+  | 'nasi_goreng'
+  | 'ikan_bakar'
+  | 'sup_ikan'
+  | 'udang_mentega'
+  | 'smoothie_stroberi';
+
+export interface GardenPlotState {
+  id: number;
+  crop: CropId | null;
+  plantedAt: number;
+  growDurationMs: number;
+  watered: boolean;
+  plantedBy?: string;
+}
+
+export interface ChickenState {
+  id: 'putih' | 'coklat' | 'krem';
+  colorTheme: 'white' | 'brown' | 'cream';
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  direction: Direction;
+  state: 'walk' | 'peck' | 'idle';
+}
+
+export interface CoopState {
+  eggsInNest: number;
+  nextEggAt: number;
+  fedBoostUntil: number;
+  chickens: ChickenState[];
+}
+
+export interface CookedDishEntry {
+  uid: string;
+  recipeId: RecipeId;
+  cookedBy: string;
+  cookedAt: number;
+}
+
+export interface FridgeState {
+  ingredients: Record<IngredientId, number>;
+  cookedDishes: CookedDishEntry[];
+}
+
+export interface CoLivingState {
+  garden: GardenPlotState[];
+  coop: CoopState;
+  fridge: FridgeState;
+}
+
 export interface AvatarConfig {
   slot: SlotId;
   hairStyle: HairStyle;
@@ -127,6 +207,8 @@ export interface PlayerState {
   state: CharacterState;
   sleepBedId?: SlotId | null;
   heldItemId?: SlotId | null;
+  hunger?: number; // 0..100
+  hygiene?: number; // 0..100
   isSpeaking: boolean;
   avatar: AvatarConfig;
   lastUpdated?: number;

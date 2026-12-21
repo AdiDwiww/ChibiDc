@@ -619,6 +619,145 @@ class SoundManager {
     this.playNoiseBurst('bandpass', 1800, 900, 2, 0.04, 0.18);
     this.playTone(480, 560, 0.07, 'square', 0.06, 0.02);
   }
+
+  // =========================================================================
+  // SFX TAHAP 2: KEBUN, MANCING, TERNAK AYAM, DAPUR & MAKAN, MANDI & LAPAR
+  // =========================================================================
+  public playGardenPlant(): void {
+    // Suara cangkul / tanah lembut saat menanam
+    this.playNoiseBurst('lowpass', 700, 240, 1.0, 0.11, 0.22);
+    this.playTone(135, 82, 0.09, 'triangle', 0.16, 0.01);
+    this.playNoiseBurst('bandpass', 950, 480, 1.2, 0.09, 0.14, 0.08);
+  }
+
+  public playGardenWater(): void {
+    // Bunyi siraman air watering can halus
+    for (let i = 0; i < 4; i++) {
+      const d = i * 0.075;
+      this.playNoiseBurst('bandpass', 1900 + i * 160, 1200, 1.3, 0.1, 0.14, d);
+      this.playTone(540 + i * 75, 760 + i * 80, 0.055, 'sine', 0.06, d + 0.01);
+    }
+  }
+
+  public playGardenHarvest(): void {
+    // Pop petik + chime cerah panen
+    this.playTone(340, 560, 0.06, 'sine', 0.16, 0);
+    this.playTone(587.33, 587.33, 0.16, 'triangle', 0.16, 0.05);
+    this.playTone(783.99, 783.99, 0.2, 'triangle', 0.15, 0.12);
+    this.playTone(1046.5, 1046.5, 0.26, 'sine', 0.14, 0.19);
+  }
+
+  public playFishCast(): void {
+    // Whoosh lempar joran + plop pelampung masuk air
+    this.playNoiseBurst('bandpass', 620, 1750, 1.3, 0.15, 0.16, 0);
+    this.playTone(420, 210, 0.08, 'sine', 0.16, 0.18);
+    this.playTone(230, 560, 0.075, 'sine', 0.14, 0.24);
+    this.playNoiseBurst('bandpass', 1100, 480, 1.4, 0.11, 0.14, 0.2);
+  }
+
+  public playFishBite(): void {
+    // Tanda ikan menggigit kail!
+    this.playTone(680, 960, 0.08, 'triangle', 0.2, 0);
+    this.playTone(960, 1180, 0.11, 'triangle', 0.2, 0.09);
+    this.playNoiseBurst('bandpass', 1300, 620, 1.2, 0.12, 0.15, 0.04);
+  }
+
+  public playFishReel(): void {
+    // Gulungan senar klik-klik cepat + cipratan tarik
+    for (let i = 0; i < 5; i++) {
+      this.playNoiseBurst('highpass', 2400, 1700, 2.4, 0.025, 0.14, i * 0.048);
+      this.playTone(520 + i * 55, 620 + i * 65, 0.03, 'triangle', 0.08, i * 0.048);
+    }
+    this.playNoiseBurst('bandpass', 1500, 520, 1.0, 0.22, 0.2, 0.16);
+  }
+
+  public playFishCatch(): void {
+    // Mini fanfare ceria saat dapat ikan/udang
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, n, 0.18 + (i === 3 ? 0.18 : 0), 'triangle', 0.17, i * 0.075);
+    });
+  }
+
+  public playFishBoot(): void {
+    // Bunyi "wah-wah" lucu saat dapat Sepatu Bot Tua
+    this.playTone(392, 370, 0.22, 'sawtooth', 0.09, 0);
+    this.playTone(349.23, 329.63, 0.22, 'sawtooth', 0.09, 0.22);
+    this.playTone(311.13, 240, 0.42, 'sawtooth', 0.095, 0.44);
+  }
+
+  public playChickenCluck(): void {
+    // Suara petok-petok ayam pixel imut
+    const jitter = 0.92 + Math.random() * 0.18;
+    this.playTone(620 * jitter, 980 * jitter, 0.055, 'triangle', 0.15, 0);
+    this.playTone(920 * jitter, 520 * jitter, 0.07, 'triangle', 0.14, 0.055);
+    this.playTone(590 * jitter, 880 * jitter, 0.05, 'triangle', 0.12, 0.15);
+    this.playTone(840 * jitter, 490 * jitter, 0.065, 'triangle', 0.11, 0.2);
+  }
+
+  public playEggPop(): void {
+    // Pop lucu + chime ringan ambil telur
+    this.playTone(340, 740, 0.075, 'sine', 0.19, 0);
+    this.playTone(784, 988, 0.12, 'triangle', 0.13, 0.065);
+  }
+
+  public playFridgeOpen(): void {
+    // Klik segel pintu kulkas + dengung ringan
+    this.playNoiseBurst('lowpass', 650, 260, 0.9, 0.1, 0.18, 0);
+    this.playTone(190, 260, 0.09, 'sine', 0.12, 0.02);
+    this.playNoiseBurst('bandpass', 1500, 900, 1.5, 0.07, 0.08, 0.06);
+  }
+
+  public playCookSizzle(): void {
+    // Suara tumisan / gorengan halus selama ~2.5 detik
+    for (let i = 0; i < 6; i++) {
+      const d = i * 0.38;
+      this.playNoiseBurst('highpass', 2600 + (i % 3) * 350, 1900, 1.0, 0.34, 0.085, d);
+      if (i % 2 === 0) {
+        this.playNoiseBurst('bandpass', 4200, 2800, 2.5, 0.05, 0.1, d + 0.12);
+      }
+    }
+  }
+
+  public playCookDing(): void {
+    // Ding cerah saat masakan matang
+    this.playTone(1318.5, 1318.5, 0.38, 'sine', 0.19, 0);
+    this.playTone(1760, 1760, 0.42, 'triangle', 0.14, 0.05);
+  }
+
+  public playEatMunch(): void {
+    // Kunyah ringan 3x + chime puas
+    for (let i = 0; i < 3; i++) {
+      const d = i * 0.14;
+      this.playNoiseBurst('bandpass', 1100 + i * 110, 520, 1.6, 0.07, 0.17, d);
+      this.playTone(230 + i * 22, 150, 0.055, 'triangle', 0.12, d);
+    }
+    this.playTone(659.25, 783.99, 0.18, 'sine', 0.12, 0.44);
+  }
+
+  public playStomachRumble(): void {
+    // Perut keroncongan sangat pelan & lucu (dipakai dengan cooldown panjang)
+    this.playTone(115, 74, 0.24, 'sine', 0.11, 0);
+    this.playTone(86, 128, 0.18, 'triangle', 0.08, 0.16);
+    this.playTone(110, 68, 0.22, 'sine', 0.09, 0.3);
+  }
+
+  public playShowerWater(): void {
+    // Guyuran air shower + gelembung busa lembut (~2.6 detik)
+    for (let i = 0; i < 5; i++) {
+      const d = i * 0.46;
+      this.playNoiseBurst('bandpass', 1850, 1350, 0.85, 0.48, 0.12, d);
+      this.playTone(540 + (i % 3) * 120, 860 + (i % 2) * 140, 0.07, 'sine', 0.06, d + 0.15);
+    }
+  }
+
+  public playCleanSparkle(): void {
+    // Sparkle chime segar saat selesai mandi (Bersih 100%)
+    const notes = [659.25, 783.99, 987.77, 1318.5, 1567.98];
+    notes.forEach((n, idx) => {
+      this.playTone(n, n * 1.01, 0.24, 'sine', 0.13, idx * 0.055);
+    });
+  }
 }
 
 export const soundManager = new SoundManager();

@@ -4,9 +4,12 @@ import type {
   AvatarConfig,
   CatState,
   CharacterState,
+  CoLivingState,
   Direction,
+  FishCatchId,
   OccupiedSlotsMap,
   PlayerState,
+  RecipeId,
   SlotId,
   SocialActionKind,
   WeatherMode,
@@ -19,6 +22,7 @@ export interface RoomStateEvent {
   occupiedSlots: OccupiedSlotsMap;
   weather?: WeatherMode;
   cats?: CatState[];
+  coLiving?: CoLivingState;
 }
 
 export interface JoinErrorEvent {
@@ -115,6 +119,55 @@ export interface CatPettedEvent {
 export interface RoomWeatherUpdatedEvent {
   weather: WeatherMode;
   byNickname: string;
+}
+
+export interface PlayerStatsUpdatedEvent {
+  playerId: string;
+  hunger: number;
+  hygiene: number;
+}
+
+export interface CoLivingUpdatedEvent {
+  coLiving: CoLivingState;
+  notice?: string;
+}
+
+export interface CoopFedEvent {
+  playerId: string;
+  nickname: string;
+  timestamp: number;
+}
+
+export interface FishCaughtEvent {
+  playerId: string;
+  nickname: string;
+  catchId: FishCatchId;
+  label: string;
+  icon: string;
+  isBoot: boolean;
+  timestamp: number;
+}
+
+export interface KitchenCookedEvent {
+  playerId: string;
+  nickname: string;
+  recipeId: RecipeId;
+  recipeName: string;
+  icon: string;
+  eatImmediately: boolean;
+  hungerRestore: number;
+  timestamp: number;
+}
+
+export interface PlayerAteEvent {
+  playerId: string;
+  nickname: string;
+  recipeId: RecipeId;
+  recipeName: string;
+  icon: string;
+  cookedBy: string;
+  hungerRestore: number;
+  timestamp: number;
 }
 
 export async function fetchRoomSlots(

@@ -318,6 +318,131 @@ export class ParticleSystem {
     });
   }
 
+  /** Awan hijau tipis saat kebersihan karakter < 25% (terlihat semua pemain) */
+  emitStinkCloud(playerId: string, worldX: number, worldY: number, dt: number): void {
+    if (!this.tickTimer(`stink_${playerId}`, dt, 0.52 + Math.random() * 0.28)) return;
+    this.particles.push({
+      x: worldX + (Math.random() - 0.5) * 14,
+      y: worldY - 12 - Math.random() * 10,
+      vx: (Math.random() - 0.5) * 6,
+      vy: -8 - Math.random() * 4,
+      age: 0,
+      maxAge: 1.35,
+      kind: 'smoke',
+      color: Math.random() > 0.4 ? '#84cc16' : '#a3e635',
+      size: 2,
+    });
+  }
+
+  /** Busa sabun putih & uap hangat saat karakter sedang mandi di shower */
+  emitShowerFoam(playerId: string, worldX: number, worldY: number, dt: number): void {
+    if (!this.tickTimer(`shower_${playerId}`, dt, 0.14 + Math.random() * 0.08)) return;
+    const isFoam = Math.random() > 0.35;
+    this.particles.push({
+      x: worldX + (Math.random() - 0.5) * 16,
+      y: worldY - 10 - Math.random() * 14,
+      vx: (Math.random() - 0.5) * 10,
+      vy: -12 - Math.random() * 8,
+      age: 0,
+      maxAge: 1.0 + Math.random() * 0.35,
+      kind: isFoam ? 'smoke' : 'bubble',
+      color: isFoam ? '#ffffff' : '#bae6fd',
+      size: isFoam ? 3 : 2,
+    });
+  }
+
+  /** Uap masakan hangat saat kompor aktif memasak */
+  emitCookingSteam(worldX: number, worldY: number, dt: number): void {
+    if (!this.tickTimer('cook_steam', dt, 0.16 + Math.random() * 0.08)) return;
+    this.particles.push({
+      x: worldX + (Math.random() - 0.5) * 12,
+      y: worldY - 10,
+      vx: (Math.random() - 0.5) * 6,
+      vy: -15 - Math.random() * 7,
+      age: 0,
+      maxAge: 1.3,
+      kind: 'smoke',
+      color: Math.random() > 0.35 ? '#fef3c7' : '#ffffff',
+      size: 3,
+    });
+  }
+
+  /** Sparkle kilau bersih setelah mandi atau dapat item */
+  emitCleanSparkles(worldX: number, worldY: number): void {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      this.particles.push({
+        x: worldX + Math.cos(ang) * 5,
+        y: worldY - 18 + Math.sin(ang) * 4,
+        vx: Math.cos(ang) * 20,
+        vy: Math.sin(ang) * 12 - 14,
+        age: 0,
+        maxAge: 1.15,
+        kind: 'star',
+        color: i % 2 === 0 ? '#bae6fd' : '#fef08a',
+        glyph: 'STAR',
+        size: 1,
+      });
+    }
+  }
+
+  /** Taburan biji jagung + hati saat memberi pakan ayam */
+  emitCornScatter(worldX: number, worldY: number): void {
+    for (let i = 0; i < 10; i++) {
+      this.particles.push({
+        x: worldX + (Math.random() - 0.5) * 10,
+        y: worldY - 12,
+        vx: (Math.random() - 0.5) * 32,
+        vy: -14 - Math.random() * 14,
+        gravity: 90,
+        age: 0,
+        maxAge: 0.65 + Math.random() * 0.2,
+        kind: 'bubble',
+        color: i % 2 === 0 ? '#facc15' : '#fde047',
+        size: 1,
+      });
+    }
+    this.emitHeartBurst(worldX, worldY - 4, 4);
+  }
+
+  /** Percikan air penyiram tanaman di kebun */
+  emitWateringDrops(worldX: number, worldY: number): void {
+    for (let i = 0; i < 10; i++) {
+      this.particles.push({
+        x: worldX + (Math.random() - 0.5) * 14,
+        y: worldY - 14 - Math.random() * 4,
+        vx: (Math.random() - 0.5) * 16,
+        vy: -4 + Math.random() * 6,
+        gravity: 85,
+        age: 0,
+        maxAge: 0.45 + Math.random() * 0.2,
+        kind: 'bubble',
+        color: i % 2 === 0 ? '#38bdf8' : '#bae6fd',
+        size: 1,
+      });
+    }
+  }
+
+  /** Burst daun & kilau saat panen tanaman kebun */
+  emitHarvestBurst(worldX: number, worldY: number, fruitColor: string): void {
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2;
+      this.particles.push({
+        x: worldX,
+        y: worldY - 8,
+        vx: Math.cos(ang) * 18,
+        vy: Math.sin(ang) * 10 - 16,
+        gravity: 40,
+        age: 0,
+        maxAge: 0.9,
+        kind: i % 2 === 0 ? 'star' : 'leaf',
+        color: i % 2 === 0 ? fruitColor : '#4ade80',
+        glyph: i % 2 === 0 ? 'STAR' : 'LEAF',
+        size: 1,
+      });
+    }
+  }
+
   emitStationInteraction(
     key: string,
     particleKind: RoomStation['particleKind'],

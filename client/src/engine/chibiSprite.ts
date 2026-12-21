@@ -248,7 +248,7 @@ function drawFace(
   if (facingBack) return;
 
   const isSleeping = state === 'sleep';
-  const eyesClosed = isSleeping || blink;
+  const eyesClosed = isSleeping || state === 'shower' || blink;
 
   if (eyesClosed) {
     px(ctx, hx + 5, hy + 9, 3, 1, EYE_DARK);
@@ -580,6 +580,25 @@ function drawBodyAndLimbs(
     } else if (state === 'interact_kedokteran') {
       px(ctx, bx + 15, by + wave, 3, 4, '#f8fafc');
     }
+  } else if (state === 'cooking') {
+    const stir = frame % 2 === 0 ? -1 : 1;
+    px(ctx, bx - 2, by + 2, 3, 4, sleeveColor);
+    px(ctx, bx - 2, by + 5, 2, 2, skin);
+    px(ctx, bx + 12, by + 1 + stir, 4, 3, sleeveColor);
+    px(ctx, bx + 15, by + 1 + stir, 2, 2, skin);
+    // Spatula kayu kecil
+    px(ctx, bx + 16, by - 2 + stir, 1, 5, '#d97706');
+    px(ctx, bx + 15, by - 3 + stir, 3, 2, '#fde68a');
+  } else if (state === 'fishing') {
+    // Kedua tangan menjulur memegang gagang pancing
+    px(ctx, bx + 10, by + 2, 5, 3, sleeveColor);
+    px(ctx, bx + 14, by + 2, 2, 2, skin);
+    px(ctx, bx + 11, by + 4, 4, 2, sleeveDark);
+    px(ctx, bx + 15, by + 1, 2, 4, '#7c4d32');
+  } else if (state === 'shower') {
+    const scrub = frame % 2 === 0 ? 0 : 1;
+    px(ctx, bx - 1, by + 1 + scrub, 3, 4, sleeveColor);
+    px(ctx, bx + 12, by + 1 - scrub, 3, 4, sleeveColor);
   } else {
     const swing = state === 'walk' ? (frame % 4 === 1 ? -1 : frame % 4 === 3 ? 1 : 0) : 0;
     px(ctx, bx - 2, by + 2 + swing, 3, 4, sleeveColor);
@@ -727,8 +746,8 @@ export class ProceduralChibiSpriteProvider implements ChibiSpriteProvider {
     );
     drawFace(ctx, hx, hy, facingBack, state, slotMeta.majorAccent, blink);
 
-    // Aksesoris kepala (dilepas saat tidur di kasur agar nyaman!)
-    if (state !== 'sleep') {
+    // Aksesoris kepala (dilepas saat tidur di kasur atau mandi di shower agar nyaman!)
+    if (state !== 'sleep' && state !== 'shower') {
       drawAccessory(
         ctx,
         hx,
@@ -738,6 +757,12 @@ export class ProceduralChibiSpriteProvider implements ChibiSpriteProvider {
         avatar.hairStyle,
         avatar.accessory
       );
+    } else if (state === 'shower') {
+      // Busa sabun putih lucu di atas kepala saat mandi!
+      const bob = frame % 2;
+      px(ctx, hx + 3, hy - 3 + bob, 4, 3, '#ffffff');
+      px(ctx, hx + 8, hy - 4 - bob, 5, 3, '#e0f2fe');
+      px(ctx, hx + 12, hy - 2 + bob, 3, 3, '#ffffff');
     }
 
     ctx.restore();
