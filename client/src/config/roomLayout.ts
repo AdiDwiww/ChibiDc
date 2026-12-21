@@ -9,7 +9,10 @@ import type {
   HeadAccessory,
   IngredientId,
   IsoSeat,
+  ItemCategory,
+  ItemId,
   MajorGiftItem,
+  MajorItemId,
   MapZoneDef,
   MapZoneId,
   OutfitStyle,
@@ -31,52 +34,74 @@ export const SPRITE_HEIGHT = 36;
 
 export const SCREEN_MOVE_SPEED = 88;
 export const SWIM_SPEED_MULTIPLIER = 0.62;
+export const MAX_INVENTORY_SLOTS = 16;
 
-// Batas jalan kompleks 46x46 (di dalam pagar tanaman hijau x: 4..43, y: 4..41)
+// Batas jalan kompleks 48x48 (di dalam pagar tanaman hijau x: 3.4..45.2, y: 3.4..44.2)
 export const WALKABLE_GRID = {
   minX: 4.4,
-  maxX: 42.2,
+  maxX: 44.2,
   minY: 4.4,
-  maxY: 40.4,
+  maxY: 43.2,
 };
 
-// Kolam renang air besar untuk 8 orang (10x7 tile)
+// Kolam renang air besar (sisi kanan outdoor, 8x5.8 tile)
 export const POOL_WATER_BOUNDS: GridBox = {
-  minX: 21.1,
-  maxX: 30.9,
-  minY: 25.1,
-  maxY: 31.9,
+  minX: 26.2,
+  maxX: 34.2,
+  minY: 30.6,
+  maxY: 36.4,
 };
 
-export const CAMPFIRE_POS = { gx: 12.5, gy: 28.0 };
+// Api unggun taman outdoor (sisi kanan-bawah outdoor)
+export const CAMPFIRE_POS = { gx: 40.0, gy: 35.5 };
 
-// Properti Radio / Speaker Retro di Ruang Tengah (ganti cuaca Cerah <-> Hujan + toggle Lo-Fi BGM)
+// Properti Radio / Speaker Retro di Ruang Tengah
 export const RADIO_PROP = {
-  footprint: { minX: 11.45, maxX: 12.35, minY: 13.25, maxY: 14.05 } as GridBox,
-  interactSpot: { gx: 12.15, gy: 14.65, direction: 'up_right' as Direction },
-  promptAnchor: { gx: 11.9, gy: 13.65, gz: 26 },
+  footprint: { minX: 13.2, maxX: 14.1, minY: 13.1, maxY: 13.9 } as GridBox,
+  interactSpot: { gx: 13.8, gy: 14.6, direction: 'up_right' as Direction },
+  promptAnchor: { gx: 13.65, gy: 13.5, gz: 26 },
   interactRadius: 1.75,
 };
 
 // =========================================================================
-// PROPERTI CO-LIVING & MINI-FARMING (Dapur, Kamar Mandi, Kebun, Ayam, Kolam Ikan)
+// PROPERTI CO-LIVING & MINI-FARMING (48x48 SIMETRIS & LEGA)
 // =========================================================================
 export const KITCHEN_PROPS = {
   fridge: {
-    footprint: { minX: 6.2, maxX: 7.35, minY: 20.15, maxY: 21.1 } as GridBox,
-    interactSpot: { gx: 6.8, gy: 21.65, direction: 'up_right' as Direction },
-    promptAnchor: { gx: 6.75, gy: 20.6, gz: 34 },
-    interactRadius: 1.8,
-  },
-  stove: {
-    footprint: { minX: 7.6, maxX: 9.45, minY: 20.15, maxY: 21.1 } as GridBox,
-    interactSpot: { gx: 8.5, gy: 21.65, direction: 'up_right' as Direction },
-    promptAnchor: { gx: 8.5, gy: 20.6, gz: 28 },
+    footprint: { minX: 15.4, maxX: 16.65, minY: 20.18, maxY: 21.15 } as GridBox,
+    interactSpot: { gx: 16.05, gy: 21.75, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 16.0, gy: 20.65, gz: 34 },
     interactRadius: 1.85,
   },
-  diningTable: { minX: 7.45, maxX: 10.35, minY: 22.35, maxY: 23.15 } as GridBox,
+  stove: {
+    footprint: { minX: 17.0, maxX: 19.1, minY: 20.18, maxY: 21.15 } as GridBox,
+    interactSpot: { gx: 18.05, gy: 21.75, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 18.05, gy: 20.65, gz: 28 },
+    interactRadius: 1.85,
+  },
+  sink: {
+    footprint: { minX: 19.3, maxX: 21.2, minY: 20.18, maxY: 21.15 } as GridBox,
+    interactSpot: { gx: 20.25, gy: 21.75, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 20.25, gy: 20.65, gz: 26 },
+    interactRadius: 1.85,
+  },
+  diningTable: { minX: 26.2, maxX: 34.8, minY: 22.2, maxY: 23.35 } as GridBox,
+  diningPromptAnchor: { gx: 30.5, gy: 22.75, gz: 24 },
 };
 
+// 8 Slot Piring di atas Meja Makan Panjang (4 baris belakang + 4 baris depan)
+export const DINING_PLATE_SLOTS: Array<{ slotIndex: number; gx: number; gy: number }> = [
+  { slotIndex: 0, gx: 27.3, gy: 22.52 },
+  { slotIndex: 1, gx: 29.4, gy: 22.52 },
+  { slotIndex: 2, gx: 31.5, gy: 22.52 },
+  { slotIndex: 3, gx: 33.6, gy: 22.52 },
+  { slotIndex: 4, gx: 27.3, gy: 23.02 },
+  { slotIndex: 5, gx: 29.4, gy: 23.02 },
+  { slotIndex: 6, gx: 31.5, gy: 23.02 },
+  { slotIndex: 7, gx: 33.6, gy: 23.02 },
+];
+
+// 2 Bilik Shower di Kamar Mandi Bersama (sisi kiri-bawah indoor: x 6..15, y 20..25)
 export const SHOWER_BOOTHS: Array<{
   id: 'shower_1' | 'shower_2';
   label: string;
@@ -87,19 +112,20 @@ export const SHOWER_BOOTHS: Array<{
   {
     id: 'shower_1',
     label: 'Shower 1',
-    footprint: { minX: 28.65, maxX: 30.45, minY: 20.18, maxY: 21.85 },
-    standSpot: { gx: 29.55, gy: 21.1, direction: 'down_left' },
-    promptAnchor: { gx: 29.55, gy: 20.9, gz: 30 },
+    footprint: { minX: 6.25, maxX: 8.2, minY: 20.2, maxY: 22.0 },
+    standSpot: { gx: 7.2, gy: 21.15, direction: 'down_right' },
+    promptAnchor: { gx: 7.2, gy: 20.9, gz: 30 },
   },
   {
     id: 'shower_2',
     label: 'Shower 2',
-    footprint: { minX: 30.85, maxX: 32.65, minY: 20.18, maxY: 21.85 },
-    standSpot: { gx: 31.75, gy: 21.1, direction: 'down_left' },
-    promptAnchor: { gx: 31.75, gy: 20.9, gz: 30 },
+    footprint: { minX: 8.6, maxX: 10.55, minY: 20.2, maxY: 22.0 },
+    standSpot: { gx: 9.55, gy: 21.15, direction: 'down_right' },
+    promptAnchor: { gx: 9.55, gy: 20.9, gz: 30 },
   },
 ];
 
+// 8 Petak Kebun Bersama (sisi kiri outdoor: x 5.8..15.2, y 27.2..32.6)
 export const GARDEN_PLOTS: Array<{
   id: number;
   cx: number;
@@ -107,40 +133,105 @@ export const GARDEN_PLOTS: Array<{
   footprint: GridBox;
   promptAnchor: { gx: number; gy: number; gz: number };
 }> = [
-  { id: 0, cx: 7.4, cy: 35.5, footprint: { minX: 6.7, maxX: 8.1, minY: 34.9, maxY: 36.1 }, promptAnchor: { gx: 7.4, gy: 35.5, gz: 16 } },
-  { id: 1, cx: 9.6, cy: 35.5, footprint: { minX: 8.9, maxX: 10.3, minY: 34.9, maxY: 36.1 }, promptAnchor: { gx: 9.6, gy: 35.5, gz: 16 } },
-  { id: 2, cx: 11.8, cy: 35.5, footprint: { minX: 11.1, maxX: 12.5, minY: 34.9, maxY: 36.1 }, promptAnchor: { gx: 11.8, gy: 35.5, gz: 16 } },
-  { id: 3, cx: 14.0, cy: 35.5, footprint: { minX: 13.3, maxX: 14.7, minY: 34.9, maxY: 36.1 }, promptAnchor: { gx: 14.0, gy: 35.5, gz: 16 } },
-  { id: 4, cx: 7.4, cy: 37.7, footprint: { minX: 6.7, maxX: 8.1, minY: 37.1, maxY: 38.3 }, promptAnchor: { gx: 7.4, gy: 37.7, gz: 16 } },
-  { id: 5, cx: 9.6, cy: 37.7, footprint: { minX: 8.9, maxX: 10.3, minY: 37.1, maxY: 38.3 }, promptAnchor: { gx: 9.6, gy: 37.7, gz: 16 } },
-  { id: 6, cx: 11.8, cy: 37.7, footprint: { minX: 11.1, maxX: 12.5, minY: 37.1, maxY: 38.3 }, promptAnchor: { gx: 11.8, gy: 37.7, gz: 16 } },
-  { id: 7, cx: 14.0, cy: 37.7, footprint: { minX: 13.3, maxX: 14.7, minY: 37.1, maxY: 38.3 }, promptAnchor: { gx: 14.0, gy: 37.7, gz: 16 } },
+  { id: 0, cx: 7.2, cy: 28.7, footprint: { minX: 6.5, maxX: 7.9, minY: 28.1, maxY: 29.3 }, promptAnchor: { gx: 7.2, gy: 28.7, gz: 16 } },
+  { id: 1, cx: 9.3, cy: 28.7, footprint: { minX: 8.6, maxX: 10.0, minY: 28.1, maxY: 29.3 }, promptAnchor: { gx: 9.3, gy: 28.7, gz: 16 } },
+  { id: 2, cx: 11.4, cy: 28.7, footprint: { minX: 10.7, maxX: 12.1, minY: 28.1, maxY: 29.3 }, promptAnchor: { gx: 11.4, gy: 28.7, gz: 16 } },
+  { id: 3, cx: 13.5, cy: 28.7, footprint: { minX: 12.8, maxX: 14.2, minY: 28.1, maxY: 29.3 }, promptAnchor: { gx: 13.5, gy: 28.7, gz: 16 } },
+  { id: 4, cx: 7.2, cy: 31.0, footprint: { minX: 6.5, maxX: 7.9, minY: 30.4, maxY: 31.6 }, promptAnchor: { gx: 7.2, gy: 31.0, gz: 16 } },
+  { id: 5, cx: 9.3, cy: 31.0, footprint: { minX: 8.6, maxX: 10.0, minY: 30.4, maxY: 31.6 }, promptAnchor: { gx: 9.3, gy: 31.0, gz: 16 } },
+  { id: 6, cx: 11.4, cy: 31.0, footprint: { minX: 10.7, maxX: 12.1, minY: 30.4, maxY: 31.6 }, promptAnchor: { gx: 11.4, gy: 31.0, gz: 16 } },
+  { id: 7, cx: 13.5, cy: 31.0, footprint: { minX: 12.8, maxX: 14.2, minY: 30.4, maxY: 31.6 }, promptAnchor: { gx: 13.5, gy: 31.0, gz: 16 } },
 ];
 
+// Kandang Ternak Ayam (sisi kiri outdoor: x 16.0..24.0, y 27.2..32.6)
 export const COOP_PROPS = {
-  house: { minX: 17.0, maxX: 18.7, minY: 34.85, maxY: 36.35 } as GridBox,
+  house: { minX: 16.4, maxX: 18.1, minY: 27.6, maxY: 29.1 } as GridBox,
   trough: {
-    footprint: { minX: 19.6, maxX: 21.3, minY: 37.5, maxY: 38.25 } as GridBox,
-    interactSpot: { gx: 20.45, gy: 36.9, direction: 'down_right' as Direction },
-    promptAnchor: { gx: 20.45, gy: 37.85, gz: 18 },
+    footprint: { minX: 19.0, maxX: 20.7, minY: 30.8, maxY: 31.55 } as GridBox,
+    interactSpot: { gx: 19.85, gy: 30.15, direction: 'down_right' as Direction },
+    promptAnchor: { gx: 19.85, gy: 31.15, gz: 18 },
     interactRadius: 1.85,
   },
   nest: {
-    footprint: { minX: 22.3, maxX: 23.8, minY: 35.0, maxY: 36.2 } as GridBox,
-    interactSpot: { gx: 21.6, gy: 35.7, direction: 'down_right' as Direction },
-    promptAnchor: { gx: 23.05, gy: 35.6, gz: 20 },
+    footprint: { minX: 21.8, maxX: 23.3, minY: 27.8, maxY: 29.0 } as GridBox,
+    interactSpot: { gx: 21.1, gy: 28.5, direction: 'down_right' as Direction },
+    promptAnchor: { gx: 22.55, gy: 28.4, gz: 20 },
     interactRadius: 1.95,
   },
 };
 
+// Kolam Ikan Alami (4 sisi jalan terbuka min 2+ tile!) + Papan Rekor Mancing
 export const FISH_POND_PROP = {
-  waterBounds: { minX: 35.7, maxX: 40.3, minY: 26.2, maxY: 32.8 } as GridBox,
-  pierFootprint: { minX: 34.4, maxX: 35.65, minY: 28.4, maxY: 30.2 } as GridBox,
-  interactSpot: { gx: 35.15, gy: 29.3, direction: 'down_right' as Direction },
-  bobberSpot: { gx: 37.5, gy: 29.3 },
-  promptAnchor: { gx: 35.5, gy: 29.3, gz: 22 },
-  interactRadius: 1.95,
+  waterBounds: { minX: 10.2, maxX: 18.2, minY: 36.2, maxY: 40.0 } as GridBox,
+  // Titik default jika diklik dari jauh (sisi atas kolam), tapi pemain bisa mancing dari SEMUA 4 sisi!
+  interactSpot: { gx: 14.2, gy: 35.4, direction: 'down_left' as Direction },
+  bobberSpot: { gx: 14.2, gy: 37.8 },
+  promptAnchor: { gx: 14.2, gy: 38.0, gz: 18 },
+  adjacentMargin: 1.55,
 };
+
+export const FISHING_BOARD_PROP = {
+  footprint: { minX: 7.4, maxX: 8.3, minY: 34.4, maxY: 35.1 } as GridBox,
+  interactSpot: { gx: 7.85, gy: 35.65, direction: 'up_right' as Direction },
+  promptAnchor: { gx: 7.85, gy: 34.75, gz: 26 },
+  interactRadius: 1.75,
+};
+
+// =========================================================================
+// KATALOG LENGKAP 27 ITEM (Bahan Pokok, Kebun, Kolam, Ternak, Masakan, Jurusan)
+// =========================================================================
+export interface ItemMeta {
+  id: ItemId;
+  name: string;
+  icon: string;
+  category: ItemCategory;
+  edible?: boolean;
+  hungerRestore?: number;
+  isRawFish?: boolean;
+  isCookedDish?: boolean;
+  isRawMaterial?: boolean; // Masuk tombol "Simpan Semua Bahan Mentah" ke Kulkas
+  accentColor?: string;
+}
+
+export const ITEM_CATALOG: Record<ItemId, ItemMeta> = {
+  // Bahan Pokok
+  mie: { id: 'mie', name: 'Mie', icon: '🍜', category: 'pokok', isRawMaterial: true },
+  beras: { id: 'beras', name: 'Beras', icon: '🍚', category: 'pokok', isRawMaterial: true },
+  susu: { id: 'susu', name: 'Susu', icon: '🥛', category: 'pokok', isRawMaterial: true },
+  // Ternak
+  telur: { id: 'telur', name: 'Telur Segar', icon: '🥚', category: 'ternak', isRawMaterial: true },
+  // Kebun (bisa dimakan segar maupun dimasak!)
+  tomat: { id: 'tomat', name: 'Tomat', icon: '🍅', category: 'kebun', edible: true, hungerRestore: 16, isRawMaterial: true },
+  bayam: { id: 'bayam', name: 'Bayam', icon: '🥬', category: 'kebun', edible: true, hungerRestore: 15, isRawMaterial: true },
+  jagung: { id: 'jagung', name: 'Jagung', icon: '🌽', category: 'kebun', edible: true, hungerRestore: 18, isRawMaterial: true },
+  stroberi: { id: 'stroberi', name: 'Stroberi', icon: '🍓', category: 'kebun', edible: true, hungerRestore: 20, isRawMaterial: true },
+  cabai: { id: 'cabai', name: 'Cabai', icon: '🌶️', category: 'kebun', edible: true, hungerRestore: 15, isRawMaterial: true },
+  // Kolam Ikan (ikan mentah bisa dipakai iseng menyuapi teman -> +10 + reaksi kaget lucu!)
+  ikan_nila: { id: 'ikan_nila', name: 'Ikan Nila', icon: '🐟', category: 'kolam', isRawFish: true, hungerRestore: 10, isRawMaterial: true },
+  ikan_mas: { id: 'ikan_mas', name: 'Ikan Mas', icon: '🐠', category: 'kolam', isRawFish: true, hungerRestore: 10, isRawMaterial: true },
+  udang: { id: 'udang', name: 'Udang Segar', icon: '🦐', category: 'kolam', isRawFish: true, hungerRestore: 10, isRawMaterial: true },
+  sepatu_bot: { id: 'sepatu_bot', name: 'Sepatu Bot Tua', icon: '👢', category: 'sampah' },
+  // 6 Masakan Matang
+  mie_telur: { id: 'mie_telur', name: 'Mie Telur Hangat', icon: '🍜', category: 'masakan', edible: true, hungerRestore: 42, isCookedDish: true },
+  nasi_goreng: { id: 'nasi_goreng', name: 'Nasi Goreng Pedas', icon: '🍛', category: 'masakan', edible: true, hungerRestore: 58, isCookedDish: true },
+  ikan_bakar: { id: 'ikan_bakar', name: 'Ikan Bakar Kecap', icon: '🐟', category: 'masakan', edible: true, hungerRestore: 56, isCookedDish: true },
+  sup_ikan: { id: 'sup_ikan', name: 'Sup Ikan Tomat', icon: '🍲', category: 'masakan', edible: true, hungerRestore: 65, isCookedDish: true },
+  udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', category: 'masakan', edible: true, hungerRestore: 52, isCookedDish: true },
+  smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', category: 'masakan', edible: true, hungerRestore: 38, isCookedDish: true },
+  // 8 Item Jurusan
+  major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾', category: 'jurusan', accentColor: '#38bdf8' },
+  major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️', category: 'jurusan', accentColor: '#fb923c' },
+  major_ilkom_3: { id: 'major_ilkom_3', name: 'Boba Lavender', icon: '🧋', category: 'jurusan', edible: true, hungerRestore: 22, accentColor: '#c084fc' },
+  major_kedokteran: { id: 'major_kedokteran', name: 'Vitamin Imun', icon: '💊', category: 'jurusan', accentColor: '#f87171' },
+  major_biologi: { id: 'major_biologi', name: 'Bibit Klorofil', icon: '🌿', category: 'jurusan', accentColor: '#4ade80' },
+  major_farmasi: { id: 'major_farmasi', name: 'Ramuan Fokus', icon: '🧪', category: 'jurusan', accentColor: '#2dd4bf' },
+  major_geografi: { id: 'major_geografi', name: 'Kompas Dunia', icon: '🧭', category: 'jurusan', accentColor: '#f59e0b' },
+  major_bahasa_inggris: { id: 'major_bahasa_inggris', name: 'Kopi Podcast', icon: '☕', category: 'jurusan', edible: true, hungerRestore: 20, accentColor: '#fda4af' },
+};
+
+export function slotToMajorItemId(slotId: SlotId): MajorItemId {
+  return `major_${slotId}` as MajorItemId;
+}
 
 export interface CropMeta {
   id: CropId;
@@ -250,7 +341,6 @@ export const RECIPE_BY_ID: Record<RecipeId, RecipeDef> = Object.fromEntries(
   COOKING_RECIPES.map((r) => [r.id, r])
 ) as Record<RecipeId, RecipeDef>;
 
-// Item khas jurusan yang bisa dipegang setelah berinteraksi & diberikan ke teman (status unik 10 detik)
 export const MAJOR_GIFT_ITEMS: Record<SlotId, MajorGiftItem> = {
   ilkom_1: {
     id: 'ilkom_1',
@@ -311,7 +401,7 @@ export const MAJOR_GIFT_ITEMS: Record<SlotId, MajorGiftItem> = {
 };
 
 // =========================================================================
-// 8 ROLE SLOT EKSKLUSIF (3 Cowok + 5 Cewek)
+// 8 ROLE SLOT EKSKLUSIF (ilkom_1 = ADMIN RUANGAN 👑)
 // =========================================================================
 export const SLOTS: Record<SlotId, SlotMeta> = {
   ilkom_1: {
@@ -320,7 +410,7 @@ export const SLOTS: Record<SlotId, SlotMeta> = {
     roomName: 'Kamar Ilkom 1',
     badge: 'ILKOM 1',
     genderHint: 'Cowok',
-    themeDesc: 'Dark Tech • Dual RGB Biru',
+    themeDesc: '👑 Admin • Dark Tech RGB Biru',
     color: '#38bdf8',
     bg: '#0c4a6e',
     icon: '💻',
@@ -456,7 +546,7 @@ export const SLOT_LIST: SlotMeta[] = [
 ];
 
 // =========================================================================
-// DENAH 12 ZONA (8 Kamar Pribadi 5x5 + Ruang Tengah 20x10 + Outdoor)
+// DENAH 17 ZONA SIMETRIS 48x48
 // =========================================================================
 export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
   ilkom_1: {
@@ -466,8 +556,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '💻',
     color: '#38bdf8',
     isIndoor: true,
-    bounds: { minX: 10, maxX: 15, minY: 5, maxY: 10 },
-    teleportTarget: { gx: 12.4, gy: 8.3 },
+    bounds: { minX: 11, maxX: 17, minY: 5, maxY: 10 },
+    teleportTarget: { gx: 14.0, gy: 8.4 },
   },
   ilkom_2: {
     id: 'ilkom_2',
@@ -476,8 +566,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🖥️',
     color: '#fb923c',
     isIndoor: true,
-    bounds: { minX: 15, maxX: 20, minY: 5, maxY: 10 },
-    teleportTarget: { gx: 17.4, gy: 8.3 },
+    bounds: { minX: 17, maxX: 23, minY: 5, maxY: 10 },
+    teleportTarget: { gx: 20.0, gy: 8.4 },
   },
   ilkom_3: {
     id: 'ilkom_3',
@@ -486,8 +576,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '✨',
     color: '#c084fc',
     isIndoor: true,
-    bounds: { minX: 20, maxX: 25, minY: 5, maxY: 10 },
-    teleportTarget: { gx: 22.4, gy: 8.3 },
+    bounds: { minX: 23, maxX: 29, minY: 5, maxY: 10 },
+    teleportTarget: { gx: 26.0, gy: 8.4 },
   },
   kedokteran: {
     id: 'kedokteran',
@@ -496,8 +586,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🩺',
     color: '#f87171',
     isIndoor: true,
-    bounds: { minX: 25, maxX: 30, minY: 5, maxY: 10 },
-    teleportTarget: { gx: 27.4, gy: 8.3 },
+    bounds: { minX: 29, maxX: 35, minY: 5, maxY: 10 },
+    teleportTarget: { gx: 32.0, gy: 8.4 },
   },
   biologi: {
     id: 'biologi',
@@ -506,8 +596,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🔬',
     color: '#4ade80',
     isIndoor: true,
-    bounds: { minX: 5, maxX: 10, minY: 10, maxY: 15 },
-    teleportTarget: { gx: 8.2, gy: 12.6 },
+    bounds: { minX: 5, maxX: 11, minY: 10, maxY: 15 },
+    teleportTarget: { gx: 8.8, gy: 12.5 },
   },
   farmasi: {
     id: 'farmasi',
@@ -516,8 +606,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🧪',
     color: '#2dd4bf',
     isIndoor: true,
-    bounds: { minX: 5, maxX: 10, minY: 15, maxY: 20 },
-    teleportTarget: { gx: 8.2, gy: 17.6 },
+    bounds: { minX: 5, maxX: 11, minY: 15, maxY: 20 },
+    teleportTarget: { gx: 8.8, gy: 17.5 },
   },
   geografi: {
     id: 'geografi',
@@ -526,8 +616,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🌍',
     color: '#f59e0b',
     isIndoor: true,
-    bounds: { minX: 30, maxX: 35, minY: 10, maxY: 15 },
-    teleportTarget: { gx: 31.8, gy: 12.6 },
+    bounds: { minX: 35, maxX: 41, minY: 10, maxY: 15 },
+    teleportTarget: { gx: 37.2, gy: 12.5 },
   },
   bahasa_inggris: {
     id: 'bahasa_inggris',
@@ -536,8 +626,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '📖',
     color: '#fda4af',
     isIndoor: true,
-    bounds: { minX: 30, maxX: 35, minY: 15, maxY: 20 },
-    teleportTarget: { gx: 31.3, gy: 18.2 },
+    bounds: { minX: 35, maxX: 41, minY: 15, maxY: 20 },
+    teleportTarget: { gx: 36.9, gy: 18.2 },
   },
   lounge: {
     id: 'lounge',
@@ -546,18 +636,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🛋️',
     color: '#f5b971',
     isIndoor: true,
-    bounds: { minX: 10, maxX: 30, minY: 10, maxY: 20 },
-    teleportTarget: { gx: 20.0, gy: 17.8 },
-  },
-  kitchen: {
-    id: 'kitchen',
-    label: 'Dapur Bersama',
-    shortLabel: 'DAPUR',
-    icon: '🍳',
-    color: '#fbbf24',
-    isIndoor: true,
-    bounds: { minX: 6, maxX: 15, minY: 20, maxY: 24 },
-    teleportTarget: { gx: 12.5, gy: 22.0 },
+    bounds: { minX: 11, maxX: 35, minY: 10, maxY: 20 },
+    teleportTarget: { gx: 23.0, gy: 17.8 },
   },
   bathroom: {
     id: 'bathroom',
@@ -566,8 +646,18 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🚿',
     color: '#7dd3fc',
     isIndoor: true,
-    bounds: { minX: 25, maxX: 33, minY: 20, maxY: 23.8 },
-    teleportTarget: { gx: 27.1, gy: 22.2 },
+    bounds: { minX: 6, maxX: 15, minY: 20, maxY: 25 },
+    teleportTarget: { gx: 12.6, gy: 22.6 },
+  },
+  kitchen: {
+    id: 'kitchen',
+    label: 'Dapur & Ruang Makan',
+    shortLabel: 'DAPUR',
+    icon: '🍳',
+    color: '#fbbf24',
+    isIndoor: true,
+    bounds: { minX: 15, maxX: 39, minY: 20, maxY: 25.5 },
+    teleportTarget: { gx: 23.4, gy: 23.0 },
   },
   terrace: {
     id: 'terrace',
@@ -576,8 +666,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '✨',
     color: '#fde68a',
     isIndoor: false,
-    bounds: { minX: 15, maxX: 25, minY: 20, maxY: 24 },
-    teleportTarget: { gx: 20.0, gy: 22.4 },
+    bounds: { minX: 24.5, maxX: 39.0, minY: 25.5, maxY: 29.2 },
+    teleportTarget: { gx: 31.5, gy: 27.4 },
   },
   pool: {
     id: 'pool',
@@ -586,8 +676,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🏊',
     color: '#38bdf8',
     isIndoor: false,
-    bounds: { minX: 20, maxX: 34, minY: 24, maxY: 34 },
-    teleportTarget: { gx: 25.5, gy: 28.5 },
+    bounds: { minX: 25.0, maxX: 36.2, minY: 29.6, maxY: 38.8 },
+    teleportTarget: { gx: 30.2, gy: 33.5 },
   },
   garden: {
     id: 'garden',
@@ -596,8 +686,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🔥',
     color: '#86efac',
     isIndoor: false,
-    bounds: { minX: 5, maxX: 20, minY: 24, maxY: 34 },
-    teleportTarget: { gx: 12.5, gy: 25.4 },
+    bounds: { minX: 36.5, maxX: 43.8, minY: 29.6, maxY: 42.4 },
+    teleportTarget: { gx: 40.0, gy: 32.8 },
   },
   farm: {
     id: 'farm',
@@ -606,8 +696,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🌱',
     color: '#4ade80',
     isIndoor: false,
-    bounds: { minX: 6, maxX: 16, minY: 34.2, maxY: 39.2 },
-    teleportTarget: { gx: 10.8, gy: 36.6 },
+    bounds: { minX: 5.8, maxX: 15.2, minY: 27.2, maxY: 32.6 },
+    teleportTarget: { gx: 10.5, gy: 29.8 },
   },
   coop: {
     id: 'coop',
@@ -616,8 +706,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🐔',
     color: '#fdba74',
     isIndoor: false,
-    bounds: { minX: 16.6, maxX: 24.6, minY: 34.4, maxY: 39.2 },
-    teleportTarget: { gx: 20.5, gy: 36.6 },
+    bounds: { minX: 16.0, maxX: 24.0, minY: 27.2, maxY: 32.6 },
+    teleportTarget: { gx: 19.9, gy: 29.6 },
   },
   fish_pond: {
     id: 'fish_pond',
@@ -626,8 +716,8 @@ export const MAP_ZONES: Record<MapZoneId, MapZoneDef> = {
     icon: '🎣',
     color: '#2dd4bf',
     isIndoor: false,
-    bounds: { minX: 34.2, maxX: 41.4, minY: 25, maxY: 34 },
-    teleportTarget: { gx: 35.15, gy: 29.3 },
+    bounds: { minX: 6.5, maxX: 22.5, minY: 33.8, maxY: 42.4 },
+    teleportTarget: { gx: 14.2, gy: 35.4 },
   },
 };
 
@@ -642,8 +732,8 @@ export const INDOOR_ROOM_IDS: MapZoneId[] = [
   'geografi',
   'bahasa_inggris',
   'lounge',
-  'kitchen',
   'bathroom',
+  'kitchen',
 ];
 
 // =========================================================================
@@ -651,133 +741,130 @@ export const INDOOR_ROOM_IDS: MapZoneId[] = [
 // =========================================================================
 export const WALL_SEGMENTS: WallSegment[] = [
   // Dinding Luar Belakang Penuh (tinggi 44px)
-  { box: { minX: 4.75, maxX: 5.08, minY: 9.75, maxY: 20.05 }, height: 44, kind: 'outer_full' },
-  { box: { minX: 5.0, maxX: 10.05, minY: 9.75, maxY: 10.08 }, height: 44, kind: 'outer_full' },
-  { box: { minX: 9.75, maxX: 10.08, minY: 4.75, maxY: 10.05 }, height: 44, kind: 'outer_full' },
-  { box: { minX: 10.0, maxX: 30.08, minY: 4.75, maxY: 5.08 }, height: 44, kind: 'outer_full' },
-  { box: { minX: 30.0, maxX: 35.08, minY: 9.75, maxY: 10.08 }, height: 44, kind: 'outer_full' },
+  { box: { minX: 4.75, maxX: 5.08, minY: 9.75, maxY: 20.08 }, height: 44, kind: 'outer_full' },
+  { box: { minX: 5.0, maxX: 11.08, minY: 9.75, maxY: 10.08 }, height: 44, kind: 'outer_full' },
+  { box: { minX: 10.75, maxX: 11.08, minY: 4.75, maxY: 10.08 }, height: 44, kind: 'outer_full' },
+  { box: { minX: 11.0, maxX: 35.08, minY: 4.75, maxY: 5.08 }, height: 44, kind: 'outer_full' },
+  { box: { minX: 35.0, maxX: 41.08, minY: 9.75, maxY: 10.08 }, height: 44, kind: 'outer_full' },
 
-  // Dinding Luar Kanan (cutaway setengah tinggi agar kamar kanan tetap jelas)
-  { box: { minX: 29.88, maxX: 30.14, minY: 5.05, maxY: 10.05 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 34.88, maxX: 35.14, minY: 10.05, maxY: 20.08 }, height: 15, kind: 'cutaway' },
+  // Dinding Luar Kanan (cutaway)
+  { box: { minX: 34.88, maxX: 35.14, minY: 5.05, maxY: 10.05 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 40.88, maxX: 41.14, minY: 10.05, maxY: 20.08 }, height: 15, kind: 'cutaway' },
 
-  // Penyekat antar-kamar belakang (gy: 5..10)
-  { box: { minX: 14.88, maxX: 15.12, minY: 5.08, maxY: 9.95 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 19.88, maxX: 20.12, minY: 5.08, maxY: 9.95 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 24.88, maxX: 25.12, minY: 5.08, maxY: 9.95 }, height: 15, kind: 'cutaway' },
+  // Penyekat antar-kamar belakang (gy: 5..10, masing-masing 6 tile lebar!)
+  { box: { minX: 16.88, maxX: 17.12, minY: 5.08, maxY: 9.95 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 22.88, maxX: 23.12, minY: 5.08, maxY: 9.95 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 28.88, maxX: 29.12, minY: 5.08, maxY: 9.95 }, height: 15, kind: 'cutaway' },
 
   // Penyekat antar-kamar sayap kiri & kanan (gy = 15)
-  { box: { minX: 5.08, maxX: 9.95, minY: 14.88, maxY: 15.12 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 30.08, maxX: 34.92, minY: 14.88, maxY: 15.12 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 5.08, maxX: 10.95, minY: 14.88, maxY: 15.12 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 35.08, maxX: 40.92, minY: 14.88, maxY: 15.12 }, height: 15, kind: 'cutaway' },
 
-  // Dinding 4 kamar belakang <-> Ruang Tengah (pintu terbuka 2 tile tiap kamar!)
-  // ilkom_1 pintu gx: 11.5..13.5
-  { box: { minX: 10.08, maxX: 11.5, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 13.5, maxX: 15.0, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
-  // ilkom_2 pintu gx: 16.5..18.5
-  { box: { minX: 15.0, maxX: 16.5, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 18.5, maxX: 20.0, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
-  // ilkom_3 pintu gx: 21.5..23.5
-  { box: { minX: 20.0, maxX: 21.5, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 23.5, maxX: 25.0, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
-  // kedokteran pintu gx: 26.5..28.5
-  { box: { minX: 25.0, maxX: 26.5, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 28.5, maxX: 30.0, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
+  // Dinding 4 kamar belakang <-> Ruang Tengah (pintu lebar 2.4 tile tiap kamar!)
+  { box: { minX: 11.08, maxX: 12.8, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 15.2, maxX: 18.8, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 21.2, maxX: 24.8, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 27.2, maxX: 30.8, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 33.2, maxX: 35.0, minY: 9.88, maxY: 10.12 }, height: 15, kind: 'cutaway' },
 
-  // Dinding sayap kiri <-> Ruang Tengah (pintu 2 tile di gy: 11.5..13.5 & 16.5..18.5)
-  { box: { minX: 9.88, maxX: 10.12, minY: 10.08, maxY: 11.5 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 9.88, maxX: 10.12, minY: 13.5, maxY: 16.5 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 9.88, maxX: 10.12, minY: 18.5, maxY: 20.05 }, height: 15, kind: 'cutaway' },
+  // Dinding sayap kiri <-> Ruang Tengah (pintu 2.2 tile di gy: 11.4..13.6 & 16.4..18.6)
+  { box: { minX: 10.88, maxX: 11.12, minY: 10.08, maxY: 11.4 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 10.88, maxX: 11.12, minY: 13.6, maxY: 16.4 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 10.88, maxX: 11.12, minY: 18.6, maxY: 20.05 }, height: 15, kind: 'cutaway' },
 
-  // Dinding sayap kanan <-> Ruang Tengah (pintu 2 tile di gy: 11.5..13.5 & 16.5..18.5)
-  { box: { minX: 29.88, maxX: 30.12, minY: 10.08, maxY: 11.5 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 29.88, maxX: 30.12, minY: 13.5, maxY: 16.5 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 29.88, maxX: 30.12, minY: 18.5, maxY: 20.05 }, height: 15, kind: 'cutaway' },
+  // Dinding sayap kanan <-> Ruang Tengah (pintu 2.2 tile di gy: 11.4..13.6 & 16.4..18.6)
+  { box: { minX: 34.88, maxX: 35.12, minY: 10.08, maxY: 11.4 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 34.88, maxX: 35.12, minY: 13.6, maxY: 16.4 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 34.88, maxX: 35.12, minY: 18.6, maxY: 20.05 }, height: 15, kind: 'cutaway' },
 
-  // Dinding Depan Apartemen (gy = 20):
-  // - Pintu ke Dapur Bersama (gx: 11.5..13.5)
-  // - Pintu Kaca Geser Teras (gx: 17..23)
-  // - Pintu ke Kamar Mandi Bersama (gx: 26..28)
-  { box: { minX: 5.0, maxX: 11.5, minY: 19.88, maxY: 20.14 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 13.5, maxX: 15.0, minY: 19.88, maxY: 20.14 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 15.0, maxX: 17.0, minY: 19.88, maxY: 20.14 }, height: 18, kind: 'glass_wall' },
-  // gx: 17..23 TERBUKA LEBAR (Pintu Kaca Geser menuju Teras & Kolam Renang!)
-  { box: { minX: 23.0, maxX: 25.0, minY: 19.88, maxY: 20.14 }, height: 18, kind: 'glass_wall' },
-  { box: { minX: 25.0, maxX: 26.0, minY: 19.88, maxY: 20.14 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 28.0, maxX: 35.08, minY: 19.88, maxY: 20.14 }, height: 15, kind: 'cutaway' },
+  // Dinding Lounge <-> Kamar Mandi & Dapur/Ruang Makan (gy = 20):
+  // - Pintu ke Kamar Mandi (gx: 11.8..14.2)
+  // - Archway lebar 8 tile ke Dapur & Ruang Makan (gx: 21.5..29.5)
+  { box: { minX: 5.0, maxX: 11.8, minY: 19.88, maxY: 20.14 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 14.2, maxX: 21.5, minY: 19.88, maxY: 20.14 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 29.5, maxX: 41.08, minY: 19.88, maxY: 20.14 }, height: 15, kind: 'cutaway' },
 
-  // Dinding Dapur Bersama (gx: 6..15, gy: 20..24) + Pintu Belakang ke Taman/Kebun (gx: 12..14, gy=24)
-  { box: { minX: 5.86, maxX: 6.12, minY: 20.0, maxY: 24.08 }, height: 34, kind: 'outer_full' },
-  { box: { minX: 14.88, maxX: 15.12, minY: 20.05, maxY: 24.08 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 6.0, maxX: 12.0, minY: 23.88, maxY: 24.12 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 14.0, maxX: 15.12, minY: 23.88, maxY: 24.12 }, height: 15, kind: 'cutaway' },
+  // Dinding Kamar Mandi Bersama (x: 6..15, y: 20..25) + Pintu Selatan ke Mini-Farm (11.8..14.2)
+  { box: { minX: 5.86, maxX: 6.12, minY: 20.0, maxY: 25.08 }, height: 34, kind: 'outer_full' },
+  { box: { minX: 14.88, maxX: 15.12, minY: 20.05, maxY: 25.55 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 6.0, maxX: 11.8, minY: 24.88, maxY: 25.12 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 14.2, maxX: 15.12, minY: 24.88, maxY: 25.12 }, height: 15, kind: 'cutaway' },
+  // Sekat 2 bilik Shower cutaway
+  { box: { minX: 8.28, maxX: 8.48, minY: 20.12, maxY: 21.95 }, height: 18, kind: 'cutaway' },
+  { box: { minX: 10.65, maxX: 10.85, minY: 20.12, maxY: 21.95 }, height: 18, kind: 'cutaway' },
 
-  // Dinding Kamar Mandi Bersama (gx: 25..33, gy: 20..23.8) + Pintu ke Kolam (gx: 26..28, gy=23.8) + Sekat 2 Bilik Shower
-  { box: { minX: 24.88, maxX: 25.12, minY: 20.05, maxY: 23.85 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 32.88, maxX: 33.12, minY: 20.05, maxY: 23.85 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 25.0, maxX: 26.0, minY: 23.68, maxY: 23.92 }, height: 15, kind: 'cutaway' },
-  { box: { minX: 28.0, maxX: 33.12, minY: 23.68, maxY: 23.92 }, height: 15, kind: 'cutaway' },
-  // Sekat cutaway antar bilik shower (kiri & tengah)
-  { box: { minX: 28.45, maxX: 28.65, minY: 20.12, maxY: 21.85 }, height: 18, kind: 'cutaway' },
-  { box: { minX: 30.55, maxX: 30.78, minY: 20.12, maxY: 21.85 }, height: 18, kind: 'cutaway' },
+  // Dinding Dapur & Ruang Makan Bersama (x: 15..39, y: 20..25.5):
+  // - Pintu kiri-bawah ke Mini-Farm (17.0..19.5)
+  // - Pintu Kaca Geser LEBAR ke Teras & Kolam Renang (24.5..31.5)
+  { box: { minX: 38.88, maxX: 39.12, minY: 20.05, maxY: 25.58 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 15.0, maxX: 17.0, minY: 25.38, maxY: 25.62 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 19.5, maxX: 22.5, minY: 25.38, maxY: 25.62 }, height: 15, kind: 'cutaway' },
+  { box: { minX: 22.5, maxX: 24.5, minY: 25.38, maxY: 25.62 }, height: 18, kind: 'glass_wall' },
+  // gx: 24.5..31.5 TERBUKA LEBAR (Pintu Kaca Geser ke Teras & Kolam!)
+  { box: { minX: 31.5, maxX: 34.5, minY: 25.38, maxY: 25.62 }, height: 18, kind: 'glass_wall' },
+  { box: { minX: 34.5, maxX: 39.12, minY: 25.38, maxY: 25.62 }, height: 15, kind: 'cutaway' },
 ];
 
 // =========================================================================
 // COLLIDER FURNITUR PADAT (TIDAK mencakup kasur & kursi duduk Layer 2!)
 // =========================================================================
 export const FURNITURE_OBSTACLES: GridBox[] = [
-  // Meja / furnitur berdiri di 8 kamar (semua furnitur tinggi rapat dinding belakang minX/minY!)
-  { minX: 10.2, maxX: 13.0, minY: 5.18, maxY: 6.32 }, // ilkom_1 server (kiri-belakang) + desk
-  { minX: 15.25, maxX: 17.9, minY: 5.18, maxY: 6.32 }, // ilkom_2 desk
-  { minX: 20.25, maxX: 22.9, minY: 5.18, maxY: 6.32 }, // ilkom_3 desk
-  { minX: 25.25, maxX: 27.9, minY: 5.18, maxY: 6.32 }, // kedokteran meja anatomi/EKG
+  // Meja / furnitur berdiri di 8 kamar (semua rapat dinding belakang)
+  { minX: 11.2, maxX: 14.1, minY: 5.18, maxY: 6.32 }, // ilkom_1 server + desk
+  { minX: 17.25, maxX: 20.0, minY: 5.18, maxY: 6.32 }, // ilkom_2 desk
+  { minX: 23.25, maxX: 26.0, minY: 5.18, maxY: 6.32 }, // ilkom_3 desk
+  { minX: 29.25, maxX: 32.0, minY: 5.18, maxY: 6.32 }, // kedokteran meja anatomi/EKG
   { minX: 5.18, maxX: 6.38, minY: 10.2, maxY: 12.65 }, // biologi terrarium + meja mikroskop
   { minX: 5.18, maxX: 6.38, minY: 15.2, maxY: 17.65 }, // farmasi meja racik
-  { minX: 31.8, maxX: 34.55, minY: 10.18, maxY: 11.35 }, // geografi meja globe
-  { minX: 30.8, maxX: 33.7, minY: 15.15, maxY: 16.05 }, // b. inggris rak buku tinggi (rapat dinding belakang!)
-  { minX: 31.35, maxX: 32.75, minY: 16.55, maxY: 17.45 }, // b. inggris meja podcast, buku & kopi terbuka
-  { minX: 33.95, maxX: 34.55, minY: 15.25, maxY: 15.85 }, // b. inggris lampu berdiri hangat
+  { minX: 37.1, maxX: 40.3, minY: 10.18, maxY: 11.35 }, // geografi meja globe
+  { minX: 36.1, maxX: 39.3, minY: 15.15, maxY: 16.02 }, // b. inggris rak buku tinggi rapat dinding!
+  { minX: 36.5, maxX: 37.9, minY: 16.6, maxY: 17.5 }, // b. inggris meja podcast terbuka
+  { minX: 39.8, maxX: 40.45, minY: 15.25, maxY: 15.85 }, // b. inggris lampu berdiri
 
-  // Ruang Tengah (hanya sandaran belakang L-sofa + 2 meja kopi + meja TV + meja Radio Retro!)
-  { minX: 11.45, maxX: 12.35, minY: 13.25, maxY: 14.05 }, // Meja Radio / Speaker Retro
-  { minX: 14.3, maxX: 14.78, minY: 13.1, maxY: 17.4 },
-  { minX: 14.6, maxX: 21.5, minY: 13.1, maxY: 13.58 },
-  { minX: 16.5, maxX: 18.4, minY: 15.2, maxY: 16.3 },
-  { minX: 19.2, maxX: 21.0, minY: 15.2, maxY: 16.3 },
-  { minX: 23.2, maxX: 25.6, minY: 13.1, maxY: 14.2 },
+  // Ruang Tengah / Lounge
+  { minX: 13.2, maxX: 14.1, minY: 13.1, maxY: 13.9 }, // Radio Retro
+  { minX: 16.8, maxX: 17.28, minY: 13.1, maxY: 17.4 }, // Sandaran kiri L-sofa
+  { minX: 17.1, maxX: 24.5, minY: 13.1, maxY: 13.58 }, // Sandaran belakang L-sofa
+  { minX: 19.2, maxX: 21.0, minY: 15.2, maxY: 16.3 }, // Meja kopi 1
+  { minX: 22.0, maxX: 23.8, minY: 15.2, maxY: 16.3 }, // Meja kopi 2
+  { minX: 27.2, maxX: 29.6, minY: 13.1, maxY: 14.2 }, // Meja TV & konsol
 
-  // Dapur Bersama: Kulkas, Kompor, Wastafel, & Meja Makan Bersama
-  { minX: 6.2, maxX: 7.35, minY: 20.15, maxY: 21.1 }, // Kulkas Bersama
-  { minX: 7.6, maxX: 10.95, minY: 20.15, maxY: 21.1 }, // Kompor + Wastafel Dapur
-  { minX: 7.45, maxX: 10.35, minY: 22.35, maxY: 23.15 }, // Meja Makan Bersama
+  // Kamar Mandi Bersama: Wastafel Cermin
+  { minX: 6.2, maxX: 7.0, minY: 22.8, maxY: 24.4 },
 
-  // Kamar Mandi Bersama: Wastafel Cermin di sisi kiri
-  { minX: 25.18, maxX: 25.95, minY: 21.45, maxY: 23.05 },
+  // Dapur & Ruang Makan Bersama: Kulkas, Kompor, Wastafel, & Meja Makan Panjang 8 Kursi
+  { minX: 15.4, maxX: 16.65, minY: 20.18, maxY: 21.15 }, // Kulkas Bersama
+  { minX: 17.0, maxX: 21.2, minY: 20.18, maxY: 21.15 }, // Kompor + Wastafel Dapur
+  { minX: 26.2, maxX: 34.8, minY: 22.2, maxY: 23.35 }, // Meja Makan Panjang 8 Kursi
 
-  // Outdoor: Api unggun, meja minum teras, pohon rindang taman, Kolam Ikan, Pagar Kebun & Kandang Ayam
-  { minX: 11.95, maxX: 13.05, minY: 27.45, maxY: 28.55 }, // Api unggun
-  { minX: 15.5, maxX: 16.3, minY: 22.9, maxY: 23.6 }, // Meja teras kiri
-  { minX: 23.7, maxX: 24.5, minY: 22.9, maxY: 23.6 }, // Meja teras kanan
-  { minX: 4.5, maxX: 5.5, minY: 25.0, maxY: 26.0 }, // Pohon taman kiri atas
-  { minX: 6.2, maxX: 7.3, minY: 31.5, maxY: 32.6 }, // Pohon taman kiri bawah
-  { minX: 17.5, maxX: 18.6, minY: 31.8, maxY: 32.9 }, // Pohon taman tengah bawah
-  // Air Kolam Ikan Alami (tidak untuk berenang, dipancing dari dermaga gx: 34.4..35.6!)
-  { minX: 35.75, maxX: 40.35, minY: 26.2, maxY: 32.8 },
-  // Pagar Kebun Bersama (pintu terbuka gx: 9.5..12.5, gy = 34.2)
-  { minX: 5.9, maxX: 9.5, minY: 34.15, maxY: 34.38 },
-  { minX: 12.5, maxX: 16.1, minY: 34.15, maxY: 34.38 },
-  { minX: 5.9, maxX: 6.15, minY: 34.2, maxY: 39.25 },
-  { minX: 15.88, maxX: 16.12, minY: 34.2, maxY: 39.25 },
-  { minX: 5.9, maxX: 16.12, minY: 39.05, maxY: 39.28 },
-  // Pagar Kandang Ayam (pintu terbuka gx: 19.6..21.6, gy = 34.4) + Rumah Ayam + Sarang + Tempat Pakan
-  { minX: 16.6, maxX: 19.6, minY: 34.35, maxY: 34.58 },
-  { minX: 21.6, maxX: 24.65, minY: 34.35, maxY: 34.58 },
-  { minX: 16.58, maxX: 16.82, minY: 34.4, maxY: 39.25 },
-  { minX: 24.45, maxX: 24.68, minY: 34.4, maxY: 39.25 },
-  { minX: 16.6, maxX: 24.68, minY: 39.05, maxY: 39.28 },
-  { minX: 17.0, maxX: 18.7, minY: 34.85, maxY: 36.35 }, // Rumah kandang ayam
-  { minX: 22.3, maxX: 23.8, minY: 35.0, maxY: 36.2 }, // Kotak sarang jerami
-  { minX: 19.6, maxX: 21.3, minY: 37.5, maxY: 38.25 }, // Tempat pakan ayam
+  // Outdoor Kiri — Kebun Bersama (pintu terbuka gx: 9.2..12.2, gy=27.2)
+  { minX: 5.75, maxX: 9.2, minY: 27.15, maxY: 27.38 },
+  { minX: 12.2, maxX: 15.25, minY: 27.15, maxY: 27.38 },
+  { minX: 5.75, maxX: 5.98, minY: 27.2, maxY: 32.65 },
+  { minX: 15.02, maxX: 15.25, minY: 27.2, maxY: 32.65 },
+  { minX: 5.75, maxX: 15.25, minY: 32.45, maxY: 32.68 },
+
+  // Outdoor Kiri — Kandang Ternak Ayam (pintu terbuka gx: 18.8..21.0, gy=27.2)
+  { minX: 15.95, maxX: 18.8, minY: 27.15, maxY: 27.38 },
+  { minX: 21.0, maxX: 24.05, minY: 27.15, maxY: 27.38 },
+  { minX: 15.95, maxX: 16.18, minY: 27.2, maxY: 32.65 },
+  { minX: 23.82, maxX: 24.05, minY: 27.2, maxY: 32.65 },
+  { minX: 15.95, maxX: 24.05, minY: 32.45, maxY: 32.68 },
+  { minX: 16.4, maxX: 18.1, minY: 27.6, maxY: 29.1 }, // Rumah kandang ayam
+  { minX: 21.8, maxX: 23.3, minY: 27.8, maxY: 29.0 }, // Kotak sarang jerami
+  { minX: 19.0, maxX: 20.7, minY: 30.8, maxY: 31.55 }, // Tempat pakan ayam
+
+  // Outdoor Kiri — Kolam Ikan Alami (4 sisi jalan terbuka min 2+ tile!) + Papan Rekor
+  { minX: 10.2, maxX: 18.2, minY: 36.2, maxY: 40.0 },
+  { minX: 7.4, maxX: 8.3, minY: 34.4, maxY: 35.1 }, // Papan Rekor Mancing
+
+  // Outdoor Kanan — Teras, Kolam Renang, & Taman Api Unggun
+  { minX: 25.0, maxX: 25.8, minY: 27.7, maxY: 28.5 }, // Meja minum teras kiri
+  { minX: 37.2, maxX: 38.0, minY: 27.7, maxY: 28.5 }, // Meja minum teras kanan
+  { minX: 39.45, maxX: 40.55, minY: 34.95, maxY: 36.05 }, // Api Unggun Taman
+  { minX: 42.3, maxX: 43.3, minY: 30.5, maxY: 31.5 }, // Pohon taman kanan atas
+  { minX: 42.3, maxX: 43.3, minY: 40.8, maxY: 41.8 }, // Pohon taman kanan bawah
+  { minX: 36.8, maxX: 37.8, minY: 40.8, maxY: 41.8 }, // Pohon taman tengah bawah
 ];
 
 export const ALL_OBSTACLES: GridBox[] = [
@@ -795,34 +882,34 @@ export const ROOM_STATIONS: Record<SlotId, RoomStation> = {
     actionLabel: 'Ngoding Dark Tech',
     accentColor: '#38bdf8',
     particleKind: 'ilkom',
-    footprint: { minX: 10.2, maxX: 13.1, minY: 5.15, maxY: 6.4 },
-    interactSpot: { gx: 12.0, gy: 7.05, direction: 'up_right' },
-    promptAnchor: { gx: 12.0, gy: 5.7, gz: 32 },
-    effectOrigin: { gx: 12.0, gy: 5.7, gz: 22 },
-    interactRadius: 1.65,
+    footprint: { minX: 11.2, maxX: 14.1, minY: 5.15, maxY: 6.4 },
+    interactSpot: { gx: 13.0, gy: 7.05, direction: 'up_right' },
+    promptAnchor: { gx: 13.0, gy: 5.7, gz: 32 },
+    effectOrigin: { gx: 12.8, gy: 5.75, gz: 24 },
+    interactRadius: 1.95,
     messages: [
       'Fixing bug 02:00 AM 💻',
-      'Compile sukses tanpa error! ✅',
+      'Compile sukses tanpa warning! ✅',
+      'Push ke main langsung aman 🚀',
       'Aduh kena Blue Screen 💀',
-      'Docker container up & running 🐳',
     ],
   },
   ilkom_2: {
     id: 'ilkom_2',
     name: 'Kamar Ilkom 2',
-    actionLabel: 'Ngoding Retro PC',
+    actionLabel: 'Ngoding Retro',
     accentColor: '#fb923c',
     particleKind: 'ilkom',
-    footprint: { minX: 15.2, maxX: 18.0, minY: 5.15, maxY: 6.4 },
-    interactSpot: { gx: 16.6, gy: 7.05, direction: 'up_right' },
-    promptAnchor: { gx: 16.6, gy: 5.7, gz: 32 },
-    effectOrigin: { gx: 16.6, gy: 5.7, gz: 22 },
-    interactRadius: 1.65,
+    footprint: { minX: 17.2, maxX: 20.05, minY: 5.15, maxY: 6.4 },
+    interactSpot: { gx: 18.6, gy: 7.05, direction: 'up_right' },
+    promptAnchor: { gx: 18.6, gy: 5.7, gz: 32 },
+    effectOrigin: { gx: 18.4, gy: 5.75, gz: 24 },
+    interactRadius: 1.95,
     messages: [
-      'Vim exit berhasil! 🎉',
-      'Refactor kelar, 0 warnings ⚡',
-      'Push ke repo sebelum deadline 🚀',
-      'Build game retro 60 FPS 🕹️',
+      'Vim exit berhasil! 🖥️',
+      'Refactor kode biar makin rapi ✨',
+      'Speedrun tugas algoritma ⚡',
+      'Kopi + terminal amber = fokus ☕',
     ],
   },
   ilkom_3: {
@@ -831,16 +918,16 @@ export const ROOM_STATIONS: Record<SlotId, RoomStation> = {
     actionLabel: 'Desain & Ngoding',
     accentColor: '#c084fc',
     particleKind: 'ilkom',
-    footprint: { minX: 20.2, maxX: 23.0, minY: 5.15, maxY: 6.4 },
-    interactSpot: { gx: 21.6, gy: 7.05, direction: 'up_right' },
-    promptAnchor: { gx: 21.6, gy: 5.7, gz: 32 },
-    effectOrigin: { gx: 21.6, gy: 5.7, gz: 22 },
-    interactRadius: 1.65,
+    footprint: { minX: 23.2, maxX: 26.05, minY: 5.15, maxY: 6.4 },
+    interactSpot: { gx: 24.6, gy: 7.05, direction: 'up_right' },
+    promptAnchor: { gx: 24.6, gy: 5.7, gz: 32 },
+    effectOrigin: { gx: 24.4, gy: 5.75, gz: 24 },
+    interactRadius: 1.95,
     messages: [
-      'UI pixel art super estetik! ✨',
-      'Deploy lancar jaya 💜',
-      'Debugging ditemani plushie 🧸',
-      'CSS grid akhirnya rapi! 🎨',
+      'Bikin UI pastel super estetik ✨',
+      'CSS Grid akhirnya center! 💜',
+      'Deploy sukses dari meja cozy 💻',
+      'Lagi dengerin lo-fi sambil coding 🎧',
     ],
   },
   kedokteran: {
@@ -849,34 +936,34 @@ export const ROOM_STATIONS: Record<SlotId, RoomStation> = {
     actionLabel: 'Cek X-Ray & EKG',
     accentColor: '#f87171',
     particleKind: 'ked',
-    footprint: { minX: 25.2, maxX: 28.0, minY: 5.15, maxY: 6.4 },
-    interactSpot: { gx: 26.6, gy: 7.05, direction: 'up_right' },
-    promptAnchor: { gx: 26.6, gy: 5.5, gz: 36 },
-    effectOrigin: { gx: 26.6, gy: 5.6, gz: 24 },
-    interactRadius: 1.65,
+    footprint: { minX: 29.2, maxX: 32.05, minY: 5.15, maxY: 6.4 },
+    interactSpot: { gx: 30.6, gy: 7.05, direction: 'up_right' },
+    promptAnchor: { gx: 30.6, gy: 5.7, gz: 34 },
+    effectOrigin: { gx: 30.6, gy: 5.65, gz: 26 },
+    interactRadius: 1.95,
     messages: [
       'Detak normal 72 bpm 🩺',
-      'Jangan lupa minum air! 💧',
-      'Hasil X-ray aman sentosa ❤️',
-      'Tensi 120/80 mmHg stabil 📋',
+      'Jangan lupa minum air putih! 💧',
+      'Membaca hasil X-ray thoraks ❤️',
+      'Istirahat cukup ya teman-teman! 🏥',
     ],
   },
   biologi: {
     id: 'biologi',
     name: 'Kamar Biologi',
-    actionLabel: 'Amati Mikroskop',
+    actionLabel: 'Intip Mikroskop',
     accentColor: '#4ade80',
     particleKind: 'bio',
-    footprint: { minX: 5.15, maxX: 6.45, minY: 10.15, maxY: 12.7 },
-    interactSpot: { gx: 7.1, gy: 11.55, direction: 'up_left' },
-    promptAnchor: { gx: 5.8, gy: 11.4, gz: 32 },
-    effectOrigin: { gx: 5.8, gy: 11.4, gz: 22 },
-    interactRadius: 1.65,
+    footprint: { minX: 5.15, maxX: 6.45, minY: 10.2, maxY: 12.7 },
+    interactSpot: { gx: 7.15, gy: 11.6, direction: 'up_left' },
+    promptAnchor: { gx: 5.8, gy: 11.5, gz: 30 },
+    effectOrigin: { gx: 5.85, gy: 11.5, gz: 22 },
+    interactRadius: 1.95,
     messages: [
-      'Mengamati mitosis 🔬',
-      'Tanaman terrarium sehat 🌿',
-      'Menemukan kloroplas aktif! 🍃',
-      'Kultur sel tumbuh subur 🧫',
+      'Mengamati mitosis sel 🔬',
+      'Tanaman terrarium sehat segar 🌿',
+      'Klorofil aktif berfotosintesis 🍃',
+      'Menemukan mikroba lucu! 🧫',
     ],
   },
   farmasi: {
@@ -885,16 +972,16 @@ export const ROOM_STATIONS: Record<SlotId, RoomStation> = {
     actionLabel: 'Racik Ramuan',
     accentColor: '#2dd4bf',
     particleKind: 'far',
-    footprint: { minX: 5.15, maxX: 6.45, minY: 15.15, maxY: 17.7 },
-    interactSpot: { gx: 7.1, gy: 16.55, direction: 'up_left' },
-    promptAnchor: { gx: 5.8, gy: 16.4, gz: 32 },
-    effectOrigin: { gx: 5.8, gy: 16.4, gz: 22 },
-    interactRadius: 1.65,
+    footprint: { minX: 5.15, maxX: 6.45, minY: 15.2, maxY: 17.7 },
+    interactSpot: { gx: 7.15, gy: 16.55, direction: 'up_left' },
+    promptAnchor: { gx: 5.8, gy: 16.5, gz: 30 },
+    effectOrigin: { gx: 5.85, gy: 16.45, gz: 22 },
+    interactRadius: 1.95,
     messages: [
       'Meracik Vitamin Fokus ✨',
       'Dosis Anti-Ngantuk Siap 💊',
-      'Reaksi labu stabil & jernih 🧪',
-      'Ekstrak matcha murni 99% 🍵',
+      'Ekstrak herbal bergelembung 🧪',
+      'Formula Imunitas 100% Stabil ⚗️',
     ],
   },
   geografi: {
@@ -903,36 +990,35 @@ export const ROOM_STATIONS: Record<SlotId, RoomStation> = {
     actionLabel: 'Putar Globe',
     accentColor: '#f59e0b',
     particleKind: 'geo',
-    footprint: { minX: 31.7, maxX: 34.6, minY: 10.15, maxY: 11.45 },
-    interactSpot: { gx: 33.0, gy: 12.1, direction: 'up_right' },
-    promptAnchor: { gx: 33.1, gy: 10.8, gz: 34 },
-    effectOrigin: { gx: 33.1, gy: 10.8, gz: 22 },
-    interactRadius: 1.65,
+    footprint: { minX: 37.05, maxX: 40.35, minY: 10.15, maxY: 11.4 },
+    interactSpot: { gx: 38.6, gy: 12.1, direction: 'up_right' },
+    promptAnchor: { gx: 38.7, gy: 10.75, gz: 32 },
+    effectOrigin: { gx: 38.7, gy: 10.75, gz: 24 },
+    interactRadius: 1.95,
     messages: [
       '📍 Reykjavik 64.1°N ❄️',
       '📍 Kyoto 35.0°N 🌸',
       '📍 Machu Picchu 13.1°S ⛰️',
       '📍 Raja Ampat 0.2°S 🏝️',
-      '📍 Tromsø 69.6°N 🌌',
+      '📍 Zurich 47.4°N 🏔️',
     ],
   },
   bahasa_inggris: {
     id: 'bahasa_inggris',
-    name: 'Kamar B. Inggris',
+    name: 'Kamar Bahasa Inggris',
     actionLabel: 'Baca & Podcast',
     accentColor: '#fda4af',
     particleKind: 'ing',
-    footprint: { minX: 31.3, maxX: 33.9, minY: 16.45, maxY: 17.55 },
-    interactSpot: { gx: 33.35, gy: 17.0, direction: 'up_left' },
-    promptAnchor: { gx: 32.05, gy: 17.0, gz: 30 },
-    effectOrigin: { gx: 32.05, gy: 17.0, gz: 22 },
-    interactRadius: 1.75,
+    footprint: { minX: 36.4, maxX: 38.9, minY: 16.5, maxY: 17.6 },
+    interactSpot: { gx: 38.55, gy: 17.05, direction: 'down_left' },
+    promptAnchor: { gx: 37.2, gy: 17.0, gz: 28 },
+    effectOrigin: { gx: 37.2, gy: 17.0, gz: 22 },
+    interactRadius: 1.95,
     messages: [
       'Word: Serendipity 📖',
-      'Speak up! Podcast on air 🎙️',
-      'Idiom: Break a leg! ✨',
-      'Word: Ephemeral — fana 🪶',
-      'Word: Petrichor — bau hujan 🌧️',
+      'Word: Petrichor 🌧️',
+      'Speak up! On Air 🎙️',
+      'Ngopi hangat sambil baca novel ☕',
     ],
   },
 };
@@ -940,64 +1026,64 @@ export const ROOM_STATIONS: Record<SlotId, RoomStation> = {
 export const STATION_LIST: RoomStation[] = Object.values(ROOM_STATIONS);
 
 // =========================================================================
-// 8 KASUR PRIBADI INTERAKTIF ([E] Tidur — Menggantikan Mode AFK!)
+// 8 KASUR TIDUR PRIBADI ([E] Tidur / Klik Kasur — Pengganti Mode AFK)
 // =========================================================================
 export const BED_SPOTS: Record<SlotId, BedSpot> = {
   ilkom_1: {
     id: 'ilkom_1',
     label: 'Kasur Ilkom 1',
-    footprint: { minX: 13.3, maxX: 14.7, minY: 5.8, maxY: 7.9 },
-    sleepSpot: { gx: 14.0, gy: 6.75, direction: 'down_left' },
-    wakeSpot: { gx: 12.6, gy: 7.7 },
-    promptAnchor: { gx: 14.0, gy: 6.8, gz: 24 },
+    footprint: { minX: 15.1, maxX: 16.75, minY: 5.5, maxY: 8.1 },
+    sleepSpot: { gx: 15.9, gy: 6.8, direction: 'down_left' },
+    wakeSpot: { gx: 14.3, gy: 7.5 },
+    promptAnchor: { gx: 15.9, gy: 6.75, gz: 24 },
     orientation: 'along_y',
-    quiltTop: '#1e3a8a',
-    quiltLeft: '#172554',
+    quiltTop: '#334155',
+    quiltLeft: '#1e293b',
     quiltRight: '#0f172a',
   },
   ilkom_2: {
     id: 'ilkom_2',
     label: 'Kasur Ilkom 2',
-    footprint: { minX: 18.3, maxX: 19.7, minY: 5.8, maxY: 7.9 },
-    sleepSpot: { gx: 19.0, gy: 6.75, direction: 'down_left' },
-    wakeSpot: { gx: 17.6, gy: 7.7 },
-    promptAnchor: { gx: 19.0, gy: 6.8, gz: 24 },
+    footprint: { minX: 21.1, maxX: 22.75, minY: 5.5, maxY: 8.1 },
+    sleepSpot: { gx: 21.9, gy: 6.8, direction: 'down_left' },
+    wakeSpot: { gx: 20.3, gy: 7.5 },
+    promptAnchor: { gx: 21.9, gy: 6.75, gz: 24 },
     orientation: 'along_y',
-    quiltTop: '#166534',
-    quiltLeft: '#14532d',
-    quiltRight: '#052e16',
+    quiltTop: '#2f5d50',
+    quiltLeft: '#1f4238',
+    quiltRight: '#152e27',
   },
   ilkom_3: {
     id: 'ilkom_3',
     label: 'Kasur Ilkom 3',
-    footprint: { minX: 23.3, maxX: 24.7, minY: 5.8, maxY: 7.9 },
-    sleepSpot: { gx: 24.0, gy: 6.75, direction: 'down_left' },
-    wakeSpot: { gx: 22.6, gy: 7.7 },
-    promptAnchor: { gx: 24.0, gy: 6.8, gz: 24 },
+    footprint: { minX: 27.1, maxX: 28.75, minY: 5.5, maxY: 8.1 },
+    sleepSpot: { gx: 27.9, gy: 6.8, direction: 'down_left' },
+    wakeSpot: { gx: 26.3, gy: 7.5 },
+    promptAnchor: { gx: 27.9, gy: 6.75, gz: 24 },
     orientation: 'along_y',
-    quiltTop: '#d8b4fe',
+    quiltTop: '#e9d5ff',
     quiltLeft: '#c084fc',
     quiltRight: '#9333ea',
   },
   kedokteran: {
     id: 'kedokteran',
     label: 'Kasur Kedokteran',
-    footprint: { minX: 28.3, maxX: 29.7, minY: 5.8, maxY: 7.9 },
-    sleepSpot: { gx: 29.0, gy: 6.75, direction: 'down_left' },
-    wakeSpot: { gx: 27.6, gy: 7.7 },
-    promptAnchor: { gx: 29.0, gy: 6.8, gz: 24 },
+    footprint: { minX: 33.1, maxX: 34.75, minY: 5.5, maxY: 8.1 },
+    sleepSpot: { gx: 33.9, gy: 6.8, direction: 'down_left' },
+    wakeSpot: { gx: 32.3, gy: 7.5 },
+    promptAnchor: { gx: 33.9, gy: 6.75, gz: 24 },
     orientation: 'along_y',
-    quiltTop: '#60a5fa',
-    quiltLeft: '#3b82f6',
-    quiltRight: '#1d4ed8',
+    quiltTop: '#93c5fd',
+    quiltLeft: '#60a5fa',
+    quiltRight: '#2563eb',
   },
   biologi: {
     id: 'biologi',
     label: 'Kasur Biologi',
-    footprint: { minX: 5.35, maxX: 7.45, minY: 13.3, maxY: 14.7 },
-    sleepSpot: { gx: 6.35, gy: 14.0, direction: 'down_right' },
-    wakeSpot: { gx: 8.0, gy: 13.4 },
-    promptAnchor: { gx: 6.4, gy: 14.0, gz: 24 },
+    footprint: { minX: 5.35, maxX: 7.85, minY: 13.15, maxY: 14.75 },
+    sleepSpot: { gx: 6.6, gy: 13.95, direction: 'down_right' },
+    wakeSpot: { gx: 8.6, gy: 13.5 },
+    promptAnchor: { gx: 6.6, gy: 13.95, gz: 24 },
     orientation: 'along_x',
     quiltTop: '#86efac',
     quiltLeft: '#4ade80',
@@ -1006,10 +1092,10 @@ export const BED_SPOTS: Record<SlotId, BedSpot> = {
   farmasi: {
     id: 'farmasi',
     label: 'Kasur Farmasi',
-    footprint: { minX: 5.35, maxX: 7.45, minY: 18.3, maxY: 19.7 },
-    sleepSpot: { gx: 6.35, gy: 19.0, direction: 'down_right' },
-    wakeSpot: { gx: 8.0, gy: 18.4 },
-    promptAnchor: { gx: 6.4, gy: 19.0, gz: 24 },
+    footprint: { minX: 5.35, maxX: 7.85, minY: 18.15, maxY: 19.75 },
+    sleepSpot: { gx: 6.6, gy: 18.95, direction: 'down_right' },
+    wakeSpot: { gx: 8.6, gy: 18.5 },
+    promptAnchor: { gx: 6.6, gy: 18.95, gz: 24 },
     orientation: 'along_x',
     quiltTop: '#5eead4',
     quiltLeft: '#14b8a6',
@@ -1018,10 +1104,10 @@ export const BED_SPOTS: Record<SlotId, BedSpot> = {
   geografi: {
     id: 'geografi',
     label: 'Kasur Geografi',
-    footprint: { minX: 32.45, maxX: 34.55, minY: 13.2, maxY: 14.6 },
-    sleepSpot: { gx: 33.45, gy: 13.9, direction: 'down_left' },
-    wakeSpot: { gx: 31.8, gy: 13.4 },
-    promptAnchor: { gx: 33.5, gy: 13.9, gz: 24 },
+    footprint: { minX: 38.2, maxX: 40.7, minY: 13.15, maxY: 14.75 },
+    sleepSpot: { gx: 39.45, gy: 13.95, direction: 'down_left' },
+    wakeSpot: { gx: 37.3, gy: 13.5 },
+    promptAnchor: { gx: 39.45, gy: 13.95, gz: 24 },
     orientation: 'along_x',
     quiltTop: '#fdba74',
     quiltLeft: '#ea580c',
@@ -1030,185 +1116,280 @@ export const BED_SPOTS: Record<SlotId, BedSpot> = {
   bahasa_inggris: {
     id: 'bahasa_inggris',
     label: 'Kasur B. Inggris',
-    footprint: { minX: 32.45, maxX: 34.55, minY: 18.3, maxY: 19.7 },
-    sleepSpot: { gx: 33.45, gy: 19.0, direction: 'down_left' },
-    wakeSpot: { gx: 31.8, gy: 18.4 },
-    promptAnchor: { gx: 33.5, gy: 19.0, gz: 24 },
+    footprint: { minX: 38.2, maxX: 40.7, minY: 18.15, maxY: 19.75 },
+    sleepSpot: { gx: 39.45, gy: 18.95, direction: 'down_left' },
+    wakeSpot: { gx: 37.1, gy: 18.5 },
+    promptAnchor: { gx: 39.45, gy: 18.95, gz: 24 },
     orientation: 'along_x',
     quiltTop: '#fecdd3',
-    quiltLeft: '#fb7185',
-    quiltRight: '#be123c',
+    quiltLeft: '#fda4af',
+    quiltRight: '#e11d48',
   },
 };
 
 export const BED_LIST: BedSpot[] = Object.values(BED_SPOTS);
 
 // =========================================================================
-// TEMPAT DUDUK KLIK-LANGSUNG (Ruang Tengah + Teras + Kolam + Taman — Cukup 8+ Orang!)
+// SELURUH TEMPAT DUDUK AUTO-SIT & KLIK (34 KURSI / SOFA / BEANBAG / BANGKU!)
 // =========================================================================
 export const CLICKABLE_SPOTS: ClickableSpot[] = [
+  // 8 Kursi Meja Makan Panjang (4 belakang + 4 depan)
+  ...[27.3, 29.4, 31.5, 33.6].map((x, idx) => ({
+    id: `dining_back_${idx}`,
+    label: `Kursi Makan Belakang ${idx + 1}`,
+    footprint: { minX: x - 0.42, maxX: x + 0.42, minY: 21.35, maxY: 21.95 },
+    seat: { gx: x, gy: 21.65, direction: 'down_left' as Direction },
+    exitSpot: { gx: x, gy: 20.9 },
+    mode: 'mode_chat' as const,
+    isDiningChair: true,
+  })),
+  ...[27.3, 29.4, 31.5, 33.6].map((x, idx) => ({
+    id: `dining_front_${idx}`,
+    label: `Kursi Makan Depan ${idx + 1}`,
+    footprint: { minX: x - 0.42, maxX: x + 0.42, minY: 23.65, maxY: 24.25 },
+    seat: { gx: x, gy: 23.95, direction: 'up_right' as Direction },
+    exitSpot: { gx: x, gy: 24.65 },
+    mode: 'mode_chat' as const,
+    isDiningChair: true,
+  })),
+
+  // 6 Spot Duduk L-Sofa Ruang Tengah
+  {
+    id: 'lounge_sofa_l1',
+    label: 'Sofa Tengah',
+    footprint: { minX: 17.35, maxX: 18.3, minY: 14.1, maxY: 15.1 },
+    seat: { gx: 17.8, gy: 14.65, direction: 'down_right' },
+    exitSpot: { gx: 18.6, gy: 14.7 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'lounge_sofa_l2',
+    label: 'Sofa Tengah',
+    footprint: { minX: 17.35, maxX: 18.3, minY: 15.3, maxY: 16.3 },
+    seat: { gx: 17.8, gy: 15.85, direction: 'down_right' },
+    exitSpot: { gx: 18.6, gy: 15.9 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'lounge_sofa_l3',
+    label: 'Sofa Tengah',
+    footprint: { minX: 17.35, maxX: 18.3, minY: 16.5, maxY: 17.45 },
+    seat: { gx: 17.8, gy: 16.95, direction: 'down_right' },
+    exitSpot: { gx: 18.6, gy: 17.0 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'lounge_sofa_t1',
+    label: 'Sofa Tengah',
+    footprint: { minX: 18.7, maxX: 20.1, minY: 13.62, maxY: 14.55 },
+    seat: { gx: 19.4, gy: 14.1, direction: 'down_left' },
+    exitSpot: { gx: 19.4, gy: 14.8 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'lounge_sofa_t2',
+    label: 'Sofa Tengah',
+    footprint: { minX: 20.6, maxX: 22.0, minY: 13.62, maxY: 14.55 },
+    seat: { gx: 21.3, gy: 14.1, direction: 'down_left' },
+    exitSpot: { gx: 21.3, gy: 14.8 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'lounge_sofa_t3',
+    label: 'Sofa Tengah',
+    footprint: { minX: 22.5, maxX: 23.9, minY: 13.62, maxY: 14.55 },
+    seat: { gx: 23.2, gy: 14.1, direction: 'down_left' },
+    exitSpot: { gx: 23.2, gy: 14.8 },
+    mode: 'mode_chat',
+  },
+
   // 3 Beanbag Ruang Tengah
   {
     id: 'beanbag_1',
-    label: 'Beanbag Ungu',
-    footprint: { minX: 21.7, maxX: 22.8, minY: 15.7, maxY: 16.8 },
-    seat: { gx: 22.25, gy: 16.25, direction: 'down_left' },
+    label: 'Beanbag Lavender',
+    footprint: { minX: 25.3, maxX: 26.3, minY: 15.8, maxY: 16.8 },
+    seat: { gx: 25.8, gy: 16.3, direction: 'down_left' },
+    exitSpot: { gx: 25.8, gy: 17.4 },
     mode: 'mode_phone',
   },
   {
     id: 'beanbag_2',
     label: 'Beanbag Kuning',
-    footprint: { minX: 23.7, maxX: 24.8, minY: 16.3, maxY: 17.4 },
-    seat: { gx: 24.25, gy: 16.85, direction: 'down_left' },
+    footprint: { minX: 27.5, maxX: 28.5, minY: 16.3, maxY: 17.3 },
+    seat: { gx: 28.0, gy: 16.8, direction: 'down_left' },
+    exitSpot: { gx: 28.0, gy: 17.9 },
     mode: 'mode_phone',
   },
   {
     id: 'beanbag_3',
     label: 'Beanbag Coral',
-    footprint: { minX: 12.6, maxX: 13.7, minY: 16.2, maxY: 17.3 },
-    seat: { gx: 13.15, gy: 16.75, direction: 'down_right' },
+    footprint: { minX: 15.0, maxX: 16.0, minY: 16.3, maxY: 17.3 },
+    seat: { gx: 15.5, gy: 16.8, direction: 'down_right' },
+    exitSpot: { gx: 15.5, gy: 17.9 },
     mode: 'mode_phone',
   },
-  // 4 Kursi Meja Makan Dapur Bersama (Layer 2 di bawah karakter!)
+
+  // 3 Kursi Gaming Ilkom + 1 Kursi Baca Bahasa Inggris
   {
-    id: 'dining_1',
-    label: 'Kursi Makan 1',
-    footprint: { minX: 7.6, maxX: 8.5, minY: 21.45, maxY: 22.15 },
-    seat: { gx: 8.05, gy: 21.8, direction: 'down_right' },
+    id: 'gaming_chair_1',
+    label: 'Kursi Gaming Ilkom 1',
+    footprint: { minX: 12.6, maxX: 13.4, minY: 6.65, maxY: 7.45 },
+    seat: { gx: 13.0, gy: 7.05, direction: 'up_right' },
+    exitSpot: { gx: 13.0, gy: 8.1 },
     mode: 'mode_chat',
   },
   {
-    id: 'dining_2',
-    label: 'Kursi Makan 2',
-    footprint: { minX: 9.3, maxX: 10.2, minY: 21.45, maxY: 22.15 },
-    seat: { gx: 9.75, gy: 21.8, direction: 'down_left' },
+    id: 'gaming_chair_2',
+    label: 'Kursi Gaming Ilkom 2',
+    footprint: { minX: 18.2, maxX: 19.0, minY: 6.65, maxY: 7.45 },
+    seat: { gx: 18.6, gy: 7.05, direction: 'up_right' },
+    exitSpot: { gx: 18.6, gy: 8.1 },
     mode: 'mode_chat',
   },
   {
-    id: 'dining_3',
-    label: 'Kursi Makan 3',
-    footprint: { minX: 7.6, maxX: 8.5, minY: 23.25, maxY: 23.75 },
-    seat: { gx: 8.05, gy: 23.5, direction: 'up_right' },
+    id: 'gaming_chair_3',
+    label: 'Kursi Gaming Ilkom 3',
+    footprint: { minX: 24.2, maxX: 25.0, minY: 6.65, maxY: 7.45 },
+    seat: { gx: 24.6, gy: 7.05, direction: 'up_right' },
+    exitSpot: { gx: 24.6, gy: 8.1 },
     mode: 'mode_chat',
   },
   {
-    id: 'dining_4',
-    label: 'Kursi Makan 4',
-    footprint: { minX: 9.3, maxX: 10.2, minY: 23.25, maxY: 23.75 },
-    seat: { gx: 9.75, gy: 23.5, direction: 'up_left' },
+    id: 'reading_chair_ing',
+    label: 'Kursi Baca & Podcast',
+    footprint: { minX: 38.15, maxX: 39.0, minY: 16.65, maxY: 17.45 },
+    seat: { gx: 38.55, gy: 17.05, direction: 'down_left' },
+    exitSpot: { gx: 37.2, gy: 18.1 },
     mode: 'mode_chat',
   },
-  // 2 Kursi Santai Teras Tengah
+
+  // 2 Kursi Santai Teras
   {
     id: 'terrace_1',
     label: 'Kursi Teras Kiri',
-    footprint: { minX: 15.65, maxX: 16.9, minY: 21.5, maxY: 22.7 },
-    seat: { gx: 16.25, gy: 22.1, direction: 'down_right' },
+    footprint: { minX: 25.6, maxX: 26.8, minY: 26.6, maxY: 27.6 },
+    seat: { gx: 26.2, gy: 27.1, direction: 'down_right' },
+    exitSpot: { gx: 27.3, gy: 27.1 },
     mode: 'mode_relax',
   },
   {
     id: 'terrace_2',
     label: 'Kursi Teras Kanan',
-    footprint: { minX: 23.1, maxX: 24.35, minY: 21.5, maxY: 22.7 },
-    seat: { gx: 23.75, gy: 22.1, direction: 'down_left' },
+    footprint: { minX: 35.8, maxX: 37.0, minY: 26.6, maxY: 27.6 },
+    seat: { gx: 36.4, gy: 27.1, direction: 'down_left' },
+    exitSpot: { gx: 35.2, gy: 27.1 },
     mode: 'mode_relax',
   },
-  // 4 Kursi Berjemur Tepi Kolam
+
+  // 4 Kursi Berjemur Tepi Kolam Renang
   {
     id: 'pool_lounger_1',
     label: 'Kursi Kolam 1',
-    footprint: { minX: 21.2, maxX: 23.0, minY: 32.3, maxY: 33.4 },
-    seat: { gx: 22.1, gy: 32.85, direction: 'up_right' },
+    footprint: { minX: 25.6, maxX: 27.2, minY: 36.9, maxY: 37.8 },
+    seat: { gx: 26.4, gy: 37.35, direction: 'up_right' },
+    exitSpot: { gx: 26.4, gy: 38.35 },
     mode: 'mode_relax',
   },
   {
     id: 'pool_lounger_2',
     label: 'Kursi Kolam 2',
-    footprint: { minX: 24.4, maxX: 26.2, minY: 32.3, maxY: 33.4 },
-    seat: { gx: 25.3, gy: 32.85, direction: 'up_right' },
+    footprint: { minX: 28.4, maxX: 30.0, minY: 36.9, maxY: 37.8 },
+    seat: { gx: 29.2, gy: 37.35, direction: 'up_right' },
+    exitSpot: { gx: 29.2, gy: 38.35 },
     mode: 'mode_relax',
   },
   {
     id: 'pool_lounger_3',
     label: 'Kursi Kolam 3',
-    footprint: { minX: 27.6, maxX: 29.4, minY: 32.3, maxY: 33.4 },
-    seat: { gx: 28.5, gy: 32.85, direction: 'up_right' },
+    footprint: { minX: 31.2, maxX: 32.8, minY: 36.9, maxY: 37.8 },
+    seat: { gx: 32.0, gy: 37.35, direction: 'up_right' },
+    exitSpot: { gx: 32.0, gy: 38.35 },
     mode: 'mode_relax',
   },
   {
     id: 'pool_lounger_4',
     label: 'Kursi Kolam 4',
-    footprint: { minX: 31.5, maxX: 32.7, minY: 27.0, maxY: 29.0 },
-    seat: { gx: 32.1, gy: 28.0, direction: 'down_left' },
+    footprint: { minX: 34.6, maxX: 35.6, minY: 31.9, maxY: 33.7 },
+    seat: { gx: 35.1, gy: 32.8, direction: 'down_left' },
+    exitSpot: { gx: 36.2, gy: 32.8 },
     mode: 'mode_relax',
   },
-  // 2 Bangku Taman + 4 Bangku Kayu Api Unggun (muat 8 orang bareng!)
+
+  // 2 Bangku Taman + 4 Bangku Kayu Api Unggun (sisi kanan outdoor)
   {
     id: 'garden_bench_1',
-    label: 'Bangku Taman Kiri',
-    footprint: { minX: 7.2, maxX: 9.0, minY: 25.4, maxY: 26.5 },
-    seat: { gx: 8.1, gy: 26.0, direction: 'down_right' },
+    label: 'Bangku Taman Atas',
+    footprint: { minX: 37.3, maxX: 39.1, minY: 30.8, maxY: 31.7 },
+    seat: { gx: 38.2, gy: 31.25, direction: 'down_right' },
+    exitSpot: { gx: 38.2, gy: 32.3 },
     mode: 'mode_chat',
   },
   {
     id: 'garden_bench_2',
-    label: 'Bangku Taman Depan',
-    footprint: { minX: 14.5, maxX: 16.5, minY: 31.8, maxY: 32.9 },
-    seat: { gx: 15.5, gy: 32.35, direction: 'up_left' },
+    label: 'Bangku Taman Bawah',
+    footprint: { minX: 39.1, maxX: 40.9, minY: 39.7, maxY: 40.6 },
+    seat: { gx: 40.0, gy: 40.15, direction: 'up_right' },
+    exitSpot: { gx: 40.0, gy: 39.1 },
     mode: 'mode_chat',
   },
   {
     id: 'fire_seat_n',
     label: 'Bangku Api Unggun',
-    footprint: { minX: 11.4, maxX: 13.6, minY: 25.9, maxY: 26.8 },
-    seat: { gx: 12.5, gy: 26.35, direction: 'down_right' },
+    footprint: { minX: 38.9, maxX: 41.1, minY: 33.5, maxY: 34.35 },
+    seat: { gx: 40.0, gy: 33.9, direction: 'down_right' },
+    exitSpot: { gx: 40.0, gy: 32.9 },
     mode: 'mode_chat',
   },
   {
     id: 'fire_seat_s',
     label: 'Bangku Api Unggun',
-    footprint: { minX: 11.4, maxX: 13.6, minY: 29.2, maxY: 30.1 },
-    seat: { gx: 12.5, gy: 29.65, direction: 'up_right' },
+    footprint: { minX: 38.9, maxX: 41.1, minY: 36.65, maxY: 37.5 },
+    seat: { gx: 40.0, gy: 37.1, direction: 'up_right' },
+    exitSpot: { gx: 40.0, gy: 38.1 },
     mode: 'mode_chat',
   },
   {
     id: 'fire_seat_w',
     label: 'Bangku Api Unggun',
-    footprint: { minX: 10.2, maxX: 11.1, minY: 27.0, maxY: 29.0 },
-    seat: { gx: 10.65, gy: 28.0, direction: 'down_right' },
+    footprint: { minX: 37.8, maxX: 38.65, minY: 34.5, maxY: 36.5 },
+    seat: { gx: 38.2, gy: 35.5, direction: 'down_right' },
+    exitSpot: { gx: 37.2, gy: 35.5 },
     mode: 'mode_chat',
   },
   {
     id: 'fire_seat_e',
     label: 'Bangku Api Unggun',
-    footprint: { minX: 13.9, maxX: 14.8, minY: 27.0, maxY: 29.0 },
-    seat: { gx: 14.35, gy: 28.0, direction: 'down_left' },
+    footprint: { minX: 41.35, maxX: 42.2, minY: 34.5, maxY: 36.5 },
+    seat: { gx: 41.8, gy: 35.5, direction: 'down_left' },
+    exitSpot: { gx: 42.8, gy: 35.5 },
     mode: 'mode_chat',
   },
 ];
 
-// Quick Mode Seats (hanya Ngobrol & Main HP; mode AFK dihapus & diganti Tidur di Kasur!)
+export const SEAT_BY_ID: Record<string, ClickableSpot> = Object.fromEntries(
+  CLICKABLE_SPOTS.map((s) => [s.id, s])
+);
+
 export const QUICK_MODE_SEATS: Record<QuickMode, IsoSeat[]> = {
   mode_chat: [
-    // 6 tempat duduk di L-Sofa Ruang Tengah + 4 bangku api unggun
-    { gx: 15.25, gy: 14.7, direction: 'down_right' },
-    { gx: 15.25, gy: 15.9, direction: 'down_right' },
-    { gx: 15.25, gy: 17.0, direction: 'down_right' },
-    { gx: 16.5, gy: 14.1, direction: 'down_left' },
-    { gx: 18.2, gy: 14.1, direction: 'down_left' },
-    { gx: 20.0, gy: 14.1, direction: 'down_left' },
-    { gx: 12.5, gy: 26.35, direction: 'down_right' },
-    { gx: 12.5, gy: 29.65, direction: 'up_right' },
+    { gx: 17.8, gy: 14.65, direction: 'down_right' },
+    { gx: 17.8, gy: 15.85, direction: 'down_right' },
+    { gx: 17.8, gy: 16.95, direction: 'down_right' },
+    { gx: 19.4, gy: 14.1, direction: 'down_left' },
+    { gx: 21.3, gy: 14.1, direction: 'down_left' },
+    { gx: 23.2, gy: 14.1, direction: 'down_left' },
+    { gx: 40.0, gy: 33.9, direction: 'down_right' },
+    { gx: 40.0, gy: 37.1, direction: 'up_right' },
   ],
   mode_phone: [
-    { gx: 22.25, gy: 16.25, direction: 'down_left' },
-    { gx: 24.25, gy: 16.85, direction: 'down_left' },
-    { gx: 13.15, gy: 16.75, direction: 'down_right' },
-    { gx: 17.5, gy: 17.4, direction: 'down_right' },
-    { gx: 19.6, gy: 17.4, direction: 'down_left' },
-    { gx: 22.1, gy: 32.85, direction: 'up_right' },
-    { gx: 25.3, gy: 32.85, direction: 'up_right' },
-    { gx: 16.25, gy: 22.1, direction: 'down_right' },
+    { gx: 25.8, gy: 16.3, direction: 'down_left' },
+    { gx: 28.0, gy: 16.8, direction: 'down_left' },
+    { gx: 15.5, gy: 16.8, direction: 'down_right' },
+    { gx: 26.4, gy: 37.35, direction: 'up_right' },
+    { gx: 29.2, gy: 37.35, direction: 'up_right' },
+    { gx: 32.0, gy: 37.35, direction: 'up_right' },
+    { gx: 26.2, gy: 27.1, direction: 'down_right' },
+    { gx: 36.4, gy: 27.1, direction: 'down_left' },
   ],
 };
 
@@ -1308,6 +1489,82 @@ export function getDistanceToPool(gx: number, gy: number): number {
   return Math.hypot(dx, dy);
 }
 
+/**
+ * Menghitung posisi lemparan pelampung & arah hadap otomatis saat memancing dari SISI MANA PUN
+ * di tepi Kolam Ikan (kiri, kanan, atas, maupun bawah). Mengembalikan null jika belum dekat tepi air.
+ */
+export function getAdjacentFishPondCast(
+  gx: number,
+  gy: number
+): { direction: Direction; bobber: { gx: number; gy: number } } | null {
+  const wb = FISH_POND_PROP.waterBounds;
+  const clampedX = Math.max(wb.minX, Math.min(wb.maxX, gx));
+  const clampedY = Math.max(wb.minY, Math.min(wb.maxY, gy));
+  const dist = Math.hypot(gx - clampedX, gy - clampedY);
+  if (dist > FISH_POND_PROP.adjacentMargin) return null;
+
+  // Vektor dari pemain menuju pusat/tepi air terdekat agar pelampung pasti jatuh ke dalam air!
+  const cx = (wb.minX + wb.maxX) / 2;
+  const cy = (wb.minY + wb.maxY) / 2;
+  const dx = (clampedX === gx ? cx : clampedX) - gx;
+  const dy = (clampedY === gy ? cy : clampedY) - gy;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = dx / len;
+  const ny = dy / len;
+
+  const bobberGx = Math.max(
+    wb.minX + 0.85,
+    Math.min(wb.maxX - 0.85, clampedX + nx * 1.45)
+  );
+  const bobberGy = Math.max(
+    wb.minY + 0.75,
+    Math.min(wb.maxY - 0.75, clampedY + ny * 1.35)
+  );
+
+  // Petakan delta grid (bobber - player) ke arah hadap isometrik tepat menuju air
+  const isoDx = bobberGx - gx - (bobberGy - gy);
+  const isoDy = bobberGx - gx + (bobberGy - gy);
+  const direction: Direction =
+    isoDy >= 0 ? (isoDx >= 0 ? 'down_right' : 'down_left') : isoDx >= 0 ? 'up_right' : 'up_left';
+
+  return {
+    direction,
+    bobber: {
+      gx: Math.round(bobberGx * 100) / 100,
+      gy: Math.round(bobberGy * 100) / 100,
+    },
+  };
+}
+
+/** Titik berdiri terdekat di tepi Kolam Ikan dari posisi pemain saat ini (untuk klik langsung kolam) */
+export function getNearestFishPondStandSpot(gx: number, gy: number): { gx: number; gy: number } {
+  const wb = FISH_POND_PROP.waterBounds;
+  const candidates = [
+    { gx: Math.max(wb.minX + 0.4, Math.min(wb.maxX - 0.4, gx)), gy: wb.minY - 0.75 }, // Atas
+    { gx: Math.max(wb.minX + 0.4, Math.min(wb.maxX - 0.4, gx)), gy: wb.maxY + 0.75 }, // Bawah
+    { gx: wb.minX - 0.75, gy: Math.max(wb.minY + 0.4, Math.min(wb.maxY - 0.4, gy)) }, // Kiri
+    { gx: wb.maxX + 0.75, gy: Math.max(wb.minY + 0.4, Math.min(wb.maxY - 0.4, gy)) }, // Kanan
+  ];
+  let best = candidates[0];
+  let bestD = Infinity;
+  for (const c of candidates) {
+    if (isBlockedGrid(c.gx, c.gy)) continue;
+    const d = Math.hypot(gx - c.gx, gy - c.gy);
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+export function isNearDiningTable(gx: number, gy: number): boolean {
+  const t = KITCHEN_PROPS.diningTable;
+  const dx = Math.max(t.minX - gx, 0, gx - t.maxX);
+  const dy = Math.max(t.minY - gy, 0, gy - t.maxY);
+  return Math.hypot(dx, dy) <= 1.55;
+}
+
 export function isPointNearRadio(gx: number, gy: number): boolean {
   const cx = (RADIO_PROP.footprint.minX + RADIO_PROP.footprint.maxX) / 2;
   const cy = (RADIO_PROP.footprint.minY + RADIO_PROP.footprint.maxY) / 2;
@@ -1329,15 +1586,15 @@ export function getZoneAtGrid(gx: number, gy: number): MapZoneDef | null {
     'farmasi',
     'geografi',
     'bahasa_inggris',
-    'kitchen',
     'bathroom',
+    'kitchen',
     'lounge',
-    'fish_pond',
-    'pool',
     'terrace',
+    'pool',
+    'garden',
     'farm',
     'coop',
-    'garden',
+    'fish_pond',
   ];
   for (const id of order) {
     const z = MAP_ZONES[id];
@@ -1429,6 +1686,50 @@ export function findClickableSpotAtGrid(gx: number, gy: number): ClickableSpot |
     }
   }
   return null;
+}
+
+/** Cari tempat duduk untuk Auto-Sit saat karakter melangkah ke atas tile kursi kosong */
+export function findAutoSitSpot(
+  gx: number,
+  gy: number,
+  otherPositions: Array<{ gx: number; gy: number; seatId?: string | null }>
+): ClickableSpot | null {
+  for (const spot of CLICKABLE_SPOTS) {
+    const d = Math.hypot(gx - spot.seat.gx, gy - spot.seat.gy);
+    if (d <= 0.42) {
+      const occupied = otherPositions.some(
+        (o) => o.seatId === spot.id || Math.hypot(o.gx - spot.seat.gx, o.gy - spot.seat.gy) < 0.52
+      );
+      if (!occupied) return spot;
+    }
+  }
+  return null;
+}
+
+/** Cari tile walkable terdekat saat karakter melompat bangun dari kursi (Cancel Sit = Lompat!) */
+export function findSeatExitTile(spot: ClickableSpot | null, curGx: number, curGy: number): { gx: number; gy: number } {
+  if (spot?.exitSpot && !isBlockedGrid(spot.exitSpot.gx, spot.exitSpot.gy)) {
+    return spot.exitSpot;
+  }
+  const offsets: Array<[number, number]> = [
+    [0, 0.95],
+    [0, -0.95],
+    [0.95, 0],
+    [-0.95, 0],
+    [0.75, 0.75],
+    [-0.75, 0.75],
+    [0.75, -0.75],
+    [-0.75, -0.75],
+  ];
+  for (const [dx, dy] of offsets) {
+    const tx = curGx + dx;
+    const ty = curGy + dy;
+    if (!isBlockedGrid(tx, ty)) {
+      const stillOnSeat = CLICKABLE_SPOTS.some((s) => Math.hypot(tx - s.seat.gx, ty - s.seat.gy) < 0.45);
+      if (!stillOnSeat) return { gx: Math.round(tx * 100) / 100, gy: Math.round(ty * 100) / 100 };
+    }
+  }
+  return { gx: curGx, gy: curGy };
 }
 
 export function pickBestSeat(

@@ -82,6 +82,53 @@ export type RecipeId =
   | 'udang_mentega'
   | 'smoothie_stroberi';
 
+export type MajorItemId =
+  | 'major_ilkom_1'
+  | 'major_ilkom_2'
+  | 'major_ilkom_3'
+  | 'major_kedokteran'
+  | 'major_biologi'
+  | 'major_farmasi'
+  | 'major_geografi'
+  | 'major_bahasa_inggris';
+
+export type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId;
+
+export interface InventoryItem {
+  itemId: ItemId;
+  qty: number;
+}
+
+export interface DiningTableSlot {
+  slotIndex: number;
+  dishId: RecipeId | null;
+  cookedBy: string;
+  portionsLeft: number;
+  placedAt: number;
+  emptiedAt?: number;
+}
+
+export interface FishingRecordEntry {
+  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  label: string;
+  weightKg: number;
+  caughtBy: string;
+  caughtAt: number;
+}
+
+export interface GameClockState {
+  gameDay: number;
+  gameMinutes: number;
+  syncedAt: number;
+}
+
+export interface SleepVoteState {
+  sleepingCount: number;
+  totalOnline: number;
+  countdownEndsAt: number | null;
+  canSleepSkip: boolean;
+}
+
 export interface GardenPlotState {
   id: number;
   crop: CropId | null;
@@ -125,6 +172,22 @@ export interface CoLivingState {
   garden: GardenPlotState[];
   coop: CoopState;
   fridge: FridgeState;
+  diningTable: DiningTableSlot[];
+  fishingRecords: FishingRecordEntry[];
+}
+
+export interface SlotProgressState {
+  level: number;
+  exp: number;
+}
+
+export interface PersistedRoomData {
+  coLiving: CoLivingState;
+  gameDay: number;
+  gameMinutes: number;
+  weather: WeatherMode;
+  inventories: Partial<Record<SlotId, InventoryItem[]>>;
+  progress: Partial<Record<SlotId, SlotProgressState>>;
 }
 
 export interface AvatarConfig {
@@ -154,9 +217,14 @@ export interface PlayerState {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  seatId?: string | null;
   heldItemId?: SlotId | null;
+  heldItem?: ItemId | null;
+  fishingBobber?: { gx: number; gy: number } | null;
   hunger: number;
   hygiene: number;
+  level: number;
+  exp: number;
   isSpeaking: boolean;
   avatar: AvatarConfig;
   lastUpdated: number;
@@ -176,6 +244,8 @@ export interface MovePayload {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  seatId?: string | null;
+  fishingBobber?: { gx: number; gy: number } | null;
 }
 
 export interface ChatPayload {
@@ -231,9 +301,47 @@ export interface GardenPlotPayload {
 
 export interface KitchenCookPayload {
   recipeId: RecipeId;
-  eatImmediately: boolean;
 }
 
 export interface FridgeEatPayload {
   dishUid: string;
+}
+
+export interface InventoryHoldPayload {
+  itemId: ItemId | null;
+}
+
+export interface InventoryItemQtyPayload {
+  itemId: ItemId;
+  qty?: number;
+}
+
+export interface FridgeTransferPayload {
+  itemId: ItemId;
+  qty?: number;
+  all?: boolean;
+}
+
+export interface TablePlacePayload {
+  recipeId: RecipeId;
+  fromFridge?: boolean;
+  dishUid?: string;
+}
+
+export interface TableEatPayload {
+  slotIndex?: number;
+}
+
+export interface PlayerGiftItemPayload {
+  targetPlayerId: string;
+  itemId: ItemId;
+}
+
+export interface PlayerFeedPayload {
+  targetPlayerId: string;
+  itemId: ItemId;
+}
+
+export interface AdminKickPayload {
+  targetPlayerId: string;
 }

@@ -11,9 +11,9 @@ interface MinimapRadarProps {
 }
 
 const MAP_MIN_X = 4;
-const MAP_MAX_X = 43;
+const MAP_MAX_X = 45;
 const MAP_MIN_Y = 4;
-const MAP_MAX_Y = 41;
+const MAP_MAX_Y = 44;
 const SPAN_X = MAP_MAX_X - MAP_MIN_X;
 const SPAN_Y = MAP_MAX_Y - MAP_MIN_Y;
 

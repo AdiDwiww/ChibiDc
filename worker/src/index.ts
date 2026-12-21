@@ -26,24 +26,6 @@ type SocialActionKind = 'highfive' | 'poke' | 'headpat' | 'pillow' | 'splash' | 
 type CatId = 'mochi' | 'oreo';
 type CatBehavior = 'walk' | 'sit' | 'sleep';
 
-interface CatState {
-  id: CatId;
-  name: string;
-  colorTheme: 'orange_white' | 'black_white';
-  x: number;
-  y: number;
-  targetX: number;
-  targetY: number;
-  direction: Direction;
-  state: CatBehavior;
-  sleepBedId?: SlotId | null;
-  lastPetAt?: number;
-}
-
-interface CatRuntime extends CatState {
-  holdTicks: number;
-}
-
 type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
 type IngredientId =
   | 'mie'
@@ -62,6 +44,56 @@ type RecipeId =
   | 'sup_ikan'
   | 'udang_mentega'
   | 'smoothie_stroberi';
+type MajorItemId =
+  | 'major_ilkom_1'
+  | 'major_ilkom_2'
+  | 'major_ilkom_3'
+  | 'major_kedokteran'
+  | 'major_biologi'
+  | 'major_farmasi'
+  | 'major_geografi'
+  | 'major_bahasa_inggris';
+type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId;
+
+interface InventoryItem {
+  itemId: ItemId;
+  qty: number;
+}
+
+interface DiningTableSlot {
+  slotIndex: number;
+  dishId: RecipeId | null;
+  cookedBy: string;
+  portionsLeft: number;
+  placedAt: number;
+  emptiedAt?: number;
+}
+
+interface FishingRecordEntry {
+  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  label: string;
+  weightKg: number;
+  caughtBy: string;
+  caughtAt: number;
+}
+
+interface CatState {
+  id: CatId;
+  name: string;
+  colorTheme: 'orange_white' | 'black_white';
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  direction: Direction;
+  state: CatBehavior;
+  sleepBedId?: SlotId | null;
+  lastPetAt?: number;
+}
+
+interface CatRuntime extends CatState {
+  holdTicks: number;
+}
 
 interface GardenPlotState {
   id: number;
@@ -106,10 +138,26 @@ interface CoLivingState {
   garden: GardenPlotState[];
   coop: CoopState;
   fridge: FridgeState;
+  diningTable: DiningTableSlot[];
+  fishingRecords: FishingRecordEntry[];
 }
 
-interface CoLivingRuntime extends CoLivingState {
+interface SlotProgressState {
+  level: number;
+  exp: number;
+}
+
+interface WorkerWorldState {
+  coLiving: CoLivingState;
   lastStapleRestockAt: number;
+  gameDay: number;
+  gameMinutes: number;
+  lastClockAt: number;
+  weather: WeatherMode;
+  cats: CatRuntime[];
+  inventories: Partial<Record<SlotId, InventoryItem[]>>;
+  progress: Partial<Record<SlotId, SlotProgressState>>;
+  sleepCountdownEndsAt: number | null;
 }
 
 type CharacterState =
@@ -152,9 +200,14 @@ interface PlayerState {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  seatId?: string | null;
   heldItemId?: SlotId | null;
+  heldItem?: ItemId | null;
+  fishingBobber?: { gx: number; gy: number } | null;
   hunger: number;
   hygiene: number;
+  level: number;
+  exp: number;
   isSpeaking: boolean;
   avatar: AvatarConfig;
 }
@@ -177,6 +230,8 @@ interface Env {
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
 }
+
+const MAX_INVENTORY_SLOTS = 16;
 
 const ALL_SLOTS: SlotId[] = [
   'ilkom_1',
@@ -235,6 +290,30 @@ const VALID_STATES = new Set<CharacterState>([
   'interact_geografi',
   'interact_bahasa_inggris',
 ]);
+const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
+const VALID_SOCIAL_KINDS = new Set<SocialActionKind>([
+  'highfive',
+  'poke',
+  'headpat',
+  'pillow',
+  'splash',
+  'gift',
+]);
+const VALID_CROPS = new Set<CropId>(['tomat', 'bayam', 'jagung', 'stroberi', 'cabai']);
+const RAW_INGREDIENT_SET = new Set<IngredientId>([
+  'mie',
+  'beras',
+  'susu',
+  'telur',
+  'tomat',
+  'bayam',
+  'jagung',
+  'stroberi',
+  'cabai',
+  'ikan_nila',
+  'ikan_mas',
+  'udang',
+]);
 
 const CROP_GROW_MS: Record<CropId, number> = {
   tomat: 75_000,
@@ -243,7 +322,6 @@ const CROP_GROW_MS: Record<CropId, number> = {
   stroberi: 90_000,
   cabai: 70_000,
 };
-
 const CROP_LABELS: Record<CropId, { name: string; icon: string }> = {
   tomat: { name: 'Tomat', icon: '🍅' },
   bayam: { name: 'Bayam', icon: '🥬' },
@@ -252,7 +330,45 @@ const CROP_LABELS: Record<CropId, { name: string; icon: string }> = {
   cabai: { name: 'Cabai', icon: '🌶️' },
 };
 
-const VALID_CROPS = new Set<CropId>(['tomat', 'bayam', 'jagung', 'stroberi', 'cabai']);
+interface WorkerItemInfo {
+  id: ItemId;
+  name: string;
+  icon: string;
+  edible?: boolean;
+  hungerRestore?: number;
+  isRawFish?: boolean;
+  isCookedDish?: boolean;
+}
+
+const WORKER_ITEMS: Record<ItemId, WorkerItemInfo> = {
+  mie: { id: 'mie', name: 'Mie', icon: '🍜' },
+  beras: { id: 'beras', name: 'Beras', icon: '🍚' },
+  susu: { id: 'susu', name: 'Susu', icon: '🥛' },
+  telur: { id: 'telur', name: 'Telur Segar', icon: '🥚' },
+  tomat: { id: 'tomat', name: 'Tomat', icon: '🍅', edible: true, hungerRestore: 16 },
+  bayam: { id: 'bayam', name: 'Bayam', icon: '🥬', edible: true, hungerRestore: 15 },
+  jagung: { id: 'jagung', name: 'Jagung', icon: '🌽', edible: true, hungerRestore: 18 },
+  stroberi: { id: 'stroberi', name: 'Stroberi', icon: '🍓', edible: true, hungerRestore: 20 },
+  cabai: { id: 'cabai', name: 'Cabai', icon: '🌶️', edible: true, hungerRestore: 15 },
+  ikan_nila: { id: 'ikan_nila', name: 'Ikan Nila', icon: '🐟', isRawFish: true, hungerRestore: 10 },
+  ikan_mas: { id: 'ikan_mas', name: 'Ikan Mas', icon: '🐠', isRawFish: true, hungerRestore: 10 },
+  udang: { id: 'udang', name: 'Udang Segar', icon: '🦐', isRawFish: true, hungerRestore: 10 },
+  sepatu_bot: { id: 'sepatu_bot', name: 'Sepatu Bot Tua', icon: '👢' },
+  mie_telur: { id: 'mie_telur', name: 'Mie Telur Hangat', icon: '🍜', edible: true, hungerRestore: 42, isCookedDish: true },
+  nasi_goreng: { id: 'nasi_goreng', name: 'Nasi Goreng Pedas', icon: '🍛', edible: true, hungerRestore: 58, isCookedDish: true },
+  ikan_bakar: { id: 'ikan_bakar', name: 'Ikan Bakar Kecap', icon: '🐟', edible: true, hungerRestore: 56, isCookedDish: true },
+  sup_ikan: { id: 'sup_ikan', name: 'Sup Ikan Tomat', icon: '🍲', edible: true, hungerRestore: 65, isCookedDish: true },
+  udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', edible: true, hungerRestore: 52, isCookedDish: true },
+  smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', edible: true, hungerRestore: 38, isCookedDish: true },
+  major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾' },
+  major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️' },
+  major_ilkom_3: { id: 'major_ilkom_3', name: 'Boba Lavender', icon: '🧋', edible: true, hungerRestore: 22 },
+  major_kedokteran: { id: 'major_kedokteran', name: 'Vitamin Imun', icon: '💊' },
+  major_biologi: { id: 'major_biologi', name: 'Bibit Klorofil', icon: '🌿' },
+  major_farmasi: { id: 'major_farmasi', name: 'Ramuan Fokus', icon: '🧪' },
+  major_geografi: { id: 'major_geografi', name: 'Kompas Dunia', icon: '🧭' },
+  major_bahasa_inggris: { id: 'major_bahasa_inggris', name: 'Kopi Podcast', icon: '☕', edible: true, hungerRestore: 20 },
+};
 
 interface WorkerRecipeRule {
   id: RecipeId;
@@ -264,244 +380,13 @@ interface WorkerRecipeRule {
 }
 
 const WORKER_RECIPES: Record<RecipeId, WorkerRecipeRule> = {
-  mie_telur: {
-    id: 'mie_telur',
-    name: 'Mie Telur Hangat',
-    icon: '🍜',
-    hungerRestore: 42,
-    ingredients: { mie: 1, telur: 1 },
-  },
-  nasi_goreng: {
-    id: 'nasi_goreng',
-    name: 'Nasi Goreng Pedas',
-    icon: '🍛',
-    hungerRestore: 58,
-    ingredients: { beras: 1, telur: 1, cabai: 1 },
-  },
-  ikan_bakar: {
-    id: 'ikan_bakar',
-    name: 'Ikan Bakar Kecap',
-    icon: '🐟',
-    hungerRestore: 56,
-    requiresAnyFish: true,
-    ingredients: { cabai: 1 },
-  },
-  sup_ikan: {
-    id: 'sup_ikan',
-    name: 'Sup Ikan Tomat',
-    icon: '🍲',
-    hungerRestore: 65,
-    requiresAnyFish: true,
-    ingredients: { tomat: 1, bayam: 1 },
-  },
-  udang_mentega: {
-    id: 'udang_mentega',
-    name: 'Udang Goreng Mentega',
-    icon: '🍤',
-    hungerRestore: 52,
-    ingredients: { udang: 1, jagung: 1 },
-  },
-  smoothie_stroberi: {
-    id: 'smoothie_stroberi',
-    name: 'Smoothie Stroberi',
-    icon: '🍓',
-    hungerRestore: 38,
-    ingredients: { stroberi: 1, susu: 1 },
-  },
+  mie_telur: { id: 'mie_telur', name: 'Mie Telur Hangat', icon: '🍜', hungerRestore: 42, ingredients: { mie: 1, telur: 1 } },
+  nasi_goreng: { id: 'nasi_goreng', name: 'Nasi Goreng Pedas', icon: '🍛', hungerRestore: 58, ingredients: { beras: 1, telur: 1, cabai: 1 } },
+  ikan_bakar: { id: 'ikan_bakar', name: 'Ikan Bakar Kecap', icon: '🐟', hungerRestore: 56, requiresAnyFish: true, ingredients: { cabai: 1 } },
+  sup_ikan: { id: 'sup_ikan', name: 'Sup Ikan Tomat', icon: '🍲', hungerRestore: 65, requiresAnyFish: true, ingredients: { tomat: 1, bayam: 1 } },
+  udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', hungerRestore: 52, ingredients: { udang: 1, jagung: 1 } },
+  smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', hungerRestore: 38, ingredients: { stroberi: 1, susu: 1 } },
 };
-
-const CHICKEN_ROAM_SPOTS: Array<{ x: number; y: number }> = [
-  { x: 18.0, y: 37.2 },
-  { x: 18.6, y: 38.2 },
-  { x: 19.4, y: 36.2 },
-  { x: 20.6, y: 35.8 },
-  { x: 21.8, y: 36.8 },
-  { x: 22.8, y: 37.4 },
-  { x: 23.4, y: 38.2 },
-  { x: 19.0, y: 36.7 },
-];
-
-const CHICKEN_FEED_SPOTS: Array<{ x: number; y: number }> = [
-  { x: 19.9, y: 37.1 },
-  { x: 20.8, y: 37.1 },
-  { x: 21.7, y: 37.9 },
-];
-
-function createInitialCoLiving(): CoLivingRuntime {
-  const now = Date.now();
-  return {
-    garden: Array.from({ length: 8 }, (_, id) => ({
-      id,
-      crop: null,
-      plantedAt: 0,
-      growDurationMs: 0,
-      watered: false,
-    })),
-    coop: {
-      eggsInNest: 2,
-      nextEggAt: now + 68_000,
-      fedBoostUntil: 0,
-      chickens: [
-        {
-          id: 'putih',
-          colorTheme: 'white',
-          x: 18.8,
-          y: 36.9,
-          targetX: 18.8,
-          targetY: 36.9,
-          direction: 'down_right',
-          state: 'idle',
-        },
-        {
-          id: 'coklat',
-          colorTheme: 'brown',
-          x: 21.6,
-          y: 36.6,
-          targetX: 21.6,
-          targetY: 36.6,
-          direction: 'down_left',
-          state: 'peck',
-        },
-        {
-          id: 'krem',
-          colorTheme: 'cream',
-          x: 22.8,
-          y: 37.8,
-          targetX: 22.8,
-          targetY: 37.8,
-          direction: 'up_left',
-          state: 'idle',
-        },
-      ],
-    },
-    fridge: {
-      ingredients: {
-        mie: 4,
-        beras: 4,
-        susu: 4,
-        telur: 4,
-        tomat: 2,
-        bayam: 2,
-        jagung: 2,
-        stroberi: 2,
-        cabai: 2,
-        ikan_nila: 1,
-        ikan_mas: 1,
-        udang: 1,
-      },
-      cookedDishes: [],
-    },
-    lastStapleRestockAt: now,
-  };
-}
-
-function toPublicCoLiving(rt: CoLivingRuntime): CoLivingState {
-  return {
-    garden: rt.garden.map((p) => ({ ...p })),
-    coop: {
-      eggsInNest: rt.coop.eggsInNest,
-      nextEggAt: rt.coop.nextEggAt,
-      fedBoostUntil: rt.coop.fedBoostUntil,
-      chickens: rt.coop.chickens.map((c) => ({ ...c })),
-    },
-    fridge: {
-      ingredients: { ...rt.fridge.ingredients },
-      cookedDishes: rt.fridge.cookedDishes.map((d) => ({ ...d })),
-    },
-  };
-}
-const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
-const VALID_SOCIAL_KINDS = new Set<SocialActionKind>([
-  'highfive',
-  'poke',
-  'headpat',
-  'pillow',
-  'splash',
-  'gift',
-]);
-
-const CAT_WANDER_SPOTS: Array<{ x: number; y: number }> = [
-  { x: 16.5, y: 17.6 },
-  { x: 20.0, y: 17.8 },
-  { x: 22.8, y: 18.2 },
-  { x: 13.2, y: 15.2 },
-  { x: 26.2, y: 16.5 },
-  { x: 18.5, y: 11.8 },
-  { x: 24.5, y: 11.8 },
-  { x: 18.5, y: 22.4 },
-  { x: 21.5, y: 22.4 },
-  { x: 12.5, y: 22.0 },
-  { x: 8.6, y: 28.0 },
-  { x: 16.6, y: 29.0 },
-  { x: 12.4, y: 8.3 },
-  { x: 17.4, y: 8.3 },
-  { x: 22.4, y: 8.3 },
-  { x: 27.4, y: 8.3 },
-  { x: 8.2, y: 12.6 },
-  { x: 8.2, y: 17.6 },
-  { x: 31.8, y: 12.6 },
-  { x: 31.3, y: 18.2 },
-];
-
-const CAT_SIT_SPOTS: Array<{ x: number; y: number }> = [
-  { x: 11.0, y: 26.2 },
-  { x: 14.3, y: 26.6 },
-  { x: 18.0, y: 16.9 },
-  { x: 20.2, y: 22.3 },
-  { x: 12.5, y: 14.9 },
-];
-
-const CAT_SLEEP_SPOTS: Array<{ x: number; y: number; bedId: SlotId | null }> = [
-  { x: 15.8, y: 14.1, bedId: null },
-  { x: 20.5, y: 14.1, bedId: null },
-  { x: 14.0, y: 6.75, bedId: 'ilkom_1' },
-  { x: 19.0, y: 6.75, bedId: 'ilkom_2' },
-  { x: 24.0, y: 6.75, bedId: 'ilkom_3' },
-  { x: 29.0, y: 6.75, bedId: 'kedokteran' },
-  { x: 6.35, y: 13.9, bedId: 'biologi' },
-  { x: 6.35, y: 19.0, bedId: 'farmasi' },
-  { x: 33.45, y: 13.9, bedId: 'geografi' },
-  { x: 33.45, y: 19.0, bedId: 'bahasa_inggris' },
-];
-
-function createInitialCats(): CatRuntime[] {
-  return [
-    {
-      id: 'mochi',
-      name: 'Mochi',
-      colorTheme: 'orange_white',
-      x: 18.2,
-      y: 17.4,
-      targetX: 18.2,
-      targetY: 17.4,
-      direction: 'down_right',
-      state: 'sit',
-      sleepBedId: null,
-      holdTicks: 1,
-    },
-    {
-      id: 'oreo',
-      name: 'Oreo',
-      colorTheme: 'black_white',
-      x: 14.2,
-      y: 26.4,
-      targetX: 14.2,
-      targetY: 26.4,
-      direction: 'down_left',
-      state: 'sit',
-      sleepBedId: null,
-      holdTicks: 1,
-    },
-  ];
-}
-
-function directionFromDelta(dx: number, dy: number, prev: Direction): Direction {
-  if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return prev;
-  const isoDx = dx - dy;
-  const isoDy = dx + dy;
-  if (isoDy >= 0) return isoDx >= 0 ? 'down_right' : 'down_left';
-  return isoDx >= 0 ? 'up_right' : 'up_left';
-}
 
 const SLOT_DISPLAY_NAMES: Record<SlotId, string> = {
   ilkom_1: 'Ilkom 1',
@@ -515,15 +400,76 @@ const SLOT_DISPLAY_NAMES: Record<SlotId, string> = {
 };
 
 const SLOT_SPAWN_SPOTS: Record<SlotId, { x: number; y: number; dir: Direction }> = {
-  ilkom_1: { x: 12.4, y: 8.3, dir: 'down_right' },
-  ilkom_2: { x: 17.4, y: 8.3, dir: 'down_right' },
-  ilkom_3: { x: 22.4, y: 8.3, dir: 'down_left' },
-  kedokteran: { x: 27.4, y: 8.3, dir: 'down_left' },
-  biologi: { x: 8.2, y: 12.6, dir: 'down_right' },
-  farmasi: { x: 8.2, y: 17.6, dir: 'down_right' },
-  geografi: { x: 31.8, y: 12.6, dir: 'down_left' },
-  bahasa_inggris: { x: 31.3, y: 18.2, dir: 'down_left' },
+  ilkom_1: { x: 14.0, y: 8.4, dir: 'down_right' },
+  ilkom_2: { x: 20.0, y: 8.4, dir: 'down_right' },
+  ilkom_3: { x: 26.0, y: 8.4, dir: 'down_left' },
+  kedokteran: { x: 32.0, y: 8.4, dir: 'down_left' },
+  biologi: { x: 8.8, y: 12.5, dir: 'down_right' },
+  farmasi: { x: 8.8, y: 17.5, dir: 'down_right' },
+  geografi: { x: 37.2, y: 12.5, dir: 'down_left' },
+  bahasa_inggris: { x: 36.9, y: 18.2, dir: 'down_left' },
 };
+
+const BED_WAKE_SPOTS: Record<SlotId, { x: number; y: number }> = {
+  ilkom_1: { x: 14.3, y: 7.5 },
+  ilkom_2: { x: 20.3, y: 7.5 },
+  ilkom_3: { x: 26.3, y: 7.5 },
+  kedokteran: { x: 32.3, y: 7.5 },
+  biologi: { x: 8.6, y: 13.5 },
+  farmasi: { x: 8.6, y: 18.5 },
+  geografi: { x: 37.3, y: 13.5 },
+  bahasa_inggris: { x: 37.1, y: 18.5 },
+};
+
+const CAT_WANDER_SPOTS = [
+  { x: 19.5, y: 17.6 },
+  { x: 23.0, y: 17.8 },
+  { x: 26.5, y: 18.0 },
+  { x: 23.4, y: 23.0 },
+  { x: 29.0, y: 27.4 },
+  { x: 38.2, y: 32.8 },
+  { x: 14.0, y: 8.4 },
+  { x: 20.0, y: 8.4 },
+  { x: 26.0, y: 8.4 },
+  { x: 32.0, y: 8.4 },
+  { x: 8.8, y: 12.5 },
+  { x: 8.8, y: 17.5 },
+  { x: 37.2, y: 12.5 },
+  { x: 36.9, y: 18.2 },
+];
+const CAT_SIT_SPOTS = [
+  { x: 38.5, y: 34.4 },
+  { x: 41.4, y: 36.6 },
+  { x: 22.0, y: 17.2 },
+  { x: 31.2, y: 27.2 },
+  { x: 14.5, y: 14.9 },
+];
+const CAT_SLEEP_SPOTS: Array<{ x: number; y: number; bedId: SlotId | null }> = [
+  { x: 19.4, y: 14.1, bedId: null },
+  { x: 23.2, y: 14.1, bedId: null },
+  { x: 15.9, y: 6.8, bedId: 'ilkom_1' },
+  { x: 21.9, y: 6.8, bedId: 'ilkom_2' },
+  { x: 27.9, y: 6.8, bedId: 'ilkom_3' },
+  { x: 33.9, y: 6.8, bedId: 'kedokteran' },
+  { x: 6.6, y: 13.95, bedId: 'biologi' },
+  { x: 6.6, y: 18.95, bedId: 'farmasi' },
+  { x: 39.45, y: 13.95, bedId: 'geografi' },
+  { x: 39.45, y: 18.95, bedId: 'bahasa_inggris' },
+];
+const CHICKEN_ROAM_SPOTS = [
+  { x: 17.4, y: 30.2 },
+  { x: 18.0, y: 31.4 },
+  { x: 18.8, y: 29.4 },
+  { x: 20.0, y: 28.8 },
+  { x: 21.2, y: 29.8 },
+  { x: 22.2, y: 30.6 },
+  { x: 22.9, y: 31.5 },
+];
+const CHICKEN_FEED_SPOTS = [
+  { x: 19.3, y: 30.2 },
+  { x: 20.2, y: 30.2 },
+  { x: 21.1, y: 31.1 },
+];
 
 const DEFAULT_AVATAR: AvatarConfig = {
   slot: 'ilkom_1',
@@ -534,222 +480,369 @@ const DEFAULT_AVATAR: AvatarConfig = {
   skinColor: '#f5cfa0',
   accessory: 'headphones',
 };
-
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 function roundCoord(v: number): number {
   return Math.round(v * 100) / 100;
 }
-
 function isValidSlot(val: unknown): val is SlotId {
   return typeof val === 'string' && VALID_SLOTS.has(val as SlotId);
 }
-
+function isValidItemId(val: unknown): val is ItemId {
+  return typeof val === 'string' && Object.prototype.hasOwnProperty.call(WORKER_ITEMS, val);
+}
 function sanitizeRoomId(raw: unknown): string {
   if (typeof raw !== 'string') return 'room-1';
   const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   return cleaned || 'room-1';
 }
-
 function sanitizeNickname(raw: unknown): string {
   if (typeof raw !== 'string') return 'Tamu';
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 20);
   return cleaned || 'Tamu';
 }
-
 function sanitizeAvatar(input?: Partial<AvatarConfig>): AvatarConfig {
   return {
     slot: input?.slot && VALID_SLOTS.has(input.slot) ? input.slot : DEFAULT_AVATAR.slot,
-    hairStyle:
-      input?.hairStyle && VALID_HAIR_STYLES.has(input.hairStyle)
-        ? input.hairStyle
-        : DEFAULT_AVATAR.hairStyle,
-    outfitStyle:
-      input?.outfitStyle && VALID_OUTFIT_STYLES.has(input.outfitStyle)
-        ? input.outfitStyle
-        : DEFAULT_AVATAR.outfitStyle,
-    hairColor:
-      typeof input?.hairColor === 'string' && HEX_COLOR_RE.test(input.hairColor)
-        ? input.hairColor
-        : DEFAULT_AVATAR.hairColor,
-    shirtColor:
-      typeof input?.shirtColor === 'string' && HEX_COLOR_RE.test(input.shirtColor)
-        ? input.shirtColor
-        : DEFAULT_AVATAR.shirtColor,
-    skinColor:
-      typeof input?.skinColor === 'string' && HEX_COLOR_RE.test(input.skinColor)
-        ? input.skinColor
-        : DEFAULT_AVATAR.skinColor,
-    accessory:
-      input?.accessory && VALID_ACCESSORIES.has(input.accessory)
-        ? input.accessory
-        : DEFAULT_AVATAR.accessory,
+    hairStyle: input?.hairStyle && VALID_HAIR_STYLES.has(input.hairStyle) ? input.hairStyle : DEFAULT_AVATAR.hairStyle,
+    outfitStyle: input?.outfitStyle && VALID_OUTFIT_STYLES.has(input.outfitStyle) ? input.outfitStyle : DEFAULT_AVATAR.outfitStyle,
+    hairColor: typeof input?.hairColor === 'string' && HEX_COLOR_RE.test(input.hairColor) ? input.hairColor : DEFAULT_AVATAR.hairColor,
+    shirtColor: typeof input?.shirtColor === 'string' && HEX_COLOR_RE.test(input.shirtColor) ? input.shirtColor : DEFAULT_AVATAR.shirtColor,
+    skinColor: typeof input?.skinColor === 'string' && HEX_COLOR_RE.test(input.skinColor) ? input.skinColor : DEFAULT_AVATAR.skinColor,
+    accessory: input?.accessory && VALID_ACCESSORIES.has(input.accessory) ? input.accessory : DEFAULT_AVATAR.accessory,
   };
 }
-
 function clampGridX(x: number): number {
-  if (!Number.isFinite(x)) return 20;
-  return roundCoord(Math.max(4.2, Math.min(42.6, x)));
+  return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(44.5, x))) : 23;
 }
-
 function clampGridY(y: number): number {
-  if (!Number.isFinite(y)) return 16;
-  return roundCoord(Math.max(4.2, Math.min(41.0, y)));
+  return Number.isFinite(y) ? roundCoord(Math.max(4.2, Math.min(43.5, y))) : 16;
 }
-
+function directionFromDelta(dx: number, dy: number, prev: Direction): Direction {
+  if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return prev;
+  const isoDx = dx - dy;
+  const isoDy = dx + dy;
+  if (isoDy >= 0) return isoDx >= 0 ? 'down_right' : 'down_left';
+  return isoDx >= 0 ? 'up_right' : 'up_left';
+}
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }
 
-// =========================================================================
-// DURABLE OBJECT: 1 Instance per Room ID (WebSocket Hibernation + 8 Slot Lock)
-// =========================================================================
+function createInitialCats(): CatRuntime[] {
+  return [
+    { id: 'mochi', name: 'Mochi', colorTheme: 'orange_white', x: 22.0, y: 17.2, targetX: 22.0, targetY: 17.2, direction: 'down_right', state: 'sit', sleepBedId: null, holdTicks: 1 },
+    { id: 'oreo', name: 'Oreo', colorTheme: 'black_white', x: 38.5, y: 34.4, targetX: 38.5, targetY: 34.4, direction: 'down_left', state: 'sit', sleepBedId: null, holdTicks: 1 },
+  ];
+}
+function createEmptyDiningTable(): DiningTableSlot[] {
+  return Array.from({ length: 8 }, (_, slotIndex) => ({
+    slotIndex,
+    dishId: null,
+    cookedBy: '',
+    portionsLeft: 0,
+    placedAt: 0,
+  }));
+}
+function createInitialWorld(): WorkerWorldState {
+  const now = Date.now();
+  return {
+    coLiving: {
+      garden: Array.from({ length: 8 }, (_, id) => ({ id, crop: null, plantedAt: 0, growDurationMs: 0, watered: false })),
+      coop: {
+        eggsInNest: 2,
+        nextEggAt: now + 68_000,
+        fedBoostUntil: 0,
+        chickens: [
+          { id: 'putih', colorTheme: 'white', x: 18.2, y: 30.0, targetX: 18.2, targetY: 30.0, direction: 'down_right', state: 'idle' },
+          { id: 'coklat', colorTheme: 'brown', x: 20.8, y: 29.6, targetX: 20.8, targetY: 29.6, direction: 'down_left', state: 'peck' },
+          { id: 'krem', colorTheme: 'cream', x: 22.3, y: 31.0, targetX: 22.3, targetY: 31.0, direction: 'up_left', state: 'idle' },
+        ],
+      },
+      fridge: {
+        ingredients: { mie: 4, beras: 4, susu: 4, telur: 4, tomat: 2, bayam: 2, jagung: 2, stroberi: 2, cabai: 2, ikan_nila: 1, ikan_mas: 1, udang: 1 },
+        cookedDishes: [],
+      },
+      diningTable: createEmptyDiningTable(),
+      fishingRecords: [],
+    },
+    lastStapleRestockAt: now,
+    gameDay: 1,
+    gameMinutes: 540,
+    lastClockAt: now,
+    weather: 'clear',
+    cats: createInitialCats(),
+    inventories: {},
+    progress: {},
+    sleepCountdownEndsAt: null,
+  };
+}
+
 export class HangoutRoom extends DurableObject<Env> {
-  private weatherCache: WeatherMode | null = null;
-  private catsCache: CatRuntime[] | null = null;
-  private coLivingCache: CoLivingRuntime | null = null;
+  private worldCache: WorkerWorldState | null = null;
+  private giveCooldown = new Map<string, number>();
+  private interactCooldown = new Map<string, number>();
 
-  private async ensureRoomMeta(): Promise<{
-    weather: WeatherMode;
-    cats: CatRuntime[];
-    coLiving: CoLivingRuntime;
-  }> {
-    if (this.weatherCache === null) {
-      const savedW = await this.ctx.storage.get<WeatherMode>('weather');
-      this.weatherCache = savedW === 'rain' ? 'rain' : 'clear';
+  private async ensureWorld(): Promise<WorkerWorldState> {
+    if (!this.worldCache) {
+      const saved = await this.ctx.storage.get<WorkerWorldState>('world_v2');
+      if (saved && saved.coLiving && Array.isArray(saved.coLiving.diningTable) && saved.coLiving.diningTable.length === 8) {
+        this.worldCache = saved;
+      } else {
+        this.worldCache = createInitialWorld();
+      }
     }
-    if (this.catsCache === null) {
-      const savedC = await this.ctx.storage.get<CatRuntime[]>('cats');
-      this.catsCache = Array.isArray(savedC) && savedC.length === 2 ? savedC : createInitialCats();
-    }
-    if (this.coLivingCache === null) {
-      const savedCo = await this.ctx.storage.get<CoLivingRuntime>('coliving');
-      this.coLivingCache =
-        savedCo && Array.isArray(savedCo.garden) && savedCo.garden.length === 8 && savedCo.coop && savedCo.fridge
-          ? savedCo
-          : createInitialCoLiving();
-    }
-    return { weather: this.weatherCache, cats: this.catsCache, coLiving: this.coLivingCache };
+    this.advanceClock(this.worldCache);
+    return this.worldCache;
   }
 
-  private toPublicCats(cats: CatRuntime[]): CatState[] {
-    return cats.map(({ holdTicks: _h, ...pub }) => ({ ...pub }));
+  private advanceClock(w: WorkerWorldState): void {
+    const now = Date.now();
+    const elapsedSec = Math.floor((now - w.lastClockAt) / 1000);
+    if (elapsedSec > 0) {
+      w.lastClockAt += elapsedSec * 1000;
+      const total = w.gameMinutes + elapsedSec;
+      w.gameDay += Math.floor(total / 1440);
+      w.gameMinutes = total % 1440;
+    }
   }
 
-  private async scheduleCatAlarmIfActive(): Promise<void> {
+  private async saveWorld(w: WorkerWorldState): Promise<void> {
+    await this.ctx.storage.put('world_v2', w);
+  }
+
+  private ensureInv(w: WorkerWorldState, slot: SlotId): InventoryItem[] {
+    let inv = w.inventories[slot];
+    if (!Array.isArray(inv)) {
+      inv = [];
+      w.inventories[slot] = inv;
+    }
+    return inv;
+  }
+
+  private ensureProg(w: WorkerWorldState, slot: SlotId): SlotProgressState {
+    let pr = w.progress[slot];
+    if (!pr || pr.level < 1) {
+      pr = { level: 1, exp: 0 };
+      w.progress[slot] = pr;
+    }
+    return pr;
+  }
+
+  private canAdd(inv: InventoryItem[], itemId: ItemId): boolean {
+    return inv.some((i) => i.itemId === itemId) || inv.length < MAX_INVENTORY_SLOTS;
+  }
+
+  private addInv(inv: InventoryItem[], itemId: ItemId, qty: number): boolean {
+    const ex = inv.find((i) => i.itemId === itemId);
+    if (ex) { ex.qty += qty; return true; }
+    if (inv.length >= MAX_INVENTORY_SLOTS) return false;
+    inv.push({ itemId, qty });
+    return true;
+  }
+
+  private removeInv(inv: InventoryItem[], itemId: ItemId, qty: number): boolean {
+    const idx = inv.findIndex((i) => i.itemId === itemId);
+    if (idx === -1 || inv[idx].qty < qty) return false;
+    inv[idx].qty -= qty;
+    if (inv[idx].qty <= 0) inv.splice(idx, 1);
+    return true;
+  }
+
+  private awardExp(w: WorkerWorldState, ws: WebSocket, att: SocketAttachment, amount: number): void {
+    const p = att.player;
+    if (!p) return;
+    const pr = this.ensureProg(w, p.avatar.slot);
+    pr.exp += amount;
+    let leveledUp = false;
+    while (pr.exp >= pr.level * 100) {
+      pr.exp -= pr.level * 100;
+      pr.level += 1;
+      leveledUp = true;
+    }
+    p.level = pr.level;
+    p.exp = pr.exp;
+    this.setAttachment(ws, att);
+    this.broadcast('player:exp_gained', {
+      playerId: p.id,
+      nickname: p.nickname,
+      amount,
+      level: pr.level,
+      exp: pr.exp,
+      expNeeded: pr.level * 100,
+      leveledUp,
+    });
+  }
+
+  private getSleepVote(w: WorkerWorldState) {
+    const players = this.getActivePlayers();
+    const sleepingCount = players.filter((p) => p.state === 'sleep').length;
+    const canSleepSkip = w.gameMinutes >= 1080 || w.gameMinutes < 360;
+    return {
+      sleepingCount,
+      totalOnline: players.length,
+      countdownEndsAt: canSleepSkip ? w.sleepCountdownEndsAt : null,
+      canSleepSkip,
+    };
+  }
+
+  private async evaluateSleepAndSchedule(w: WorkerWorldState): Promise<void> {
+    const vote = this.getSleepVote(w);
+    if (vote.canSleepSkip && vote.totalOnline >= 1 && vote.sleepingCount === vote.totalOnline) {
+      if (w.sleepCountdownEndsAt === null) {
+        w.sleepCountdownEndsAt = Date.now() + 5000;
+      }
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + 200, w.sleepCountdownEndsAt));
+    } else {
+      w.sleepCountdownEndsAt = null;
+    }
+    this.broadcast('sleep:vote_status', this.getSleepVote(w));
+  }
+
+  private async scheduleNextAlarm(w: WorkerWorldState): Promise<void> {
     if (this.getActivePlayers().length === 0) return;
-    const current = await this.ctx.storage.getAlarm();
-    if (!current || current < Date.now()) {
-      await this.ctx.storage.setAlarm(Date.now() + 4500);
-    }
+    const nextTick = Date.now() + 4500;
+    const target = w.sleepCountdownEndsAt ? Math.min(nextTick, w.sleepCountdownEndsAt) : nextTick;
+    await this.ctx.storage.setAlarm(Math.max(Date.now() + 250, target));
   }
 
   async alarm(): Promise<void> {
-    const players = this.getActivePlayers();
-    if (players.length === 0) return;
+    const socks = this.ctx.getWebSockets();
+    const activeEntries: Array<{ ws: WebSocket; att: SocketAttachment; p: PlayerState }> = [];
+    for (const ws of socks) {
+      const att = this.getAttachment(ws);
+      if (att?.player) activeEntries.push({ ws, att, p: att.player });
+    }
+    if (activeEntries.length === 0) return;
 
-    const { cats, coLiving } = await this.ensureRoomMeta();
-    const occupiedBeds = new Set<SlotId>();
-    for (const p of players) {
-      if (p.state === 'sleep' && p.sleepBedId) occupiedBeds.add(p.sleepBedId);
+    const w = await this.ensureWorld();
+    const now = Date.now();
+
+    // 1. Cek selesai hitung mundur tidur bersama 5 detik!
+    const vote = this.getSleepVote(w);
+    if (
+      w.sleepCountdownEndsAt !== null &&
+      now >= w.sleepCountdownEndsAt &&
+      vote.canSleepSkip &&
+      vote.totalOnline >= 1 &&
+      vote.sleepingCount === vote.totalOnline
+    ) {
+      w.sleepCountdownEndsAt = null;
+      if (w.gameMinutes >= 360) w.gameDay += 1;
+      w.gameMinutes = 360;
+      w.lastClockAt = now;
+      w.weather = 'clear';
+      for (const plot of w.coLiving.garden) {
+        if (plot.crop && plot.growDurationMs > 0) plot.plantedAt -= Math.round(plot.growDurationMs * 0.45);
+      }
+      if (w.coLiving.coop.eggsInNest < 6) w.coLiving.coop.eggsInNest += 1;
+
+      const wokenPlayers: Array<{ playerId: string; x: number; y: number }> = [];
+      for (const entry of activeEntries) {
+        const bedId = entry.p.sleepBedId ?? entry.p.avatar.slot;
+        const wake = BED_WAKE_SPOTS[bedId] ?? SLOT_SPAWN_SPOTS[entry.p.avatar.slot];
+        entry.p.x = wake.x;
+        entry.p.y = wake.y;
+        entry.p.state = 'idle';
+        entry.p.sleepBedId = null;
+        entry.p.seatId = null;
+        this.setAttachment(entry.ws, entry.att);
+        wokenPlayers.push({ playerId: entry.p.id, x: entry.p.x, y: entry.p.y });
+      }
+
+      await this.saveWorld(w);
+      this.broadcast('world:morning_skip', {
+        gameDay: w.gameDay,
+        gameMinutes: w.gameMinutes,
+        weather: w.weather,
+        coLiving: w.coLiving,
+        wokenPlayers,
+        clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: now },
+      });
+      for (const entry of activeEntries) {
+        this.awardExp(w, entry.ws, entry.att, 20);
+      }
+      await this.saveWorld(w);
+      this.broadcast('sleep:vote_status', this.getSleepVote(w));
+      await this.scheduleNextAlarm(w);
+      return;
     }
 
-    for (const cat of cats) {
+    // 2. Auto-clear piring kosong > 45 detik
+    for (const slot of w.coLiving.diningTable) {
+      if (slot.dishId && slot.portionsLeft === 0 && slot.emptiedAt && now - slot.emptiedAt >= 45_000) {
+        slot.dishId = null;
+        slot.cookedBy = '';
+        slot.portionsLeft = 0;
+        slot.placedAt = 0;
+        slot.emptiedAt = undefined;
+      }
+    }
+
+    // 3. Tick Kucing AI
+    const occupiedBeds = new Set<SlotId>();
+    for (const e of activeEntries) {
+      if (e.p.state === 'sleep' && e.p.sleepBedId) occupiedBeds.add(e.p.sleepBedId);
+    }
+    for (const cat of w.cats) {
       cat.x = cat.targetX;
       cat.y = cat.targetY;
-      if (cat.holdTicks > 0) {
-        cat.holdTicks--;
-        continue;
-      }
-
+      if (cat.holdTicks > 0) { cat.holdTicks--; continue; }
       const roll = Math.random();
-      let nextState: CatBehavior = 'walk';
-      let nextX = cat.x;
-      let nextY = cat.y;
-      let nextBed: SlotId | null = null;
-      let hold = 1;
-
       if (roll < 0.55) {
-        const spot = CAT_WANDER_SPOTS[Math.floor(Math.random() * CAT_WANDER_SPOTS.length)];
-        nextState = 'walk';
-        nextX = spot.x;
-        nextY = spot.y;
-        hold = 1;
+        const s = CAT_WANDER_SPOTS[Math.floor(Math.random() * CAT_WANDER_SPOTS.length)];
+        cat.direction = directionFromDelta(s.x - cat.x, s.y - cat.y, cat.direction);
+        cat.targetX = s.x; cat.targetY = s.y; cat.state = 'walk'; cat.sleepBedId = null; cat.holdTicks = 1;
       } else if (roll < 0.8) {
-        const spot = CAT_SIT_SPOTS[Math.floor(Math.random() * CAT_SIT_SPOTS.length)];
-        nextState = 'sit';
-        nextX = spot.x;
-        nextY = spot.y;
-        hold = 2;
+        const s = CAT_SIT_SPOTS[Math.floor(Math.random() * CAT_SIT_SPOTS.length)];
+        cat.direction = directionFromDelta(s.x - cat.x, s.y - cat.y, cat.direction);
+        cat.targetX = s.x; cat.targetY = s.y; cat.state = 'sit'; cat.sleepBedId = null; cat.holdTicks = 2;
       } else {
-        const freeSleep = CAT_SLEEP_SPOTS.filter((s) => !s.bedId || !occupiedBeds.has(s.bedId));
-        const spot = freeSleep[Math.floor(Math.random() * freeSleep.length)] ?? CAT_SLEEP_SPOTS[0];
-        nextState = 'sleep';
-        nextX = spot.x;
-        nextY = spot.y;
-        nextBed = spot.bedId;
-        hold = 3;
+        const free = CAT_SLEEP_SPOTS.filter((s) => !s.bedId || !occupiedBeds.has(s.bedId));
+        const s = free[Math.floor(Math.random() * free.length)] ?? CAT_SLEEP_SPOTS[0];
+        cat.direction = directionFromDelta(s.x - cat.x, s.y - cat.y, cat.direction);
+        cat.targetX = s.x; cat.targetY = s.y; cat.state = 'sleep'; cat.sleepBedId = s.bedId; cat.holdTicks = 3;
       }
-
-      cat.direction = directionFromDelta(nextX - cat.x, nextY - cat.y, cat.direction);
-      cat.targetX = nextX;
-      cat.targetY = nextY;
-      cat.state = nextState;
-      cat.sleepBedId = nextBed;
-      cat.holdTicks = hold;
     }
 
-    // Tick Co-Living: produksi telur, gerak 3 ayam, & restock bahan pokok kulkas
-    const now = Date.now();
-    if (coLiving.coop.eggsInNest < 6 && now >= coLiving.coop.nextEggAt) {
-      coLiving.coop.eggsInNest = Math.min(6, coLiving.coop.eggsInNest + 1);
-      coLiving.coop.nextEggAt = now + (now < coLiving.coop.fedBoostUntil ? 36_000 : 68_000);
+    // 4. Tick Ayam, Telur, & Restock Bahan Pokok
+    if (w.coLiving.coop.eggsInNest < 6 && now >= w.coLiving.coop.nextEggAt) {
+      w.coLiving.coop.eggsInNest = Math.min(6, w.coLiving.coop.eggsInNest + 1);
+      w.coLiving.coop.nextEggAt = now + (now < w.coLiving.coop.fedBoostUntil ? 36_000 : 68_000);
     }
-    const isFed = now < coLiving.coop.fedBoostUntil;
-    coLiving.coop.chickens.forEach((ch, idx) => {
-      ch.x = ch.targetX;
-      ch.y = ch.targetY;
+    const isFed = now < w.coLiving.coop.fedBoostUntil;
+    w.coLiving.coop.chickens.forEach((ch, idx) => {
+      ch.x = ch.targetX; ch.y = ch.targetY;
       const roll = Math.random();
       if (isFed && roll < 0.65) {
-        const spot = CHICKEN_FEED_SPOTS[idx % CHICKEN_FEED_SPOTS.length];
-        ch.direction = directionFromDelta(spot.x - ch.x, spot.y - ch.y, ch.direction);
-        ch.targetX = spot.x;
-        ch.targetY = spot.y;
-        ch.state = 'peck';
+        const s = CHICKEN_FEED_SPOTS[idx % CHICKEN_FEED_SPOTS.length];
+        ch.direction = directionFromDelta(s.x - ch.x, s.y - ch.y, ch.direction);
+        ch.targetX = s.x; ch.targetY = s.y; ch.state = 'peck';
       } else if (roll < 0.6) {
-        const spot = CHICKEN_ROAM_SPOTS[Math.floor(Math.random() * CHICKEN_ROAM_SPOTS.length)];
-        ch.direction = directionFromDelta(spot.x - ch.x, spot.y - ch.y, ch.direction);
-        ch.targetX = spot.x;
-        ch.targetY = spot.y;
-        ch.state = 'walk';
-      } else if (roll < 0.85) {
-        ch.state = 'peck';
+        const s = CHICKEN_ROAM_SPOTS[Math.floor(Math.random() * CHICKEN_ROAM_SPOTS.length)];
+        ch.direction = directionFromDelta(s.x - ch.x, s.y - ch.y, ch.direction);
+        ch.targetX = s.x; ch.targetY = s.y; ch.state = 'walk';
       } else {
-        ch.state = 'idle';
+        ch.state = roll < 0.85 ? 'peck' : 'idle';
       }
     });
-    if (now - coLiving.lastStapleRestockAt >= 45_000) {
-      coLiving.lastStapleRestockAt = now;
-      const inv = coLiving.fridge.ingredients;
+    if (now - w.lastStapleRestockAt >= 45_000) {
+      w.lastStapleRestockAt = now;
+      const inv = w.coLiving.fridge.ingredients;
       if ((inv.mie ?? 0) < 3) inv.mie = (inv.mie ?? 0) + 1;
       if ((inv.beras ?? 0) < 3) inv.beras = (inv.beras ?? 0) + 1;
       if ((inv.susu ?? 0) < 3) inv.susu = (inv.susu ?? 0) + 1;
       if ((inv.telur ?? 0) < 2) inv.telur = (inv.telur ?? 0) + 1;
     }
 
-    await Promise.all([
-      this.ctx.storage.put('cats', cats),
-      this.ctx.storage.put('coliving', coLiving),
-    ]);
-    this.broadcast('cats:updated', { cats: this.toPublicCats(cats) });
-    this.broadcast('coliving:updated', { coLiving: toPublicCoLiving(coLiving) });
-    await this.ctx.storage.setAlarm(Date.now() + 4500);
+    await this.saveWorld(w);
+    this.broadcast('cats:updated', { cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub) });
+    this.broadcast('coliving:updated', { coLiving: w.coLiving });
+    this.broadcast('world:clock', { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: now });
+    await this.scheduleNextAlarm(w);
   }
 
   private getAttachment(ws: WebSocket): SocketAttachment | null {
@@ -760,11 +853,9 @@ export class HangoutRoom extends DurableObject<Env> {
       return null;
     }
   }
-
   private setAttachment(ws: WebSocket, att: SocketAttachment): void {
     ws.serializeAttachment(att);
   }
-
   private getActivePlayers(): PlayerState[] {
     const list: PlayerState[] = [];
     for (const ws of this.ctx.getWebSockets()) {
@@ -773,7 +864,13 @@ export class HangoutRoom extends DurableObject<Env> {
     }
     return list;
   }
-
+  private findSocketByPlayerId(playerId: string): { ws: WebSocket; att: SocketAttachment } | null {
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = this.getAttachment(ws);
+      if (att?.player?.id === playerId) return { ws, att };
+    }
+    return null;
+  }
   private getOccupiedSlots(excludePlayerId?: string): OccupiedSlotsMap {
     const map: OccupiedSlotsMap = {};
     for (const p of this.getActivePlayers()) {
@@ -782,47 +879,31 @@ export class HangoutRoom extends DurableObject<Env> {
     }
     return map;
   }
-
   private sendTo(ws: WebSocket, type: string, data: unknown): void {
-    try {
-      ws.send(JSON.stringify({ type, data }));
-    } catch {
-      // Koneksi sudah tertutup
-    }
+    try { ws.send(JSON.stringify({ type, data })); } catch { /* closed */ }
   }
-
   private broadcast(type: string, data: unknown, excludeWs?: WebSocket): void {
     const raw = JSON.stringify({ type, data });
     for (const client of this.ctx.getWebSockets()) {
       if (excludeWs && client === excludeWs) continue;
       const att = this.getAttachment(client);
       if (!att?.player) continue;
-      try {
-        client.send(raw);
-      } catch {
-        // Abaikan socket yang sudah putus
-      }
+      try { client.send(raw); } catch { /* closed */ }
     }
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-
     if (url.pathname === '/slots') {
       return jsonResponse({ occupiedSlots: this.getOccupiedSlots() });
     }
-
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
-      this.setAttachment(server, {
-        playerId: crypto.randomUUID().slice(0, 12),
-        player: null,
-      });
+      this.setAttachment(server, { playerId: crypto.randomUUID().slice(0, 12), player: null });
       return new Response(null, { status: 101, webSocket: client });
     }
-
     return new Response('Expected WebSocket upgrade', { status: 426 });
   }
 
@@ -831,18 +912,12 @@ export class HangoutRoom extends DurableObject<Env> {
     let parsed: { type?: string; payload?: Record<string, unknown> };
     try {
       parsed = JSON.parse(rawMsg) as { type?: string; payload?: Record<string, unknown> };
-    } catch {
-      return;
-    }
+    } catch { return; }
 
     const type = parsed.type;
     const payload = (parsed.payload ?? {}) as Record<string, unknown>;
     if (!type) return;
-
-    if (type === 'ping') {
-      this.sendTo(ws, 'pong', { t: Date.now() });
-      return;
-    }
+    if (type === 'ping') { this.sendTo(ws, 'pong', { t: Date.now() }); return; }
 
     const att = this.getAttachment(ws);
     if (!att) return;
@@ -858,66 +933,65 @@ export class HangoutRoom extends DurableObject<Env> {
       const owner = occupied[chosenSlot];
       if (owner) {
         if (!autoPickIfTaken) {
-          this.sendTo(ws, 'room:join_error', {
-            code: 'SLOT_TAKEN',
-            message: `Slot ${SLOT_DISPLAY_NAMES[chosenSlot]} sudah dipakai oleh ${owner.nickname}.`,
-            occupiedSlots: occupied,
-          });
+          this.sendTo(ws, 'room:join_error', { code: 'SLOT_TAKEN', message: `Slot ${SLOT_DISPLAY_NAMES[chosenSlot]} sudah dipakai oleh ${owner.nickname}.`, occupiedSlots: occupied });
           return;
         }
-        const freeSlot = ALL_SLOTS.find((s) => !occupied[s]);
-        if (!freeSlot) {
-          this.sendTo(ws, 'room:join_error', {
-            code: 'ROOM_FULL',
-            message: 'Apartemen sudah penuh (8/8 kamar terisi).',
-            occupiedSlots: occupied,
-          });
+        const free = ALL_SLOTS.find((s) => !occupied[s]);
+        if (!free) {
+          this.sendTo(ws, 'room:join_error', { code: 'ROOM_FULL', message: 'Apartemen sudah penuh (8/8 kamar terisi).', occupiedSlots: occupied });
           return;
         }
-        chosenSlot = freeSlot;
+        chosenSlot = free;
       }
 
-      const finalAvatar: AvatarConfig = { ...avatar, slot: chosenSlot };
+      const w = await this.ensureWorld();
+      const inv = this.ensureInv(w, chosenSlot);
+      const prog = this.ensureProg(w, chosenSlot);
       const spawn = SLOT_SPAWN_SPOTS[chosenSlot];
+
       const player: PlayerState = {
         id: att.playerId,
         roomId,
         nickname,
-        discordUserId:
-          typeof payload.discordUserId === 'string' && payload.discordUserId
-            ? payload.discordUserId
-            : undefined,
+        discordUserId: typeof payload.discordUserId === 'string' && payload.discordUserId ? payload.discordUserId : undefined,
         x: spawn.x,
         y: spawn.y,
         direction: spawn.dir,
         state: 'idle',
         sleepBedId: null,
+        seatId: null,
         heldItemId: null,
+        heldItem: null,
+        fishingBobber: null,
         hunger: 85,
         hygiene: 85,
+        level: prog.level,
+        exp: prog.exp,
         isSpeaking: false,
-        avatar: finalAvatar,
+        avatar: { ...avatar, slot: chosenSlot },
       };
 
       att.player = player;
       this.setAttachment(ws, att);
 
-      const { weather, cats, coLiving } = await this.ensureRoomMeta();
       const players = this.getActivePlayers();
       const occupiedSlots = this.getOccupiedSlots();
-
       this.sendTo(ws, 'room:state', {
         selfId: player.id,
         roomId,
         players,
         occupiedSlots,
-        weather,
-        cats: this.toPublicCats(cats),
-        coLiving: toPublicCoLiving(coLiving),
+        weather: w.weather,
+        cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub),
+        coLiving: w.coLiving,
+        inventory: inv,
+        clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: Date.now() },
+        sleepVote: this.getSleepVote(w),
       });
       this.broadcast('player:joined', { player }, ws);
       this.broadcast('room:slots_updated', { occupiedSlots });
-      await this.scheduleCatAlarmIfActive();
+      await this.evaluateSleepAndSchedule(w);
+      await this.scheduleNextAlarm(w);
       return;
     }
 
@@ -925,79 +999,63 @@ export class HangoutRoom extends DurableObject<Env> {
     if (!player) return;
 
     if (type === 'player:move') {
+      const wasSleeping = player.state === 'sleep';
       player.x = clampGridX(Number(payload.x));
       player.y = clampGridY(Number(payload.y));
-      if (VALID_DIRECTIONS.has(payload.direction as Direction)) {
-        player.direction = payload.direction as Direction;
-      }
-      if (VALID_STATES.has(payload.state as CharacterState)) {
-        player.state = payload.state as CharacterState;
-      }
-      if (player.state === 'sleep') {
-        player.sleepBedId = isValidSlot(payload.sleepBedId) ? payload.sleepBedId : player.avatar.slot;
-      } else {
-        player.sleepBedId = null;
-      }
-
+      if (VALID_DIRECTIONS.has(payload.direction as Direction)) player.direction = payload.direction as Direction;
+      if (VALID_STATES.has(payload.state as CharacterState)) player.state = payload.state as CharacterState;
+      player.sleepBedId = player.state === 'sleep' ? (isValidSlot(payload.sleepBedId) ? payload.sleepBedId : player.avatar.slot) : null;
+      player.seatId = typeof payload.seatId === 'string' && payload.seatId ? payload.seatId.slice(0, 40) : null;
+      const fb = payload.fishingBobber as { gx?: number; gy?: number } | null | undefined;
+      player.fishingBobber =
+        player.state === 'fishing' && fb && Number.isFinite(fb.gx) && Number.isFinite(fb.gy)
+          ? { gx: roundCoord(fb.gx!), gy: roundCoord(fb.gy!) }
+          : null;
       this.setAttachment(ws, att);
-      this.broadcast(
-        'player:updated',
-        {
-          playerId: player.id,
-          x: player.x,
-          y: player.y,
-          direction: player.direction,
-          state: player.state,
-          sleepBedId: player.sleepBedId ?? null,
-        },
-        ws
-      );
+      this.broadcast('player:updated', {
+        playerId: player.id,
+        x: player.x,
+        y: player.y,
+        direction: player.direction,
+        state: player.state,
+        sleepBedId: player.sleepBedId,
+        seatId: player.seatId,
+        fishingBobber: player.fishingBobber,
+      }, ws);
+      if (wasSleeping !== (player.state === 'sleep')) {
+        const w = await this.ensureWorld();
+        await this.evaluateSleepAndSchedule(w);
+        await this.saveWorld(w);
+      }
       return;
     }
 
     if (type === 'player:avatar') {
       const next = sanitizeAvatar(payload.avatar as Partial<AvatarConfig> | undefined);
       const slotChanged = next.slot !== player.avatar.slot;
+      const w = await this.ensureWorld();
       if (slotChanged) {
         const occupied = this.getOccupiedSlots(player.id);
         const owner = occupied[next.slot];
         if (owner) {
-          this.sendTo(ws, 'slot:rejected', {
-            slot: next.slot,
-            ownerNickname: owner.nickname,
-            message: `Slot ${SLOT_DISPLAY_NAMES[next.slot]} sedang dipakai oleh ${owner.nickname}.`,
-            occupiedSlots: this.getOccupiedSlots(),
-          });
+          this.sendTo(ws, 'slot:rejected', { slot: next.slot, ownerNickname: owner.nickname, message: `Slot ${SLOT_DISPLAY_NAMES[next.slot]} sedang dipakai oleh ${owner.nickname}.`, occupiedSlots: this.getOccupiedSlots() });
           return;
         }
         const spawn = SLOT_SPAWN_SPOTS[next.slot];
-        player.x = spawn.x;
-        player.y = spawn.y;
-        player.direction = spawn.dir;
-        player.state = 'idle';
-        player.sleepBedId = null;
+        player.x = spawn.x; player.y = spawn.y; player.direction = spawn.dir;
+        player.state = 'idle'; player.sleepBedId = null; player.seatId = null;
+        player.heldItem = null; player.heldItemId = null;
+        const prog = this.ensureProg(w, next.slot);
+        player.level = prog.level; player.exp = prog.exp;
       }
-
       player.avatar = next;
       this.setAttachment(ws, att);
-
-      const occupiedSlots = this.getOccupiedSlots();
-      this.broadcast('player:avatar_updated', {
-        playerId: player.id,
-        avatar: player.avatar,
-      });
-
+      this.broadcast('player:avatar_updated', { playerId: player.id, avatar: player.avatar, level: player.level, exp: player.exp });
       if (slotChanged) {
-        this.broadcast('room:slots_updated', { occupiedSlots });
-        this.broadcast('player:updated', {
-          playerId: player.id,
-          x: player.x,
-          y: player.y,
-          direction: player.direction,
-          state: player.state,
-          sleepBedId: null,
-          teleported: true,
-        });
+        this.sendTo(ws, 'inventory:updated', { inventory: this.ensureInv(w, next.slot) });
+        this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
+        this.broadcast('player:held_updated', { playerId: player.id, heldItem: null });
+        this.broadcast('player:updated', { playerId: player.id, x: player.x, y: player.y, direction: player.direction, state: player.state, sleepBedId: null, seatId: null, teleported: true });
       }
       return;
     }
@@ -1005,71 +1063,54 @@ export class HangoutRoom extends DurableObject<Env> {
     if (type === 'player:speaking') {
       player.isSpeaking = Boolean(payload.isSpeaking);
       this.setAttachment(ws, att);
-      this.broadcast(
-        'player:speaking_updated',
-        { playerId: player.id, isSpeaking: player.isSpeaking },
-        ws
-      );
+      this.broadcast('player:speaking_updated', { playerId: player.id, isSpeaking: player.isSpeaking }, ws);
       return;
     }
 
     if (type === 'player:chat') {
-      const message =
-        typeof payload.message === 'string'
-          ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90)
-          : '';
+      const message = typeof payload.message === 'string' ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90) : '';
       if (!message) return;
-      this.broadcast('player:chat_message', {
-        playerId: player.id,
-        nickname: player.nickname,
-        message,
-        timestamp: Date.now(),
-      });
+      this.broadcast('player:chat_message', { playerId: player.id, nickname: player.nickname, message, timestamp: Date.now() });
       return;
     }
 
     if (type === 'player:emote') {
       const emote = typeof payload.emote === 'string' ? payload.emote.trim() : '';
       if (!ALLOWED_EMOTES.has(emote)) return;
-      this.broadcast('player:emote_triggered', {
-        playerId: player.id,
-        emote,
-        timestamp: Date.now(),
-      });
+      this.broadcast('player:emote_triggered', { playerId: player.id, emote, timestamp: Date.now() });
       return;
     }
 
     if (type === 'player:interact') {
       if (!isValidSlot(payload.stationId)) return;
-      const message =
-        typeof payload.message === 'string'
-          ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90)
-          : '';
+      const message = typeof payload.message === 'string' ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90) : '';
       if (!message) return;
-
       const stationId = payload.stationId;
+      const w = await this.ensureWorld();
+      const inv = this.ensureInv(w, player.avatar.slot);
+      const majorItem = `major_${stationId}` as ItemId;
+      const added = this.addInv(inv, majorItem, 1);
+
       player.x = clampGridX(typeof payload.x === 'number' ? payload.x : player.x);
       player.y = clampGridY(typeof payload.y === 'number' ? payload.y : player.y);
-      if (VALID_DIRECTIONS.has(payload.direction as Direction)) {
-        player.direction = payload.direction as Direction;
-      }
+      if (VALID_DIRECTIONS.has(payload.direction as Direction)) player.direction = payload.direction as Direction;
       player.state = `interact_${stationId}` as CharacterState;
-      player.sleepBedId = null;
-      player.heldItemId = stationId;
+      player.sleepBedId = null; player.seatId = null;
+      if (added) { player.heldItemId = stationId; player.heldItem = majorItem; }
       this.setAttachment(ws, att);
 
       this.broadcast('player:interaction_triggered', {
-        playerId: player.id,
-        stationId,
-        heldItemId: stationId,
-        message,
-        x: player.x,
-        y: player.y,
-        direction: player.direction,
-        state: player.state,
-        durationMs: 4600,
-        timestamp: Date.now(),
+        playerId: player.id, stationId, heldItemId: player.heldItemId ?? undefined, heldItem: player.heldItem ?? null,
+        message, x: player.x, y: player.y, direction: player.direction, state: player.state, durationMs: 4600, timestamp: Date.now(),
       });
+      this.sendTo(ws, 'inventory:updated', { inventory: inv });
+      if (!added) this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+      const now = Date.now();
+      if (now - (this.interactCooldown.get(player.id) ?? 0) >= 30_000) {
+        this.interactCooldown.set(player.id, now);
+        this.awardExp(w, ws, att, 10);
+      }
+      await this.saveWorld(w);
       return;
     }
 
@@ -1083,64 +1124,131 @@ export class HangoutRoom extends DurableObject<Env> {
       const kind = payload.kind as SocialActionKind;
       const targetPlayerId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
       if (!VALID_SOCIAL_KINDS.has(kind) || !targetPlayerId || targetPlayerId === player.id) return;
-
       const target = this.getActivePlayers().find((p) => p.id === targetPlayerId);
       if (!target) return;
+      this.broadcast('player:social_triggered', { kind, fromPlayerId: player.id, toPlayerId: target.id, fromNickname: player.nickname, toNickname: target.nickname, timestamp: Date.now() });
+      return;
+    }
 
-      let itemId: SlotId | undefined = undefined;
-      if (kind === 'gift') {
-        if (!player.heldItemId) return;
-        itemId = player.heldItemId;
-        player.heldItemId = null;
-        this.setAttachment(ws, att);
+    if (type === 'player:give_item') {
+      const targetId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      const itemId = payload.itemId as ItemId;
+      if (!targetId || targetId === player.id || !isValidItemId(itemId)) return;
+      const targetEntry = this.findSocketByPlayerId(targetId);
+      if (!targetEntry?.att.player) return;
+
+      const w = await this.ensureWorld();
+      const fromBag = this.ensureInv(w, player.avatar.slot);
+      const toBag = this.ensureInv(w, targetEntry.att.player.avatar.slot);
+      if (!fromBag.some((i) => i.itemId === itemId && i.qty >= 1)) return;
+      if (!this.canAdd(toBag, itemId)) {
+        this.sendTo(ws, 'inventory:full', { message: `Tas ${targetEntry.att.player.nickname} sedang penuh (16/16 slot)!` });
+        return;
       }
 
-      this.broadcast('player:social_triggered', {
-        kind,
-        fromPlayerId: player.id,
-        toPlayerId: target.id,
-        fromNickname: player.nickname,
-        toNickname: target.nickname,
-        itemId,
-        timestamp: Date.now(),
+      this.removeInv(fromBag, itemId, 1);
+      this.addInv(toBag, itemId, 1);
+      if (player.heldItem === itemId && !fromBag.some((i) => i.itemId === itemId)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+
+      const item = WORKER_ITEMS[itemId];
+      this.sendTo(ws, 'inventory:updated', { inventory: fromBag });
+      this.sendTo(targetEntry.ws, 'inventory:updated', { inventory: toBag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('player:item_gifted', {
+        fromPlayerId: player.id, toPlayerId: targetEntry.att.player.id,
+        fromNickname: player.nickname, toNickname: targetEntry.att.player.nickname,
+        itemId, itemName: item.name, icon: item.icon, timestamp: Date.now(),
       });
+      const now = Date.now();
+      if (now - (this.giveCooldown.get(player.id) ?? 0) >= 15_000) {
+        this.giveCooldown.set(player.id, now);
+        this.awardExp(w, ws, att, 10);
+      }
+      await this.saveWorld(w);
+      return;
+    }
+
+    if (type === 'player:feed_player') {
+      const targetId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      const itemId = payload.itemId as ItemId;
+      if (!targetId || targetId === player.id || !isValidItemId(itemId)) return;
+      const item = WORKER_ITEMS[itemId];
+      if (!item.edible && !item.isRawFish) return;
+      const targetEntry = this.findSocketByPlayerId(targetId);
+      if (!targetEntry?.att.player) return;
+
+      const w = await this.ensureWorld();
+      const fromBag = this.ensureInv(w, player.avatar.slot);
+      if (!this.removeInv(fromBag, itemId, 1)) return;
+      if (player.heldItem === itemId && !fromBag.some((i) => i.itemId === itemId)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+
+      const restore = item.hungerRestore ?? 10;
+      targetEntry.att.player.hunger = Math.min(100, (targetEntry.att.player.hunger ?? 85) + restore);
+      this.setAttachment(targetEntry.ws, targetEntry.att);
+
+      this.sendTo(ws, 'inventory:updated', { inventory: fromBag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('player:stats_updated', { playerId: targetEntry.att.player.id, hunger: targetEntry.att.player.hunger, hygiene: targetEntry.att.player.hygiene });
+      this.broadcast('player:fed_friend', {
+        fromPlayerId: player.id, toPlayerId: targetEntry.att.player.id,
+        fromNickname: player.nickname, toNickname: targetEntry.att.player.nickname,
+        itemId, itemName: item.name, icon: item.icon, hungerRestore: restore, isRawFish: Boolean(item.isRawFish), timestamp: Date.now(),
+      });
+      const now = Date.now();
+      if (now - (this.giveCooldown.get(player.id) ?? 0) >= 15_000) {
+        this.giveCooldown.set(player.id, now);
+        this.awardExp(w, ws, att, 10);
+      }
+      await this.saveWorld(w);
+      return;
+    }
+
+    if (type === 'admin:kick') {
+      if (player.avatar.slot !== 'ilkom_1') {
+        this.sendTo(ws, 'admin:error', { message: 'Hanya Admin [ILKOM 1] yang dapat mengeluarkan pemain.' });
+        return;
+      }
+      const targetId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!targetId || targetId === player.id) return;
+      const targetEntry = this.findSocketByPlayerId(targetId);
+      if (!targetEntry?.att.player) return;
+
+      const targetNick = targetEntry.att.player.nickname;
+      this.sendTo(targetEntry.ws, 'admin:kicked', { message: 'Kamu telah dikeluarkan dari apartemen oleh Admin [ILKOM 1].' });
+      targetEntry.att.player = null;
+      this.setAttachment(targetEntry.ws, targetEntry.att);
+      try { targetEntry.ws.close(4001, 'Kicked by Admin'); } catch { /* ignore */ }
+
+      const w = await this.ensureWorld();
+      this.broadcast('player:left', { playerId: targetId });
+      this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
+      await this.evaluateSleepAndSchedule(w);
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `👑 ${targetNick} dikeluarkan dari ruangan oleh Admin.` });
       return;
     }
 
     if (type === 'cat:pet') {
       const catId = payload.catId;
       if (catId !== 'mochi' && catId !== 'oreo') return;
-      const { cats } = await this.ensureRoomMeta();
-      const cat = cats.find((c) => c.id === catId);
+      const w = await this.ensureWorld();
+      const cat = w.cats.find((c) => c.id === catId);
       if (!cat) return;
-      cat.x = cat.targetX;
-      cat.y = cat.targetY;
-      cat.state = 'sit';
-      cat.sleepBedId = null;
-      cat.lastPetAt = Date.now();
-      cat.holdTicks = 2;
-      await this.ctx.storage.put('cats', cats);
-
-      this.broadcast('cat:petted', {
-        catId: cat.id,
-        playerId: player.id,
-        nickname: player.nickname,
-        x: cat.x,
-        y: cat.y,
-        timestamp: Date.now(),
-      });
-      this.broadcast('cats:updated', { cats: this.toPublicCats(cats) });
+      cat.x = cat.targetX; cat.y = cat.targetY; cat.state = 'sit'; cat.sleepBedId = null; cat.lastPetAt = Date.now(); cat.holdTicks = 2;
+      await this.saveWorld(w);
+      this.broadcast('cat:petted', { catId: cat.id, playerId: player.id, nickname: player.nickname, x: cat.x, y: cat.y, timestamp: Date.now() });
+      this.broadcast('cats:updated', { cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub) });
       return;
     }
 
     if (type === 'room:weather') {
-      const nextWeather: WeatherMode = payload.weather === 'rain' ? 'rain' : 'clear';
-      this.weatherCache = nextWeather;
-      await this.ctx.storage.put('weather', nextWeather);
-      this.broadcast('room:weather_updated', {
-        weather: nextWeather,
-        byNickname: player.nickname,
-      });
+      const w = await this.ensureWorld();
+      w.weather = payload.weather === 'rain' ? 'rain' : 'clear';
+      await this.saveWorld(w);
+      this.broadcast('room:weather_updated', { weather: w.weather, byNickname: player.nickname });
       return;
     }
 
@@ -1150,11 +1258,7 @@ export class HangoutRoom extends DurableObject<Env> {
       if (Number.isFinite(h)) player.hunger = Math.max(0, Math.min(100, Math.round(h)));
       if (Number.isFinite(hy)) player.hygiene = Math.max(0, Math.min(100, Math.round(hy)));
       this.setAttachment(ws, att);
-      this.broadcast(
-        'player:stats_updated',
-        { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene },
-        ws
-      );
+      this.broadcast('player:stats_updated', { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene }, ws);
       return;
     }
 
@@ -1162,269 +1266,426 @@ export class HangoutRoom extends DurableObject<Env> {
       const plotId = Number(payload.plotId);
       const crop = payload.crop as CropId;
       if (!Number.isInteger(plotId) || !VALID_CROPS.has(crop)) return;
-      const { coLiving } = await this.ensureRoomMeta();
-      const plot = coLiving.garden.find((p) => p.id === plotId);
+      const w = await this.ensureWorld();
+      const plot = w.coLiving.garden.find((p) => p.id === plotId);
       if (!plot || plot.crop !== null) return;
-
-      plot.crop = crop;
-      plot.plantedAt = Date.now();
-      plot.growDurationMs = CROP_GROW_MS[crop];
-      plot.watered = false;
-      plot.plantedBy = player.nickname;
-      await this.ctx.storage.put('coliving', coLiving);
+      plot.crop = crop; plot.plantedAt = Date.now(); plot.growDurationMs = CROP_GROW_MS[crop]; plot.watered = false; plot.plantedBy = player.nickname;
+      await this.saveWorld(w);
       const meta = CROP_LABELS[crop];
-      this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice: `${meta.icon} ${player.nickname} menanam ${meta.name} di Kebun Bersama!`,
-      });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `${meta.icon} ${player.nickname} menanam ${meta.name} di Kebun Bersama!` });
       return;
     }
 
     if (type === 'garden:water') {
       const plotId = Number(payload.plotId);
       if (!Number.isInteger(plotId)) return;
-      const { coLiving } = await this.ensureRoomMeta();
-      const plot = coLiving.garden.find((p) => p.id === plotId);
+      const w = await this.ensureWorld();
+      const plot = w.coLiving.garden.find((p) => p.id === plotId);
       if (!plot || !plot.crop || plot.watered) return;
-      const now = Date.now();
-      const elapsed = Math.max(0, now - plot.plantedAt);
-      const remaining = plot.growDurationMs - elapsed;
-      if (remaining <= 1000) return;
-
-      plot.growDurationMs = elapsed + Math.max(2000, Math.round(remaining * 0.6));
+      const elapsed = Math.max(0, Date.now() - plot.plantedAt);
+      const rem = plot.growDurationMs - elapsed;
+      if (rem <= 1000) return;
+      plot.growDurationMs = elapsed + Math.max(2000, Math.round(rem * 0.6));
       plot.watered = true;
-      await this.ctx.storage.put('coliving', coLiving);
       const meta = CROP_LABELS[plot.crop];
-      this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice: `💧 ${player.nickname} menyiram ${meta.name} (tumbuh 40% lebih cepat!)`,
-      });
+      this.awardExp(w, ws, att, 5);
+      await this.saveWorld(w);
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `💧 ${player.nickname} menyiram ${meta.name} (tumbuh 40% lebih cepat!)` });
       return;
     }
 
     if (type === 'garden:harvest') {
       const plotId = Number(payload.plotId);
       if (!Number.isInteger(plotId)) return;
-      const { coLiving } = await this.ensureRoomMeta();
-      const plot = coLiving.garden.find((p) => p.id === plotId);
-      if (!plot || !plot.crop) return;
-      const now = Date.now();
-      if (now - plot.plantedAt < plot.growDurationMs - 800) return;
-
-      const harvestedCrop = plot.crop;
-      coLiving.fridge.ingredients[harvestedCrop] =
-        (coLiving.fridge.ingredients[harvestedCrop] ?? 0) + 2;
-      plot.crop = null;
-      plot.plantedAt = 0;
-      plot.growDurationMs = 0;
-      plot.watered = false;
-      plot.plantedBy = undefined;
-      await this.ctx.storage.put('coliving', coLiving);
-      const meta = CROP_LABELS[harvestedCrop];
-      this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice: `${meta.icon} ${player.nickname} panen 2 ${meta.name} → masuk Kulkas Bersama!`,
-      });
+      const w = await this.ensureWorld();
+      const plot = w.coLiving.garden.find((p) => p.id === plotId);
+      if (!plot || !plot.crop || Date.now() - plot.plantedAt < plot.growDurationMs - 800) return;
+      const inv = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(inv, plot.crop)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+        return;
+      }
+      const crop = plot.crop;
+      this.addInv(inv, crop, 2);
+      plot.crop = null; plot.plantedAt = 0; plot.growDurationMs = 0; plot.watered = false; plot.plantedBy = undefined;
+      const meta = CROP_LABELS[crop];
+      this.awardExp(w, ws, att, 15);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: inv, floatText: `+2 ${meta.icon} ${meta.name}` });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `${meta.icon} ${player.nickname} memanen 2 ${meta.name} ke Tas!` });
       return;
     }
 
     if (type === 'coop:feed') {
-      const { coLiving } = await this.ensureRoomMeta();
+      const w = await this.ensureWorld();
       const now = Date.now();
-      coLiving.coop.fedBoostUntil = now + 90_000;
-      const rem = coLiving.coop.nextEggAt - now;
-      if (rem > 10_000) {
-        coLiving.coop.nextEggAt = now + Math.max(8_000, Math.round(rem * 0.5));
-      }
-      coLiving.coop.chickens.forEach((ch, idx) => {
-        const spot = CHICKEN_FEED_SPOTS[idx % CHICKEN_FEED_SPOTS.length];
-        ch.direction = directionFromDelta(spot.x - ch.x, spot.y - ch.y, ch.direction);
-        ch.targetX = spot.x;
-        ch.targetY = spot.y;
-        ch.state = 'peck';
+      w.coLiving.coop.fedBoostUntil = now + 90_000;
+      const rem = w.coLiving.coop.nextEggAt - now;
+      if (rem > 10_000) w.coLiving.coop.nextEggAt = now + Math.max(8_000, Math.round(rem * 0.5));
+      w.coLiving.coop.chickens.forEach((ch, idx) => {
+        const s = CHICKEN_FEED_SPOTS[idx % CHICKEN_FEED_SPOTS.length];
+        ch.direction = directionFromDelta(s.x - ch.x, s.y - ch.y, ch.direction);
+        ch.targetX = s.x; ch.targetY = s.y; ch.state = 'peck';
       });
-      await this.ctx.storage.put('coliving', coLiving);
-      this.broadcast('coop:fed', {
-        playerId: player.id,
-        nickname: player.nickname,
-        timestamp: now,
-      });
-      this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice: `🌽 ${player.nickname} memberi pakan ayam! Produksi telur makin cepat!`,
-      });
+      this.awardExp(w, ws, att, 5);
+      await this.saveWorld(w);
+      this.broadcast('coop:fed', { playerId: player.id, nickname: player.nickname, timestamp: now });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `🌽 ${player.nickname} memberi pakan ayam! Produksi telur makin cepat!` });
       return;
     }
 
     if (type === 'coop:collect') {
-      const { coLiving } = await this.ensureRoomMeta();
-      if (coLiving.coop.eggsInNest <= 0) return;
-      const count = coLiving.coop.eggsInNest;
-      coLiving.coop.eggsInNest = 0;
+      const w = await this.ensureWorld();
+      if (w.coLiving.coop.eggsInNest <= 0) return;
+      const inv = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(inv, 'telur')) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+        return;
+      }
+      const count = w.coLiving.coop.eggsInNest;
+      w.coLiving.coop.eggsInNest = 0;
       const now = Date.now();
-      coLiving.coop.nextEggAt = now + (now < coLiving.coop.fedBoostUntil ? 36_000 : 68_000);
-      coLiving.fridge.ingredients.telur = (coLiving.fridge.ingredients.telur ?? 0) + count;
-      await this.ctx.storage.put('coliving', coLiving);
-      this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice: `🥚 ${player.nickname} mengambil ${count} Telur Segar → masuk Kulkas Bersama!`,
-      });
+      w.coLiving.coop.nextEggAt = now + (now < w.coLiving.coop.fedBoostUntil ? 36_000 : 68_000);
+      this.addInv(inv, 'telur', count);
+      this.awardExp(w, ws, att, 10);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: inv, floatText: `+${count} 🥚 Telur Segar` });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `🥚 ${player.nickname} mengambil ${count} Telur Segar ke Tas!` });
       return;
     }
 
     if (type === 'fish:reel') {
-      const { coLiving } = await this.ensureRoomMeta();
+      const w = await this.ensureWorld();
+      const inv = this.ensureInv(w, player.avatar.slot);
       const r = Math.random();
       let catchId: FishCatchId = 'ikan_nila';
       let label = 'Ikan Nila';
       let icon = '🐟';
       let isBoot = false;
-      if (r < 0.38) {
-        catchId = 'ikan_nila';
-        label = 'Ikan Nila';
-        icon = '🐟';
-      } else if (r < 0.68) {
-        catchId = 'ikan_mas';
-        label = 'Ikan Mas';
-        icon = '🐠';
-      } else if (r < 0.9) {
-        catchId = 'udang';
-        label = 'Udang Segar';
-        icon = '🦐';
-      } else {
-        catchId = 'sepatu_bot';
-        label = 'Sepatu Bot Tua';
-        icon = '👢';
-        isBoot = true;
-      }
+      let weightKg = 1.5;
+      if (r < 0.38) { catchId = 'ikan_nila'; label = 'Ikan Nila'; icon = '🐟'; weightKg = Math.round((1.0 + Math.random() * 3.5) * 10) / 10; }
+      else if (r < 0.68) { catchId = 'ikan_mas'; label = 'Ikan Mas'; icon = '🐠'; weightKg = Math.round((0.8 + Math.random() * 4.4) * 10) / 10; }
+      else if (r < 0.9) { catchId = 'udang'; label = 'Udang Segar'; icon = '🦐'; weightKg = Math.round((0.2 + Math.random() * 1.0) * 10) / 10; }
+      else { catchId = 'sepatu_bot'; label = 'Sepatu Bot Tua'; icon = '👢'; weightKg = 0.9; isBoot = true; }
 
+      if (!this.canAdd(inv, catchId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+        return;
+      }
+      this.addInv(inv, catchId, 1);
+
+      let brokeRecord = false;
       if (!isBoot) {
-        coLiving.fridge.ingredients[catchId as IngredientId] =
-          (coLiving.fridge.ingredients[catchId as IngredientId] ?? 0) + 1;
-        await this.ctx.storage.put('coliving', coLiving);
+        const prevTop = w.coLiving.fishingRecords[0]?.weightKg ?? 0;
+        if (weightKg > prevTop) brokeRecord = true;
+        w.coLiving.fishingRecords.push({ catchId: catchId as 'ikan_nila' | 'ikan_mas' | 'udang', label, weightKg, caughtBy: player.nickname, caughtAt: Date.now() });
+        w.coLiving.fishingRecords.sort((a, b) => b.weightKg - a.weightKg);
+        if (w.coLiving.fishingRecords.length > 3) w.coLiving.fishingRecords.length = 3;
+        this.awardExp(w, ws, att, brokeRecord ? 50 : 20);
       }
 
+      await this.saveWorld(w);
+      const floatText = isBoot ? '+1 👢 Sepatu Bot Tua' : `+1 ${icon} ${label} (${weightKg} kg)`;
       const notice = isBoot
         ? `👢 ${player.nickname} mancing malah dapat Sepatu Bot Tua 😂`
-        : `${icon} ${player.nickname} menangkap ${label} → masuk Kulkas Bersama!`;
+        : brokeRecord
+          ? `🏆 REKOR BARU! ${player.nickname} menangkap ${icon} ${label} (${weightKg} kg)!`
+          : `${icon} ${player.nickname} menangkap ${label} (${weightKg} kg) ke Tas!`;
 
-      this.broadcast('fish:caught', {
-        playerId: player.id,
-        nickname: player.nickname,
-        catchId,
-        label,
-        icon,
-        isBoot,
-        timestamp: Date.now(),
-      });
-      this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice,
-      });
+      this.sendTo(ws, 'inventory:updated', { inventory: inv, floatText });
+      this.broadcast('fish:caught', { playerId: player.id, nickname: player.nickname, catchId, label, icon, weightKg, isBoot, brokeRecord, timestamp: Date.now() });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice });
       return;
     }
 
     if (type === 'kitchen:cook') {
       const recipeId = payload.recipeId as RecipeId;
-      const eatImmediately = Boolean(payload.eatImmediately);
       const recipe = WORKER_RECIPES[recipeId];
       if (!recipe) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      const fridgeInv = w.coLiving.fridge.ingredients;
+      const bagQty = (id: ItemId) => bag.find((i) => i.itemId === id)?.qty ?? 0;
+      const totalQty = (id: IngredientId) => bagQty(id) + (fridgeInv[id] ?? 0);
 
-      const { coLiving } = await this.ensureRoomMeta();
-      const inv = coLiving.fridge.ingredients;
       let fishToUse: 'ikan_nila' | 'ikan_mas' | null = null;
       if (recipe.requiresAnyFish) {
-        if ((inv.ikan_nila ?? 0) >= 1) fishToUse = 'ikan_nila';
-        else if ((inv.ikan_mas ?? 0) >= 1) fishToUse = 'ikan_mas';
+        if (bagQty('ikan_nila') >= 1) fishToUse = 'ikan_nila';
+        else if (bagQty('ikan_mas') >= 1) fishToUse = 'ikan_mas';
+        else if ((fridgeInv.ikan_nila ?? 0) >= 1) fishToUse = 'ikan_nila';
+        else if ((fridgeInv.ikan_mas ?? 0) >= 1) fishToUse = 'ikan_mas';
         else return;
       }
       for (const [ing, qty] of Object.entries(recipe.ingredients) as Array<[IngredientId, number]>) {
-        if ((inv[ing] ?? 0) < qty) return;
+        if (totalQty(ing) < qty) return;
       }
 
-      if (fishToUse) inv[fishToUse] = Math.max(0, (inv[fishToUse] ?? 0) - 1);
-      for (const [ing, qty] of Object.entries(recipe.ingredients) as Array<[IngredientId, number]>) {
-        inv[ing] = Math.max(0, (inv[ing] ?? 0) - qty);
+      const simBag = bag.map((i) => ({ ...i }));
+      const consume = (id: IngredientId, needed: number, targetBag: InventoryItem[], mutateFridge: boolean) => {
+        const inB = targetBag.find((i) => i.itemId === id)?.qty ?? 0;
+        const takeB = Math.min(inB, needed);
+        if (takeB > 0) this.removeInv(targetBag, id, takeB);
+        const rem = needed - takeB;
+        if (rem > 0 && mutateFridge) fridgeInv[id] = Math.max(0, (fridgeInv[id] ?? 0) - rem);
+      };
+      if (fishToUse) consume(fishToUse, 1, simBag, false);
+      for (const [ing, qty] of Object.entries(recipe.ingredients) as Array<[IngredientId, number]>) consume(ing, qty, simBag, false);
+      if (!this.canAdd(simBag, recipeId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+        return;
       }
 
-      let notice: string;
-      if (eatImmediately) {
-        player.hunger = Math.min(100, (player.hunger ?? 85) + recipe.hungerRestore);
-        this.setAttachment(ws, att);
-        notice = `${recipe.icon} ${player.nickname} memasak & menyantap ${recipe.name}!`;
-        this.broadcast('player:stats_updated', {
-          playerId: player.id,
-          hunger: player.hunger,
-          hygiene: player.hygiene,
-        });
+      if (fishToUse) consume(fishToUse, 1, bag, true);
+      for (const [ing, qty] of Object.entries(recipe.ingredients) as Array<[IngredientId, number]>) consume(ing, qty, bag, true);
+      this.addInv(bag, recipeId, 1);
+      if (player.heldItem && bagQty(player.heldItem) === 0) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+      this.awardExp(w, ws, att, 25);
+      await this.saveWorld(w);
+
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+1 ${recipe.icon} ${recipe.name}` });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('kitchen:cooked', { playerId: player.id, nickname: player.nickname, recipeId: recipe.id, recipeName: recipe.name, icon: recipe.icon, eatImmediately: false, hungerRestore: recipe.hungerRestore, timestamp: Date.now() });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `${recipe.icon} ${player.nickname} memasak ${recipe.name} → masuk Tas!` });
+      return;
+    }
+
+    if (type === 'inventory:hold') {
+      const itemId = (payload.itemId as ItemId | null) ?? null;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (itemId === null) {
+        player.heldItem = null; player.heldItemId = null;
+      } else if (isValidItemId(itemId) && bag.some((i) => i.itemId === itemId && i.qty > 0)) {
+        player.heldItem = itemId;
+        player.heldItemId = itemId.startsWith('major_') ? (itemId.replace('major_', '') as SlotId) : null;
+      } else { return; }
+      this.setAttachment(ws, att);
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      return;
+    }
+
+    if (type === 'inventory:eat') {
+      const itemId = payload.itemId as ItemId;
+      if (!isValidItemId(itemId)) return;
+      const info = WORKER_ITEMS[itemId];
+      if (!info.edible || !info.hungerRestore) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.removeInv(bag, itemId, 1)) return;
+      if (player.heldItem === itemId && !bag.some((i) => i.itemId === itemId)) {
+        player.heldItem = null; player.heldItemId = null;
+      }
+      player.hunger = Math.min(100, (player.hunger ?? 85) + info.hungerRestore);
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('player:stats_updated', { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene });
+      this.broadcast('player:ate', { playerId: player.id, nickname: player.nickname, recipeId: itemId, recipeName: info.name, icon: info.icon, cookedBy: player.nickname, hungerRestore: info.hungerRestore, timestamp: Date.now() });
+      return;
+    }
+
+    if (type === 'inventory:discard') {
+      const itemId = payload.itemId as ItemId;
+      if (!isValidItemId(itemId)) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      const cur = bag.find((i) => i.itemId === itemId);
+      if (!cur) return;
+      const qty = Math.max(1, Math.min(cur.qty, Math.floor(Number(payload.qty) || 1)));
+      this.removeInv(bag, itemId, qty);
+      if (player.heldItem === itemId && !bag.some((i) => i.itemId === itemId)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      return;
+    }
+
+    if (type === 'fridge:deposit') {
+      const itemId = payload.itemId as ItemId;
+      if (!isValidItemId(itemId)) return;
+      const info = WORKER_ITEMS[itemId];
+      if (!RAW_INGREDIENT_SET.has(itemId as IngredientId) && !info.isCookedDish) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      const entry = bag.find((i) => i.itemId === itemId);
+      if (!entry || entry.qty <= 0) return;
+      const moveQty = payload.all ? entry.qty : Math.max(1, Math.min(entry.qty, Math.floor(Number(payload.qty) || 1)));
+      this.removeInv(bag, itemId, moveQty);
+      if (RAW_INGREDIENT_SET.has(itemId as IngredientId)) {
+        const ing = itemId as IngredientId;
+        w.coLiving.fridge.ingredients[ing] = (w.coLiving.fridge.ingredients[ing] ?? 0) + moveQty;
       } else {
-        const entry: CookedDishEntry = {
-          uid: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-          recipeId,
-          cookedBy: player.nickname,
-          cookedAt: Date.now(),
-        };
-        coLiving.fridge.cookedDishes.unshift(entry);
-        if (coLiving.fridge.cookedDishes.length > 18) coLiving.fridge.cookedDishes.length = 18;
-        notice = `${recipe.icon} ${player.nickname} memasak ${recipe.name} → disimpan di Kulkas Bersama!`;
+        for (let i = 0; i < moveQty; i++) {
+          w.coLiving.fridge.cookedDishes.unshift({ uid: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, recipeId: itemId as RecipeId, cookedBy: player.nickname, cookedAt: Date.now() });
+        }
+        if (w.coLiving.fridge.cookedDishes.length > 24) w.coLiving.fridge.cookedDishes.length = 24;
       }
+      if (player.heldItem === itemId && !bag.some((i) => i.itemId === itemId)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving });
+      return;
+    }
 
-      await this.ctx.storage.put('coliving', coLiving);
-      this.broadcast('kitchen:cooked', {
-        playerId: player.id,
-        nickname: player.nickname,
-        recipeId: recipe.id,
-        recipeName: recipe.name,
-        icon: recipe.icon,
-        eatImmediately,
-        hungerRestore: recipe.hungerRestore,
-        timestamp: Date.now(),
-      });
-      this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice,
-      });
+    if (type === 'fridge:deposit_raw') {
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      let moved = 0;
+      for (let i = bag.length - 1; i >= 0; i--) {
+        if (RAW_INGREDIENT_SET.has(bag[i].itemId as IngredientId)) {
+          const ing = bag[i].itemId as IngredientId;
+          w.coLiving.fridge.ingredients[ing] = (w.coLiving.fridge.ingredients[ing] ?? 0) + bag[i].qty;
+          moved += bag[i].qty;
+          bag.splice(i, 1);
+        }
+      }
+      if (moved === 0) return;
+      if (player.heldItem && !bag.some((i) => i.itemId === player.heldItem)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `🧊 ${player.nickname} menyimpan ${moved} bahan mentah ke Kulkas Bersama!` });
+      return;
+    }
+
+    if (type === 'fridge:withdraw') {
+      const itemId = payload.itemId as ItemId;
+      if (!isValidItemId(itemId)) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(bag, itemId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Kosongkan 1 slot dulu sebelum mengambil dari Kulkas.' });
+        return;
+      }
+      if (RAW_INGREDIENT_SET.has(itemId as IngredientId)) {
+        const ing = itemId as IngredientId;
+        const avail = w.coLiving.fridge.ingredients[ing] ?? 0;
+        if (avail <= 0) return;
+        const take = payload.all ? avail : Math.max(1, Math.min(avail, Math.floor(Number(payload.qty) || 1)));
+        w.coLiving.fridge.ingredients[ing] = avail - take;
+        this.addInv(bag, itemId, take);
+      } else if (WORKER_ITEMS[itemId].isCookedDish) {
+        const avail = w.coLiving.fridge.cookedDishes.filter((d) => d.recipeId === itemId).length;
+        if (avail <= 0) return;
+        const take = payload.all ? avail : Math.max(1, Math.min(avail, Math.floor(Number(payload.qty) || 1)));
+        for (let i = 0; i < take; i++) {
+          const idx = w.coLiving.fridge.cookedDishes.findIndex((d) => d.recipeId === itemId);
+          if (idx !== -1) w.coLiving.fridge.cookedDishes.splice(idx, 1);
+        }
+        this.addInv(bag, itemId, take);
+      } else { return; }
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving });
       return;
     }
 
     if (type === 'fridge:eat') {
       const dishUid = typeof payload.dishUid === 'string' ? payload.dishUid : '';
       if (!dishUid) return;
-      const { coLiving } = await this.ensureRoomMeta();
-      const idx = coLiving.fridge.cookedDishes.findIndex((d) => d.uid === dishUid);
+      const w = await this.ensureWorld();
+      const idx = w.coLiving.fridge.cookedDishes.findIndex((d) => d.uid === dishUid);
       if (idx === -1) return;
-      const [dish] = coLiving.fridge.cookedDishes.splice(idx, 1);
+      const [dish] = w.coLiving.fridge.cookedDishes.splice(idx, 1);
       const recipe = WORKER_RECIPES[dish.recipeId];
       if (!recipe) return;
-
       player.hunger = Math.min(100, (player.hunger ?? 85) + recipe.hungerRestore);
       this.setAttachment(ws, att);
-      await this.ctx.storage.put('coliving', coLiving);
+      await this.saveWorld(w);
+      this.broadcast('player:stats_updated', { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene });
+      this.broadcast('player:ate', { playerId: player.id, nickname: player.nickname, recipeId: recipe.id, recipeName: recipe.name, icon: recipe.icon, cookedBy: dish.cookedBy, hungerRestore: recipe.hungerRestore, timestamp: Date.now() });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `${recipe.icon} ${player.nickname} menyantap ${recipe.name} buatan ${dish.cookedBy}!` });
+      return;
+    }
 
-      this.broadcast('player:stats_updated', {
-        playerId: player.id,
-        hunger: player.hunger,
-        hygiene: player.hygiene,
-      });
-      this.broadcast('player:ate', {
-        playerId: player.id,
-        nickname: player.nickname,
-        recipeId: recipe.id,
-        recipeName: recipe.name,
-        icon: recipe.icon,
-        cookedBy: dish.cookedBy,
-        hungerRestore: recipe.hungerRestore,
-        timestamp: Date.now(),
-      });
+    if (type === 'table:place') {
+      const recipeId = payload.recipeId as RecipeId;
+      const recipe = WORKER_RECIPES[recipeId];
+      if (!recipe) return;
+      const w = await this.ensureWorld();
+      const empty = w.coLiving.diningTable.find((s) => s.dishId === null);
+      if (!empty) {
+        this.sendTo(ws, 'inventory:full', { message: 'Meja Makan penuh (8/8 piring terisi)! Bereskan piring kosong di Wastafel dulu.' });
+        return;
+      }
+      const bag = this.ensureInv(w, player.avatar.slot);
+      let cookedBy = player.nickname;
+      if (payload.fromFridge) {
+        const uid = typeof payload.dishUid === 'string' ? payload.dishUid : '';
+        const idx = uid
+          ? w.coLiving.fridge.cookedDishes.findIndex((d) => d.uid === uid)
+          : w.coLiving.fridge.cookedDishes.findIndex((d) => d.recipeId === recipeId);
+        if (idx === -1) return;
+        const [d] = w.coLiving.fridge.cookedDishes.splice(idx, 1);
+        cookedBy = d.cookedBy;
+      } else {
+        if (!this.removeInv(bag, recipeId, 1)) return;
+        if (player.heldItem === recipeId && !bag.some((i) => i.itemId === recipeId)) {
+          player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+        }
+      }
+      empty.dishId = recipeId; empty.cookedBy = cookedBy; empty.portionsLeft = 3; empty.placedAt = Date.now(); empty.emptiedAt = undefined;
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('table:dish_placed', { playerId: player.id, slotIndex: empty.slotIndex, recipeId, timestamp: Date.now() });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `${recipe.icon} ${player.nickname} menyajikan ${recipe.name} di Meja Makan (3 porsi)!` });
+      return;
+    }
+
+    if (type === 'table:eat') {
+      const w = await this.ensureWorld();
+      const idxArg = typeof payload.slotIndex === 'number' ? payload.slotIndex : undefined;
+      const slot =
+        idxArg !== undefined
+          ? w.coLiving.diningTable.find((s) => s.slotIndex === idxArg && s.dishId && s.portionsLeft > 0)
+          : w.coLiving.diningTable.find((s) => s.dishId && s.portionsLeft > 0);
+      if (!slot || !slot.dishId) return;
+      const recipe = WORKER_RECIPES[slot.dishId];
+      if (!recipe) return;
+      slot.portionsLeft = Math.max(0, slot.portionsLeft - 1);
+      if (slot.portionsLeft === 0) slot.emptiedAt = Date.now();
+      player.hunger = Math.min(100, (player.hunger ?? 85) + recipe.hungerRestore);
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      this.broadcast('player:stats_updated', { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene });
+      this.broadcast('player:ate', { playerId: player.id, nickname: player.nickname, recipeId: recipe.id, recipeName: recipe.name, icon: recipe.icon, cookedBy: slot.cookedBy, hungerRestore: recipe.hungerRestore, timestamp: Date.now() });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `${recipe.icon} ${player.nickname} makan ${recipe.name} di Meja Makan!` });
+      return;
+    }
+
+    if (type === 'sink:wash') {
+      const w = await this.ensureWorld();
+      let cleared = 0;
+      for (const s of w.coLiving.diningTable) {
+        if (s.dishId && s.portionsLeft === 0) {
+          s.dishId = null; s.cookedBy = ''; s.portionsLeft = 0; s.placedAt = 0; s.emptiedAt = undefined;
+          cleared++;
+        }
+      }
+      player.hygiene = Math.min(100, (player.hygiene ?? 85) + 25);
+      this.setAttachment(ws, att);
+      if (cleared > 0) await this.saveWorld(w);
+      this.broadcast('player:stats_updated', { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene });
       this.broadcast('coliving:updated', {
-        coLiving: toPublicCoLiving(coLiving),
-        notice: `${recipe.icon} ${player.nickname} menyantap ${recipe.name} buatan ${dish.cookedBy}!`,
+        coLiving: w.coLiving,
+        notice: cleared > 0 ? `🧼 ${player.nickname} membereskan ${cleared} piring kosong & cuci tangan (+25 Bersih)!` : `🧼 ${player.nickname} mencuci tangan di Wastafel (+25 Bersih)!`,
       });
       return;
     }
   }
 
-  private handleDisconnect(ws: WebSocket): void {
+  private async handleDisconnect(ws: WebSocket): Promise<void> {
     const att = this.getAttachment(ws);
     if (!att?.player) return;
     const leftId = att.player.id;
@@ -1434,20 +1695,19 @@ export class HangoutRoom extends DurableObject<Env> {
     const occupiedSlots = this.getOccupiedSlots(leftId);
     this.broadcast('player:left', { playerId: leftId }, ws);
     this.broadcast('room:slots_updated', { occupiedSlots }, ws);
+    const w = await this.ensureWorld();
+    await this.evaluateSleepAndSchedule(w);
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    this.handleDisconnect(ws);
+    await this.handleDisconnect(ws);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    this.handleDisconnect(ws);
+    await this.handleDisconnect(ws);
   }
 }
 
-// =========================================================================
-// WORKER HTTP & WEBSOCKET ROUTER + STATIC ASSETS
-// =========================================================================
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -1456,12 +1716,8 @@ export default {
     if (pathname === '/api/health') {
       return jsonResponse({ status: 'ok', runtime: 'cloudflare-workers' });
     }
-
     if (pathname === '/api/config') {
-      return jsonResponse({
-        discordClientId: env.DISCORD_CLIENT_ID || '',
-        realtime: 'cf_ws',
-      });
+      return jsonResponse({ discordClientId: env.DISCORD_CLIENT_ID || '', realtime: 'cf_ws' });
     }
 
     const slotsMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/slots$/);
@@ -1475,24 +1731,12 @@ export default {
 
     if (pathname === '/api/token' && request.method === 'POST') {
       let body: { code?: unknown } = {};
-      try {
-        body = (await request.json()) as { code?: unknown };
-      } catch {
-        return jsonResponse({ error: 'Body JSON tidak valid.' }, 400);
-      }
-
+      try { body = (await request.json()) as { code?: unknown }; } catch { return jsonResponse({ error: 'Body JSON tidak valid.' }, 400); }
       const code = typeof body.code === 'string' ? body.code.trim() : '';
-      if (!code) {
-        return jsonResponse({ error: 'Parameter "code" wajib diisi.' }, 400);
-      }
-
+      if (!code) return jsonResponse({ error: 'Parameter "code" wajib diisi.' }, 400);
       if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) {
-        return jsonResponse(
-          { error: 'DISCORD_CLIENT_ID dan DISCORD_CLIENT_SECRET belum diset di Cloudflare Secrets.' },
-          500
-        );
+        return jsonResponse({ error: 'DISCORD_CLIENT_ID dan DISCORD_CLIENT_SECRET belum diset di Cloudflare Secrets.' }, 500);
       }
-
       try {
         const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
           method: 'POST',
@@ -1504,22 +1748,10 @@ export default {
             code,
           }),
         });
-
-        const data = (await tokenRes.json()) as {
-          access_token?: string;
-          error?: string;
-          error_description?: string;
-        };
-
+        const data = (await tokenRes.json()) as { access_token?: string; error?: string; error_description?: string };
         if (!tokenRes.ok || !data.access_token) {
-          return jsonResponse(
-            {
-              error: data.error_description || data.error || 'Gagal menukar OAuth2 code ke Discord.',
-            },
-            tokenRes.status || 502
-          );
+          return jsonResponse({ error: data.error_description || data.error || 'Gagal menukar OAuth2 code ke Discord.' }, tokenRes.status || 502);
         }
-
         return jsonResponse({ access_token: data.access_token });
       } catch {
         return jsonResponse({ error: 'Terjadi kesalahan saat menghubungi Discord OAuth2 API.' }, 500);

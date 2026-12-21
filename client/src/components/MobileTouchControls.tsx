@@ -12,6 +12,7 @@ interface MobileTouchControlsProps {
   joystickVectorRef: MutableRefObject<JoystickVector>;
   activePrompt: ContextActionTarget | null;
   canJump: boolean;
+  isSeated: boolean;
   onJoystickStart?: () => void;
   onJump: () => void;
   onTriggerAction: () => void;
@@ -48,6 +49,19 @@ function getActionMeta(prompt: ContextActionTarget): { icon: string; label: stri
   }
   if (prompt.kind === 'stove') {
     return { icon: '🍳', label: 'Masak', color: '#fbbf24' };
+  }
+  if (prompt.kind === 'sink') {
+    return { icon: '🧼', label: 'Cuci', color: '#38bdf8' };
+  }
+  if (prompt.kind === 'dining_table') {
+    return {
+      icon: prompt.action === 'eat' ? '🍽️' : '🍲',
+      label: prompt.action === 'eat' ? 'Makan' : 'Sajikan',
+      color: '#fbbf24',
+    };
+  }
+  if (prompt.kind === 'fishing_board') {
+    return { icon: '🏆', label: 'Rekor', color: '#fde047' };
   }
   if (prompt.kind === 'shower') {
     return { icon: '🚿', label: 'Mandi', color: '#7dd3fc' };
@@ -100,6 +114,7 @@ export function MobileTouchControls({
   joystickVectorRef,
   activePrompt,
   canJump,
+  isSeated,
   onJoystickStart,
   onJump,
   onTriggerAction,
@@ -117,12 +132,10 @@ export function MobileTouchControls({
   const [joystickEngaged, setJoystickEngaged] = useState(false);
   const [emoteTrayOpen, setEmoteTrayOpen] = useState(false);
 
-  // Tutup tray emote otomatis saat mendekati objek interaktif agar fokus ke tombol aksi
   useEffect(() => {
     if (activePrompt) setEmoteTrayOpen(false);
   }, [activePrompt]);
 
-  // Pastikan vektor analog nol kembali saat komponen dilepas
   useEffect(() => {
     return () => {
       joystickVectorRef.current = { sx: 0, sy: 0 };
@@ -183,7 +196,7 @@ export function MobileTouchControls({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Abaikan jika browser tidak mendukung pointer capture
+      // Abaikan
     }
 
     setJoystickEngaged(true);
@@ -233,7 +246,7 @@ export function MobileTouchControls({
       aria-label="Kontrol Sentuh Mobile"
       onClick={(e) => e.stopPropagation()}
     >
-      {/* POJOK KIRI BAWAH: Virtual Analog Joystick 360° (Multi-Touch pointerId terpisah) */}
+      {/* POJOK KIRI BAWAH: Virtual Analog Joystick 360° */}
       <div
         ref={baseRef}
         className={`touch-joystick-base ${joystickEngaged ? 'engaged' : ''}`}
@@ -253,7 +266,7 @@ export function MobileTouchControls({
         <div ref={knobRef} className="touch-joystick-knob" />
       </div>
 
-      {/* POJOK KANAN BAWAH: Tombol Lompat (kompak) + Tombol Aksi Dinamis Kontekstual */}
+      {/* POJOK KANAN BAWAH: Tombol Lompat (juga Cancel Duduk!) + Tombol Aksi Dinamis */}
       <div className="touch-action-cluster">
         {!activePrompt && emoteTrayOpen && (
           <div
@@ -279,17 +292,17 @@ export function MobileTouchControls({
           <button
             type="button"
             disabled={!canJump}
-            className={`touch-jump-btn ${!canJump ? 'disabled' : ''}`}
+            className={`touch-jump-btn ${!canJump ? 'disabled' : ''} ${isSeated ? 'seated-stand' : ''}`}
             onPointerDown={(e) => {
               e.stopPropagation();
               if (canJump) onJump();
             }}
             onContextMenu={(e) => e.preventDefault()}
-            aria-label="Lompat"
-            title="Lompat"
+            aria-label={isSeated ? 'Lompat / Bangun dari Kursi' : 'Lompat'}
+            title={isSeated ? 'Ketuk untuk lompat bangun dari kursi' : 'Lompat'}
           >
             <span className="touch-jump-icon">⬆️</span>
-            <span className="touch-jump-label">Lompat</span>
+            <span className="touch-jump-label">{isSeated ? 'Bangun' : 'Lompat'}</span>
           </button>
 
           <button

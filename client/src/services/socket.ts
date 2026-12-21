@@ -7,9 +7,13 @@ import type {
   CoLivingState,
   Direction,
   FishCatchId,
+  GameClockState,
+  InventoryItem,
+  ItemId,
   OccupiedSlotsMap,
   PlayerState,
   RecipeId,
+  SleepVoteState,
   SlotId,
   SocialActionKind,
   WeatherMode,
@@ -23,6 +27,9 @@ export interface RoomStateEvent {
   weather?: WeatherMode;
   cats?: CatState[];
   coLiving?: CoLivingState;
+  inventory?: InventoryItem[];
+  clock?: GameClockState;
+  sleepVote?: SleepVoteState;
 }
 
 export interface JoinErrorEvent {
@@ -49,12 +56,16 @@ export interface PlayerUpdatedEvent {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  seatId?: string | null;
+  fishingBobber?: { gx: number; gy: number } | null;
   teleported?: boolean;
 }
 
 export interface PlayerAvatarUpdatedEvent {
   playerId: string;
   avatar: AvatarConfig;
+  level?: number;
+  exp?: number;
 }
 
 export interface PlayerSpeakingUpdatedEvent {
@@ -79,6 +90,7 @@ export interface PlayerInteractionEvent {
   playerId: string;
   stationId: SlotId;
   heldItemId?: SlotId;
+  heldItem?: ItemId | null;
   message: string;
   x: number;
   y: number;
@@ -144,7 +156,9 @@ export interface FishCaughtEvent {
   catchId: FishCatchId;
   label: string;
   icon: string;
+  weightKg?: number;
   isBoot: boolean;
+  brokeRecord?: boolean;
   timestamp: number;
 }
 
@@ -162,12 +176,80 @@ export interface KitchenCookedEvent {
 export interface PlayerAteEvent {
   playerId: string;
   nickname: string;
-  recipeId: RecipeId;
+  recipeId: ItemId;
   recipeName: string;
   icon: string;
   cookedBy: string;
   hungerRestore: number;
   timestamp: number;
+}
+
+export interface InventoryUpdatedEvent {
+  inventory: InventoryItem[];
+  floatText?: string;
+}
+
+export interface InventoryFullEvent {
+  message: string;
+}
+
+export interface PlayerHeldUpdatedEvent {
+  playerId: string;
+  heldItem: ItemId | null;
+}
+
+export interface PlayerExpGainedEvent {
+  playerId: string;
+  nickname: string;
+  amount: number;
+  level: number;
+  exp: number;
+  expNeeded: number;
+  leveledUp: boolean;
+}
+
+export interface PlayerItemGiftedEvent {
+  fromPlayerId: string;
+  toPlayerId: string;
+  fromNickname: string;
+  toNickname: string;
+  itemId: ItemId;
+  itemName: string;
+  icon: string;
+  timestamp: number;
+}
+
+export interface PlayerFedFriendEvent {
+  fromPlayerId: string;
+  toPlayerId: string;
+  fromNickname: string;
+  toNickname: string;
+  itemId: ItemId;
+  itemName: string;
+  icon: string;
+  hungerRestore: number;
+  isRawFish: boolean;
+  timestamp: number;
+}
+
+export interface TableDishPlacedEvent {
+  playerId: string;
+  slotIndex: number;
+  recipeId: RecipeId;
+  timestamp: number;
+}
+
+export interface AdminKickedEvent {
+  message: string;
+}
+
+export interface MorningSkipEvent {
+  gameDay: number;
+  gameMinutes: number;
+  weather: WeatherMode;
+  coLiving: CoLivingState;
+  wokenPlayers: Array<{ playerId: string; x: number; y: number }>;
+  clock: GameClockState;
 }
 
 export async function fetchRoomSlots(

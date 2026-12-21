@@ -4,13 +4,15 @@ import {
   CAMPFIRE_POS,
   COOP_PROPS,
   CROP_DEFS,
+  DINING_PLATE_SLOTS,
   FISH_POND_PROP,
+  FISHING_BOARD_PROP,
   GARDEN_PLOTS,
   INDOOR_ROOM_IDS,
   isInPoolWater,
   KITCHEN_PROPS,
-  MAJOR_GIFT_ITEMS,
   MAP_ZONES,
+  POOL_WATER_BOUNDS,
   RADIO_PROP,
   SHOWER_BOOTHS,
   SLOTS,
@@ -49,6 +51,7 @@ import {
   makeGridOctagon,
   strokeCrispPolygon,
 } from './isoPrimitives';
+import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
 
 export interface RenderablePlayer extends PlayerState {
@@ -125,10 +128,10 @@ interface LightSource {
   gy: number;
   gz: number;
   cutoutRadius: number;
-  cutoutStrength: number; // 0..1 (berapa banyak gelap yang dilubangi)
+  cutoutStrength: number;
   glowRadius: number;
   glowRgb: [number, number, number];
-  glowAlpha: number; // 0.12..0.22 untuk Pass 2 additive
+  glowAlpha: number;
 }
 
 function getLightmapCanvas(w: number, h: number): HTMLCanvasElement {
@@ -238,60 +241,66 @@ function getTileAtlas(): Record<TileKind, HTMLCanvasElement> {
 }
 
 function classifyTile(gx: number, gy: number, waterFrame: number): TileKind {
-  // 8 Kamar Pribadi + Ruang Tengah
-  if (gx >= 10 && gx < 15 && gy >= 5 && gy < 10) return 'ilkom_1_tile';
-  if (gx >= 15 && gx < 20 && gy >= 5 && gy < 10) return 'ilkom_2_tile';
-  if (gx >= 20 && gx < 25 && gy >= 5 && gy < 10) return 'ilkom_3_tile';
-  if (gx >= 25 && gx < 30 && gy >= 5 && gy < 10) return 'ked_tile';
-  if (gx >= 5 && gx < 10 && gy >= 10 && gy < 15) return 'bio_tile';
-  if (gx >= 5 && gx < 10 && gy >= 15 && gy < 20) return 'far_tile';
-  if (gx >= 30 && gx < 35 && gy >= 10 && gy < 15) return 'geo_tile';
-  if (gx >= 30 && gx < 35 && gy >= 15 && gy < 20) return 'ing_tile';
-  if (gx >= 10 && gx < 30 && gy >= 10 && gy < 20) return 'lounge_wood';
+  // 1. 8 Kamar Pribadi Simetris (6x5 tile masing-masing) + Ruang Tengah (24x10)
+  if (gx >= 11 && gx < 17 && gy >= 5 && gy < 10) return 'ilkom_1_tile';
+  if (gx >= 17 && gx < 23 && gy >= 5 && gy < 10) return 'ilkom_2_tile';
+  if (gx >= 23 && gx < 29 && gy >= 5 && gy < 10) return 'ilkom_3_tile';
+  if (gx >= 29 && gx < 35 && gy >= 5 && gy < 10) return 'ked_tile';
+  if (gx >= 5 && gx < 11 && gy >= 10 && gy < 15) return 'bio_tile';
+  if (gx >= 5 && gx < 11 && gy >= 15 && gy < 20) return 'far_tile';
+  if (gx >= 35 && gx < 41 && gy >= 10 && gy < 15) return 'geo_tile';
+  if (gx >= 35 && gx < 41 && gy >= 15 && gy < 20) return 'ing_tile';
+  if (gx >= 11 && gx < 35 && gy >= 10 && gy < 20) return 'lounge_wood';
 
-  // Dapur Bersama (keramik kotak hangat)
-  if (gx >= 6 && gx < 15 && gy >= 20 && gy < 24) {
-    return (gx + gy) % 2 === 0 ? 'kitchen_a' : 'kitchen_b';
-  }
-  // Kamar Mandi Bersama (keramik biru-putih)
-  if (gx >= 25 && gx < 33 && gy >= 20 && gy < 24) {
+  // 2. Kamar Mandi Bersama (kiri-bawah indoor: x 6..15, y 20..25)
+  if (gx >= 6 && gx < 15 && gy >= 20 && gy < 25) {
     return (gx + gy) % 2 === 0 ? 'bath_a' : 'bath_b';
   }
-  // Teras & Dek Kayu Tengah
-  if (gx >= 15 && gx < 25 && gy >= 20 && gy < 24) return 'deck_wood';
+  // 3. Dapur & Ruang Makan Bersama (tengah-kanan bawah indoor: x 15..39, y 20..25)
+  if (gx >= 15 && gx < 39 && gy >= 20 && gy < 25) {
+    return (gx + gy) % 2 === 0 ? 'kitchen_a' : 'kitchen_b';
+  }
+  if (gx >= 15 && gx < 24 && gy === 25) {
+    return (gx + gy) % 2 === 0 ? 'kitchen_a' : 'kitchen_b';
+  }
 
-  // Kolam Renang (10x7 air + apron keramik)
-  if (gx >= 21 && gx < 31 && gy >= 25 && gy < 32) {
+  // 4. Outdoor Kanan — Teras & Dek Kayu (x 24..39, y 25..29)
+  if (gx >= 24 && gx < 39 && gy >= 25 && gy < 29) return 'deck_wood';
+
+  // 5. Outdoor Kanan — Kolam Renang (air 26..34, 31..36 + apron 25..36, 29..39)
+  if (gx >= 26 && gx < 34 && gy >= 31 && gy < 36) {
     const f = (waterFrame + ((gx + gy) % 3)) % 3;
     return f === 0 ? 'pool_water_0' : f === 1 ? 'pool_water_1' : 'pool_water_2';
   }
-  if (gx >= 20 && gx < 34 && gy >= 24 && gy < 34) return 'pool_apron';
+  if (gx >= 25 && gx < 36 && gy >= 29 && gy < 39) return 'pool_apron';
 
-  // Area Tepi Kolam Ikan Alami (gx: 34..42, gy: 25..34)
-  if (gx >= 34 && gx < 42 && gy >= 25 && gy < 34) return 'pond_bank';
-
-  // Kebun Bersama (gx: 6..16, gy: 34..39)
-  if (gx >= 6 && gx < 16 && gy >= 34 && gy < 39) return 'farm_dirt';
-
-  // Kandang Ternak Ayam (gx: 17..25, gy: 34..39)
-  if (gx >= 17 && gx < 25 && gy >= 34 && gy < 39) return 'coop_ground';
-
-  // Taman Apartemen + Jalan Setapak Batu Melingkar (terhubung ke Dapur, Kebun, Ayam, Kolam)
-  if (gx >= 5 && gx < 20 && gy >= 24 && gy < 34) {
+  // 6. Outdoor Kanan — Taman Duduk & Api Unggun (jalan batu melingkar di sekitar 40.0, 35.5)
+  if (gx >= 36 && gx < 44 && gy >= 29 && gy < 43) {
     const dFire = Math.hypot(gx + 0.5 - CAMPFIRE_POS.gx, gy + 0.5 - CAMPFIRE_POS.gy);
-    const isRing = dFire >= 1.7 && dFire <= 3.1;
-    const isSpurKitchen = (gx === 12 || gx === 13) && gy >= 24 && gy <= 26;
-    const isSpurPool = (gy === 27 || gy === 28) && gx >= 15 && gx <= 19;
-    const isSpurFarm = (gx === 10 || gx === 11) && gy >= 30 && gy <= 33;
-    if (isRing || isSpurKitchen || isSpurPool || isSpurFarm) return 'stone_path';
-    if ((gx * 7 + gy * 13) % 11 === 0 && gx >= 6 && gy >= 25) return 'grass_flower';
+    const isRing = dFire >= 1.6 && dFire <= 3.1;
+    const isSpurTerrace = (gx === 39 || gx === 40) && gy >= 29 && gy <= 33;
+    const isSpurPool = (gy === 35 || gy === 36) && gx >= 36 && gx <= 38;
+    if (isRing || isSpurTerrace || isSpurPool) return 'stone_path';
+    if ((gx * 7 + gy * 13) % 11 === 0) return 'grass_flower';
     return (gx + gy) % 2 === 0 ? 'grass_a' : 'grass_b';
   }
 
-  // Trotoar keliling kompleks 46x46 di luar pagar tanaman
+  // 7. Outdoor Kiri — Kebun Bersama (x 6..15, y 27..33) & Kandang Ayam (x 16..24, y 27..33)
+  if (gx >= 6 && gx < 15 && gy >= 27 && gy < 33) return 'farm_dirt';
+  if (gx >= 16 && gx < 24 && gy >= 27 && gy < 33) return 'coop_ground';
+
+  // Jalan setapak penghubung antar Mini-Farm & Kolam Ikan
+  if ((gy === 26 && gx >= 10 && gx <= 23) || (gy === 33 && gx >= 10 && gx <= 23)) {
+    return 'stone_path';
+  }
+
+  // 8. Outdoor Kiri — Area Sekitar Kolam Ikan Alami (x 7..22, y 34..42)
+  if (gx >= 7 && gx < 22 && gy >= 34 && gy < 42) return 'pond_bank';
+
+  // 9. Trotoar keliling kompleks 48x48 di luar pagar tanaman hijau
   const inSidewalk =
-    (gx >= 1 && gx <= 44 && (gy === 1 || gy === 2 || gy === 42 || gy === 43)) ||
-    (gy >= 1 && gy <= 43 && (gx === 1 || gx === 2 || gx === 44 || gx === 45));
+    (gx >= 1 && gx <= 46 && (gy === 1 || gy === 2 || gy === 45 || gy === 46)) ||
+    (gy >= 1 && gy <= 46 && (gx === 1 || gx === 2 || gx === 46 || gx === 47));
   if (inSidewalk) return 'sidewalk';
 
   return Math.abs(gx * 3 + gy * 5) % 2 === 0 ? 'grass_a' : 'grass_b';
@@ -305,7 +314,6 @@ function drawBedLayer2Base(ctx: CanvasRenderingContext2D, bed: BedSpot, isOccupi
   const dw = maxX - gx;
   const dd = maxY - gy;
 
-  // Rangka kayu & matras dasar (selalu di Layer 2, di bawah karakter!)
   drawIsoBox(ctx, {
     gx,
     gy,
@@ -331,7 +339,6 @@ function drawBedLayer2Base(ctx: CanvasRenderingContext2D, bed: BedSpot, isOccupi
   });
 
   if (bed.orientation === 'along_y') {
-    // Bantal di ujung gy kecil
     drawIsoBox(ctx, {
       gx: gx + 0.14,
       gy: gy + 0.12,
@@ -343,7 +350,6 @@ function drawBedLayer2Base(ctx: CanvasRenderingContext2D, bed: BedSpot, isOccupi
       leftColor: '#e2e8f0',
       rightColor: '#cbd5e1',
     });
-    // Jika kasur kosong, gambar selimut datar di Layer 2; jika ada yang tidur, selimut atas digambar di Layer 4!
     if (!isOccupied) {
       drawIsoBox(ctx, {
         gx: gx + 0.04,
@@ -358,7 +364,6 @@ function drawBedLayer2Base(ctx: CanvasRenderingContext2D, bed: BedSpot, isOccupi
       });
     }
   } else {
-    // Bantal di ujung gx kecil (kiri) atau gx besar (kanan) tergantung sisi kamar
     const pillowAtRight = gx > 20;
     const px0 = pillowAtRight ? maxX - 0.56 : gx + 0.12;
     drawIsoBox(ctx, {
@@ -389,7 +394,6 @@ function drawBedLayer2Base(ctx: CanvasRenderingContext2D, bed: BedSpot, isOccupi
   }
 }
 
-/** Layer 4: Selimut atas menutupi sebagian tubuh karakter yang sedang tidur di kasur */
 function drawSleepingBlanketLayer4(ctx: CanvasRenderingContext2D, bed: BedSpot, breathPx: number) {
   const { minX: gx, minY: gy, maxX, maxY } = bed.footprint;
   const dw = maxX - gx;
@@ -558,7 +562,7 @@ function drawSkyWindow(
 }
 
 // =========================================================================
-// LAYER 2: SELURUH TEMPAT DUDUK & KASUR DASAR (WAJIB DI BAWAH KARAKTER!)
+// LAYER 2: SELURUH TEMPAT DUDUK (TERMASUK 8 KURSI MAKAN) & KASUR DASAR
 // =========================================================================
 function renderLayer2SeatsAndBeds(
   ctx: CanvasRenderingContext2D,
@@ -583,13 +587,13 @@ function renderLayer2SeatsAndBeds(
     drawBedLayer2Base(ctx, bed, occupiedBeds.has(bed.id));
   }
 
-  // 2. Dudukan Sofa L Ruang Tengah (sandaran tinggi ada di Layer 3!)
-  if (inView(18, 15.5, 160)) {
+  // 2. Dudukan Sofa L Ruang Tengah + 3 Beanbag
+  if (inView(22, 15.5, 200)) {
     drawIsoBox(ctx, {
-      gx: 14.32,
+      gx: 16.82,
       gy: 13.15,
       gz: 0,
-      dw: 1.35,
+      dw: 1.45,
       dd: 4.3,
       dh: 6,
       topColor: '#488d9c',
@@ -598,22 +602,21 @@ function renderLayer2SeatsAndBeds(
       shadowAlpha: 0.2,
     });
     drawIsoBox(ctx, {
-      gx: 15.6,
+      gx: 18.1,
       gy: 13.15,
       gz: 0,
-      dw: 5.9,
-      dd: 1.35,
+      dw: 6.4,
+      dd: 1.38,
       dh: 6,
       topColor: '#488d9c',
       leftColor: '#346975',
       rightColor: '#254e57',
       shadowAlpha: 0.18,
     });
-    // 3 Beanbag Ruang Tengah
     for (const [bx, by, top, left, right] of [
-      [22.25, 16.25, '#c084fc', '#9333ea', '#6b21a8'],
-      [24.25, 16.85, '#fde047', '#eab308', '#a16207'],
-      [13.15, 16.75, '#fda4af', '#e11d48', '#9f1239'],
+      [25.8, 16.3, '#c084fc', '#9333ea', '#6b21a8'],
+      [28.0, 16.8, '#fde047', '#eab308', '#a16207'],
+      [15.5, 16.8, '#fda4af', '#e11d48', '#9f1239'],
     ] as const) {
       drawIsoPrism(ctx, {
         baseGrid: makeGridOctagon(bx, by, 0.48),
@@ -627,14 +630,14 @@ function renderLayer2SeatsAndBeds(
     }
   }
 
-  // 3. Kursi Baca Bahasa Inggris (area terbuka di samping meja podcast) & Kursi Gaming 3 Kamar Ilkom
-  if (inView(33.35, 17.0)) {
+  // 3. Kursi Baca Bahasa Inggris & 3 Kursi Gaming Ilkom
+  if (inView(38.55, 17.05)) {
     drawIsoBox(ctx, {
-      gx: 32.9,
-      gy: 16.55,
+      gx: 38.1,
+      gy: 16.6,
       gz: 0,
-      dw: 0.95,
-      dd: 0.95,
+      dw: 0.92,
+      dd: 0.92,
       dh: 5,
       topColor: '#d66d65',
       leftColor: '#a8453e',
@@ -643,9 +646,9 @@ function renderLayer2SeatsAndBeds(
     });
   }
   for (const [cx, cy, accent] of [
-    [12.0, 7.0, '#38bdf8'],
-    [16.6, 7.0, '#fb923c'],
-    [21.6, 7.0, '#c084fc'],
+    [13.0, 7.05, '#38bdf8'],
+    [18.6, 7.05, '#fb923c'],
+    [24.6, 7.05, '#c084fc'],
   ] as const) {
     if (!inView(cx, cy)) continue;
     drawIsoPrism(ctx, {
@@ -658,36 +661,52 @@ function renderLayer2SeatsAndBeds(
     });
   }
 
-  // 4. 2 Kursi Santai Teras Tengah + 4 Kursi Makan Dapur Bersama (Layer 2 — di bawah karakter!)
-  for (const [tx, ty, col] of [
-    [15.65, 21.55, '#38bdf8'],
-    [23.15, 21.55, '#4ade80'],
-  ] as const) {
-    if (!inView(tx + 0.6, ty + 0.6)) continue;
-    drawLoungerBase(ctx, tx, ty, 1.2, 1.1, col);
-  }
-  for (const [dx, dy] of [
-    [7.8, 21.75],
-    [9.5, 21.75],
-    [7.8, 23.32],
-    [9.5, 23.32],
-  ] as const) {
-    if (!inView(dx + 0.4, dy + 0.3)) continue;
-    drawIsoBox(ctx, {
-      gx: dx,
-      gy: dy,
-      gz: 0,
-      dw: 0.72,
-      dd: 0.52,
-      dh: 4.5,
-      topColor: '#d97706',
-      leftColor: '#b45309',
-      rightColor: '#78350f',
-      shadowAlpha: 0.16,
-    });
+  // 4. 8 KURSI MEJA MAKAN PANJANG (4 Belakang + 4 Depan — WAJIB LAYER 2 DI BAWAH KARAKTER!)
+  for (const x of [27.3, 29.4, 31.5, 33.6]) {
+    // Kursi sisi belakang/atas meja (sandaran tipis di belakang kursi)
+    if (inView(x, 21.65)) {
+      drawIsoBox(ctx, {
+        gx: x - 0.34,
+        gy: 21.38,
+        gz: 0,
+        dw: 0.68,
+        dd: 0.52,
+        dh: 4.5,
+        topColor: '#d97706',
+        leftColor: '#b45309',
+        rightColor: '#78350f',
+        shadowAlpha: 0.16,
+      });
+      drawIsoBox(ctx, {
+        gx: x - 0.34,
+        gy: 21.36,
+        gz: 4.5,
+        dw: 0.68,
+        dd: 0.12,
+        dh: 4,
+        topColor: '#b45309',
+        leftColor: '#92400e',
+        rightColor: '#78350f',
+      });
+    }
+    // Kursi sisi depan/bawah meja
+    if (inView(x, 23.95)) {
+      drawIsoBox(ctx, {
+        gx: x - 0.34,
+        gy: 23.68,
+        gz: 0,
+        dw: 0.68,
+        dd: 0.52,
+        dh: 4.5,
+        topColor: '#d97706',
+        leftColor: '#b45309',
+        rightColor: '#78350f',
+        shadowAlpha: 0.16,
+      });
+    }
   }
 
-  // 4B. Alas Shower / Bathtub Kamar Mandi (Layer 2 agar karakter berdiri di atasnya!)
+  // 5. Alas Shower / Bathtub Kamar Mandi (Layer 2)
   for (const sh of SHOWER_BOOTHS) {
     const f = sh.footprint;
     if (!inView((f.minX + f.maxX) / 2, (f.minY + f.maxY) / 2)) continue;
@@ -707,7 +726,50 @@ function renderLayer2SeatsAndBeds(
     ctx.fillRect(Math.round(drain.x) - 1, Math.round(drain.y) - 1, 2, 2);
   }
 
-  // 4C. 8 Petak Tanah Gembur Kebun Bersama + 3 Tahap Pertumbuhan Tanaman!
+  // 6. 2 Kursi Santai Teras + 4 Kursi Berjemur Tepi Kolam Renang
+  for (const [tx, ty, col] of [
+    [25.6, 26.6, '#38bdf8'],
+    [35.8, 26.6, '#4ade80'],
+  ] as const) {
+    if (!inView(tx + 0.6, ty + 0.5)) continue;
+    drawLoungerBase(ctx, tx, ty, 1.2, 1.0, col);
+  }
+  for (const [lx, ly, dw, dd, col] of [
+    [25.65, 36.92, 1.55, 0.88, '#38bdf8'],
+    [28.45, 36.92, 1.55, 0.88, '#f472b6'],
+    [31.25, 36.92, 1.55, 0.88, '#4ade80'],
+    [34.65, 31.95, 0.9, 1.75, '#fde047'],
+  ] as const) {
+    if (!inView(lx + dw / 2, ly + dd / 2)) continue;
+    drawLoungerBase(ctx, lx, ly, dw, dd, col);
+  }
+
+  // 7. 2 Bangku Taman + 4 Bangku Kayu Api Unggun (sisi kanan outdoor)
+  const benches: Array<[number, number, number, number]> = [
+    [37.35, 30.85, 1.7, 0.78],
+    [39.15, 39.75, 1.7, 0.78],
+    [38.95, 33.55, 2.1, 0.65],
+    [38.95, 36.7, 2.1, 0.65],
+    [37.85, 34.55, 0.68, 1.9],
+    [41.4, 34.55, 0.68, 1.9],
+  ];
+  for (const [bx, by, dw, dd] of benches) {
+    if (!inView(bx + dw / 2, by + dd / 2)) continue;
+    drawIsoBox(ctx, {
+      gx: bx,
+      gy: by,
+      gz: 0,
+      dw,
+      dd,
+      dh: 4.5,
+      topColor: '#a66e46',
+      leftColor: '#7a4d2f',
+      rightColor: '#593620',
+      shadowAlpha: 0.18,
+    });
+  }
+
+  // 8. 8 Petak Tanah Gembur Kebun Bersama + 3 Tahap Pertumbuhan Tanaman
   for (const plotMeta of GARDEN_PLOTS) {
     if (!inView(plotMeta.cx, plotMeta.cy, 85)) continue;
     const st = gardenPlots.find((p) => p.id === plotMeta.id);
@@ -725,7 +787,6 @@ function renderLayer2SeatsAndBeds(
       rightColor: wet ? '#29150a' : '#3d2413',
       shadowAlpha: 0.15,
     });
-    // Garis alur tanah gembur
     for (let r = 0; r < 2; r++) {
       const a = gridToIso(f.minX + 0.2, f.minY + 0.35 + r * 0.45, 2.6);
       const b = gridToIso(f.maxX - 0.2, f.minY + 0.35 + r * 0.45, 2.6);
@@ -743,7 +804,6 @@ function renderLayer2SeatsAndBeds(
       const py = Math.round(pt.y);
 
       if (pct < 0.4) {
-        // Tahap 1: Tunas mungil 2 daun
         ctx.fillStyle = ISO_OUTLINE;
         ctx.fillRect(px - 3, py - 5, 6, 5);
         ctx.fillStyle = '#4ade80';
@@ -752,7 +812,6 @@ function renderLayer2SeatsAndBeds(
         ctx.fillStyle = '#16a34a';
         ctx.fillRect(px, py - 2, 1, 2);
       } else if (pct < 1) {
-        // Tahap 2: Semak daun rimbun sedang tumbuh
         ctx.fillStyle = ISO_OUTLINE;
         ctx.fillRect(px - 5, py - 8, 10, 8);
         ctx.fillStyle = cmeta.color;
@@ -765,14 +824,12 @@ function renderLayer2SeatsAndBeds(
           ctx.fillRect(px + 3, py - 8, 1, 2);
         }
       } else {
-        // Tahap 3: Siap Panen! Rimbun penuh buah warna cerah + kilau bintang!
         ctx.fillStyle = ISO_OUTLINE;
         ctx.fillRect(px - 6, py - 11, 12, 11);
         ctx.fillStyle = cmeta.color;
         ctx.fillRect(px - 5, py - 10, 10, 9);
         ctx.fillStyle = '#86efac';
         ctx.fillRect(px - 4, py - 10, 4, 2);
-        // Buah matang warna-warni
         ctx.fillStyle = cmeta.fruitColor;
         ctx.fillRect(px - 4, py - 7, 3, 3);
         ctx.fillRect(px + 1, py - 8, 3, 3);
@@ -780,7 +837,6 @@ function renderLayer2SeatsAndBeds(
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(px - 3, py - 7, 1, 1);
         ctx.fillRect(px + 2, py - 8, 1, 1);
-        // Kilau panen berkedip
         if (Math.floor(nowMs / 360) % 2 === 0) {
           ctx.fillStyle = '#fef08a';
           ctx.fillRect(px + 5, py - 12, 2, 2);
@@ -788,46 +844,10 @@ function renderLayer2SeatsAndBeds(
       }
     }
   }
-
-  // 5. 4 Kursi Berjemur Tepi Kolam
-  for (const [lx, ly, dw, dd, col] of [
-    [21.25, 32.35, 1.7, 0.95, '#38bdf8'],
-    [24.45, 32.35, 1.7, 0.95, '#f472b6'],
-    [27.65, 32.35, 1.7, 0.95, '#4ade80'],
-    [31.55, 27.05, 0.95, 1.85, '#fde047'],
-  ] as const) {
-    if (!inView(lx + dw / 2, ly + dd / 2)) continue;
-    drawLoungerBase(ctx, lx, ly, dw, dd, col);
-  }
-
-  // 6. 2 Bangku Taman + 4 Bangku Kayu Api Unggun (muat 8 orang!)
-  const benches: Array<[number, number, number, number]> = [
-    [7.25, 25.45, 1.7, 0.8],
-    [14.55, 31.85, 1.9, 0.8],
-    [11.45, 25.95, 2.1, 0.65],
-    [11.45, 29.25, 2.1, 0.65],
-    [10.25, 27.05, 0.68, 1.9],
-    [13.95, 27.05, 0.68, 1.9],
-  ];
-  for (const [bx, by, dw, dd] of benches) {
-    if (!inView(bx + dw / 2, by + dd / 2)) continue;
-    drawIsoBox(ctx, {
-      gx: bx,
-      gy: by,
-      gz: 0,
-      dw,
-      dd,
-      dh: 4.5,
-      topColor: '#a66e46',
-      leftColor: '#7a4d2f',
-      rightColor: '#593620',
-      shadowAlpha: 0.18,
-    });
-  }
 }
 
 // =========================================================================
-// LAYER 3: OBJEK BERDIRI & KARAKTER (Y-SORTED KETAT DENGAN TIE-BREAKER)
+// LAYER 3: OBJEK BERDIRI, MEJA MAKAN 4-SEGMEN + 8 PIRING PIXEL, & KARAKTER
 // =========================================================================
 function buildLayer3StandingObjects(
   camX: number,
@@ -845,7 +865,7 @@ function buildLayer3StandingObjects(
 ): IsoSortableItem[] {
   const items: IsoSortableItem[] = [];
   const marginX = 95;
-  const marginY = 110;
+  const marginY = 115;
 
   const isInView = (b: GridBox) => {
     const p = gridToIso((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, 12);
@@ -868,7 +888,7 @@ function buildLayer3StandingObjects(
     });
   };
 
-  // --- 1. DINDING APARTEMEN (Full-Height Outer + Half-Height Cutaway + Kaca Geser) ---
+  // --- 1. DINDING APARTEMEN ---
   for (let wi = 0; wi < WALL_SEGMENTS.length; wi++) {
     const seg = WALL_SEGMENTS[wi];
     const lenX = seg.box.maxX - seg.box.minX;
@@ -941,7 +961,7 @@ function buildLayer3StandingObjects(
     }
   }
 
-  // --- 2. DEKORASI DINDING PENUH + LAMPU DINDING HANGAT (#ffd28a) DI TIAP KAMAR ---
+  // --- 2. DEKORASI DINDING PENUH + LAMPU DINDING HANGAT ---
   const drawWallSconce = (
     ctx: CanvasRenderingContext2D,
     wall: 'left' | 'right',
@@ -963,41 +983,41 @@ function buildLayer3StandingObjects(
     );
   };
 
-  // Jendela + Poster + Lampu Dinding di 4 Kamar Belakang (gy=5.1)
-  push('dec_ilk1', { minX: 10.3, maxX: 14.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
-    drawIsoWallPanel(ctx, 'right', 11.1, 12.6, 24, 37, 5.1, '#0f172a', '#38bdf8');
-    drawIsoWallPanel(ctx, 'right', 11.25, 12.1, 32, 33.5, 5.12, '#38bdf8', null);
-    drawIsoWallPanel(ctx, 'right', 11.25, 12.45, 28, 29.5, 5.12, '#4ade80', null);
-    drawSkyWindow(ctx, 'right', 13.1, 14.4, 5.1, atm);
-    drawWallSconce(ctx, 'right', 12.85, 5.1);
+  // 4 Kamar Belakang (x: 11..35, gy=5.1)
+  push('dec_ilk1', { minX: 11.4, maxX: 16.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
+    drawIsoWallPanel(ctx, 'right', 12.1, 13.8, 24, 37, 5.1, '#0f172a', '#38bdf8');
+    drawIsoWallPanel(ctx, 'right', 12.3, 13.2, 32, 33.5, 5.12, '#38bdf8', null);
+    drawIsoWallPanel(ctx, 'right', 12.3, 13.6, 28, 29.5, 5.12, '#4ade80', null);
+    drawSkyWindow(ctx, 'right', 14.8, 16.3, 5.1, atm);
+    drawWallSconce(ctx, 'right', 14.3, 5.1);
   });
-  push('dec_ilk2', { minX: 15.3, maxX: 19.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
-    drawIsoWallPanel(ctx, 'right', 15.5, 17.2, 24, 37, 5.1, '#292524', '#fb923c');
-    drawIsoWallPanel(ctx, 'right', 15.7, 16.9, 28, 33, 5.12, '#f59e0b', null);
-    drawSkyWindow(ctx, 'right', 18.0, 19.4, 5.1, atm);
-    drawWallSconce(ctx, 'right', 17.6, 5.1);
+  push('dec_ilk2', { minX: 17.4, maxX: 22.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
+    drawIsoWallPanel(ctx, 'right', 17.6, 19.4, 24, 37, 5.1, '#292524', '#fb923c');
+    drawIsoWallPanel(ctx, 'right', 17.8, 19.1, 28, 33, 5.12, '#f59e0b', null);
+    drawSkyWindow(ctx, 'right', 20.8, 22.3, 5.1, atm);
+    drawWallSconce(ctx, 'right', 20.2, 5.1);
   });
-  push('dec_ilk3', { minX: 20.3, maxX: 24.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
-    drawIsoWallPanel(ctx, 'right', 20.4, 22.5, 30, 32, 5.1, '#d8b4fe', '#a855f7');
-    drawIsoWallPanel(ctx, 'right', 20.6, 22.1, 22, 28, 5.1, '#fce7f3', '#c084fc');
-    drawSkyWindow(ctx, 'right', 23.0, 24.4, 5.1, atm);
-    drawWallSconce(ctx, 'right', 22.75, 5.1);
+  push('dec_ilk3', { minX: 23.4, maxX: 28.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
+    drawIsoWallPanel(ctx, 'right', 23.6, 25.8, 30, 32, 5.1, '#d8b4fe', '#a855f7');
+    drawIsoWallPanel(ctx, 'right', 23.8, 25.4, 22, 28, 5.1, '#fce7f3', '#c084fc');
+    drawSkyWindow(ctx, 'right', 26.8, 28.3, 5.1, atm);
+    drawWallSconce(ctx, 'right', 26.2, 5.1);
   });
-  push('dec_ked', { minX: 25.3, maxX: 29.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
-    drawIsoWallPanel(ctx, 'right', 25.4, 27.1, 20, 40, 5.1, '#cbd5e1', ISO_OUTLINE);
-    drawIsoWallPanel(ctx, 'right', 25.55, 26.95, 22, 38, 5.12, '#e0f2fe', '#60a5fa');
-    drawIsoWallPanel(ctx, 'right', 26.15, 26.35, 25, 36, 5.14, '#38bdf8', null);
+  push('dec_ked', { minX: 29.4, maxX: 34.5, minY: 5.08, maxY: 5.2 }, (ctx) => {
+    drawIsoWallPanel(ctx, 'right', 29.6, 31.3, 20, 40, 5.1, '#cbd5e1', ISO_OUTLINE);
+    drawIsoWallPanel(ctx, 'right', 29.75, 31.15, 22, 38, 5.12, '#e0f2fe', '#60a5fa');
+    drawIsoWallPanel(ctx, 'right', 30.35, 30.55, 25, 36, 5.14, '#38bdf8', null);
     for (const rz of [26, 29, 32, 35]) {
-      drawIsoWallPanel(ctx, 'right', 25.8, 26.7, rz, rz + 1.4, 5.14, '#7dd3fc', null);
+      drawIsoWallPanel(ctx, 'right', 30.0, 30.9, rz, rz + 1.4, 5.14, '#7dd3fc', null);
     }
-    drawIsoWallPanel(ctx, 'right', 27.3, 28.05, 23, 35, 5.1, '#f8fafc', ISO_OUTLINE);
-    drawIsoWallPanel(ctx, 'right', 27.58, 27.76, 26, 32, 5.12, '#ef4444', null);
-    drawIsoWallPanel(ctx, 'right', 27.44, 27.9, 28, 30, 5.12, '#ef4444', null);
-    drawSkyWindow(ctx, 'right', 28.3, 29.5, 5.1, atm);
-    drawWallSconce(ctx, 'right', 28.15, 5.1);
+    drawIsoWallPanel(ctx, 'right', 31.5, 32.3, 23, 35, 5.1, '#f8fafc', ISO_OUTLINE);
+    drawIsoWallPanel(ctx, 'right', 31.8, 32.0, 26, 32, 5.12, '#ef4444', null);
+    drawIsoWallPanel(ctx, 'right', 31.65, 32.15, 28, 30, 5.12, '#ef4444', null);
+    drawSkyWindow(ctx, 'right', 33.0, 34.4, 5.1, atm);
+    drawWallSconce(ctx, 'right', 32.6, 5.1);
   });
 
-  // Dinding Kiri: Rak Spesimen Biologi + Tanaman Gantung + Lampu Dinding & Rak Obat Farmasi
+  // Dinding Kiri: Biologi & Farmasi
   push('dec_bio', { minX: 5.08, maxX: 5.2, minY: 10.5, maxY: 14.5 }, (ctx) => {
     drawIsoWallPanel(ctx, 'left', 10.6, 12.6, 22, 25, 5.1, '#8d5b3c', ISO_OUTLINE);
     drawIsoWallPanel(ctx, 'left', 10.8, 11.2, 25, 34, 5.12, '#4ade80', ISO_OUTLINE);
@@ -1006,9 +1026,8 @@ function buildLayer3StandingObjects(
     drawSkyWindow(ctx, 'left', 13.0, 14.4, 5.1, atm);
     drawWallSconce(ctx, 'left', 12.78, 5.1);
   });
-  push('dec_bio_vine', { minX: 6.5, maxX: 9.2, minY: 10.08, maxY: 10.2 }, (ctx) => {
-    // Tanaman gantung hijau di dinding belakang Biologi
-    for (const vx of [7.1, 8.2, 9.0]) {
+  push('dec_bio_vine', { minX: 6.5, maxX: 10.2, minY: 10.08, maxY: 10.2 }, (ctx) => {
+    for (const vx of [7.1, 8.4, 9.6]) {
       drawIsoWallPanel(ctx, 'right', vx - 0.2, vx + 0.2, 34, 40, 10.12, '#22c55e', ISO_OUTLINE);
       drawIsoWallPanel(ctx, 'right', vx - 0.12, vx + 0.12, 27, 34, 10.13, '#4ade80', null);
     }
@@ -1026,27 +1045,25 @@ function buildLayer3StandingObjects(
     drawWallSconce(ctx, 'left', 18.0, 5.1);
   });
 
-  // Dinding Geografi (gy=10.1): Peta Dunia Topografi ber-Pin Merah + Lampu Dinding!
-  push('dec_geo', { minX: 30.8, maxX: 34.4, minY: 10.08, maxY: 10.2 }, (ctx) => {
-    drawIsoWallPanel(ctx, 'right', 31.7, 34.3, 21, 39, 10.1, '#8d5b3c', ISO_OUTLINE);
-    drawIsoWallPanel(ctx, 'right', 31.85, 34.15, 22.5, 37.5, 10.12, '#38bdf8', ISO_OUTLINE);
-    drawIsoWallPanel(ctx, 'right', 32.0, 32.9, 26, 35, 10.14, '#4ade80', null);
-    drawIsoWallPanel(ctx, 'right', 33.1, 34.0, 25, 34, 10.14, '#a3e635', null);
+  // Dinding Geografi (x 35..41, gy=10.1)
+  push('dec_geo', { minX: 35.8, maxX: 40.4, minY: 10.08, maxY: 10.2 }, (ctx) => {
+    drawIsoWallPanel(ctx, 'right', 37.0, 40.1, 21, 39, 10.1, '#8d5b3c', ISO_OUTLINE);
+    drawIsoWallPanel(ctx, 'right', 37.15, 39.95, 22.5, 37.5, 10.12, '#38bdf8', ISO_OUTLINE);
+    drawIsoWallPanel(ctx, 'right', 37.3, 38.3, 26, 35, 10.14, '#4ade80', null);
+    drawIsoWallPanel(ctx, 'right', 38.6, 39.7, 25, 34, 10.14, '#a3e635', null);
     for (const [px, pz] of [
-      [32.4, 32],
-      [33.5, 30],
-      [32.7, 27],
+      [37.8, 32],
+      [39.0, 30],
+      [38.2, 27],
     ]) {
       const pt = gridToIso(px, 10.16, pz);
       ctx.fillStyle = '#ef4444';
       ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 2, 2);
     }
-    drawWallSconce(ctx, 'right', 31.2, 10.1);
+    drawWallSconce(ctx, 'right', 36.4, 10.1);
   });
 
   // --- 3. MEJA & FURNITUR BERDIRI DI 8 KAMAR PRIBADI ---
-
-  // Helper meja PC dual-monitor (dipakai Ilkom 1 Dark Tech, Ilkom 2 Retro Amber, Ilkom 3 Cozy Lavender)
   const addPcDesk = (
     id: string,
     gx: number,
@@ -1058,10 +1075,9 @@ function buildLayer3StandingObjects(
     screenCols: [string, string, string],
     extra: 'server' | 'retro' | 'cozy'
   ) => {
-    push(id, { minX: gx, maxX: gx + 2.65, minY: gy, maxY: gy + 1.15 }, (ctx) => {
+    push(id, { minX: gx, maxX: gx + 2.75, minY: gy, maxY: gy + 1.15 }, (ctx) => {
       const active = activeStationIds.has(id as SlotId);
       if (extra === 'server') {
-        // Rak Server Mini Ilkom 1 di sudut paling belakang-kiri (minX, minY) agar tidak menghalangi monitor!
         drawIsoBox(ctx, {
           gx,
           gy,
@@ -1081,13 +1097,12 @@ function buildLayer3StandingObjects(
             ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 2, 2);
           }
         }
-        // Meja dual monitor terbuka penuh di sisi kanan server
         const dx = gx + 0.78;
         drawIsoBox(ctx, {
           gx: dx,
           gy,
           gz: 0,
-          dw: 1.92,
+          dw: 2.02,
           dd: 1.08,
           dh: 12,
           topColor: deskTop,
@@ -1096,14 +1111,14 @@ function buildLayer3StandingObjects(
           shadowAlpha: 0.22,
         });
         const sr0 = gridToIso(dx + 0.05, gy + 1.08, 11);
-        const sr1 = gridToIso(dx + 1.88, gy + 1.08, 11);
+        const sr1 = gridToIso(dx + 1.98, gy + 1.08, 11);
         drawPixelLine(ctx, sr0.x, sr0.y, sr1.x, sr1.y, rgbColor);
-        for (const mx of [dx + 0.14, dx + 1.02]) {
+        for (const mx of [dx + 0.16, dx + 1.08]) {
           drawIsoBox(ctx, {
             gx: mx,
             gy: gy + 0.18,
             gz: 14,
-            dw: 0.76,
+            dw: 0.78,
             dd: 0.16,
             dh: 11,
             topColor: '#334155',
@@ -1125,7 +1140,7 @@ function buildLayer3StandingObjects(
         gx,
         gy,
         gz: 0,
-        dw: 2.55,
+        dw: 2.68,
         dd: 1.08,
         dh: 12,
         topColor: deskTop,
@@ -1134,15 +1149,14 @@ function buildLayer3StandingObjects(
         shadowAlpha: 0.22,
       });
       const r0 = gridToIso(gx + 0.05, gy + 1.08, 11);
-      const r1 = gridToIso(gx + 2.5, gy + 1.08, 11);
+      const r1 = gridToIso(gx + 2.62, gy + 1.08, 11);
       drawPixelLine(ctx, r0.x, r0.y, r1.x, r1.y, rgbColor);
-
-      for (const mx of [gx + 0.18, gx + 1.05]) {
+      for (const mx of [gx + 0.2, gx + 1.1]) {
         drawIsoBox(ctx, {
           gx: mx,
           gy: gy + 0.18,
           gz: 14,
-          dw: 0.78,
+          dw: 0.8,
           dd: 0.16,
           dh: 11,
           topColor: '#334155',
@@ -1157,10 +1171,9 @@ function buildLayer3StandingObjects(
           drawPixelLine(ctx, a.x, a.y, b.x, b.y, screenCols[(li + sc) % 3]);
         }
       }
-
       if (extra === 'cozy') {
         drawIsoBox(ctx, {
-          gx: gx + 2.02,
+          gx: gx + 2.1,
           gy: gy + 0.22,
           gz: 12,
           dw: 0.34,
@@ -1171,7 +1184,7 @@ function buildLayer3StandingObjects(
           rightColor: '#db2777',
         });
         drawIsoPrism(ctx, {
-          baseGrid: makeGridOctagon(gx + 2.22, gy + 0.76, 0.16),
+          baseGrid: makeGridOctagon(gx + 2.3, gy + 0.76, 0.16),
           gz: 12,
           dh: 5,
           topColor: '#86efac',
@@ -1182,18 +1195,18 @@ function buildLayer3StandingObjects(
     });
   };
 
-  addPcDesk('ilkom_1', 10.28, 5.2, '#3b374d', '#282436', '#1b1826', '#38bdf8', ['#38bdf8', '#4ade80', '#818cf8'], 'server');
-  addPcDesk('ilkom_2', 15.28, 5.2, '#57534e', '#44403c', '#292524', '#fb923c', ['#fb923c', '#fde047', '#f97316'], 'retro');
-  addPcDesk('ilkom_3', 20.28, 5.2, '#f5e6d3', '#e2ccb4', '#c7ad91', '#c084fc', ['#c084fc', '#f472b6', '#93c5fd'], 'cozy');
+  addPcDesk('ilkom_1', 11.25, 5.2, '#3b374d', '#282436', '#1b1826', '#38bdf8', ['#38bdf8', '#4ade80', '#818cf8'], 'server');
+  addPcDesk('ilkom_2', 17.28, 5.2, '#57534e', '#44403c', '#292524', '#fb923c', ['#fb923c', '#fde047', '#f97316'], 'retro');
+  addPcDesk('ilkom_3', 23.28, 5.2, '#f5e6d3', '#e2ccb4', '#c7ad91', '#c084fc', ['#c084fc', '#f472b6', '#93c5fd'], 'cozy');
 
-  // Kamar Kedokteran: Meja Anatomi, P3K & Monitor EKG
-  push('kedokteran', { minX: 25.25, maxX: 27.9, minY: 5.2, maxY: 6.32 }, (ctx) => {
+  // Kedokteran
+  push('kedokteran', { minX: 29.25, maxX: 32.0, minY: 5.2, maxY: 6.32 }, (ctx) => {
     const active = activeStationIds.has('kedokteran');
     drawIsoBox(ctx, {
-      gx: 25.28,
+      gx: 29.28,
       gy: 5.22,
       gz: 0,
-      dw: 2.55,
+      dw: 2.65,
       dd: 1.08,
       dh: 12,
       topColor: '#f1f5f9',
@@ -1202,7 +1215,7 @@ function buildLayer3StandingObjects(
       shadowAlpha: 0.22,
     });
     drawIsoBox(ctx, {
-      gx: 25.5,
+      gx: 29.5,
       gy: 5.42,
       gz: 12,
       dw: 0.52,
@@ -1213,7 +1226,7 @@ function buildLayer3StandingObjects(
       rightColor: '#ef4444',
     });
     drawIsoBox(ctx, {
-      gx: 26.6,
+      gx: 30.65,
       gy: 5.36,
       gz: 12,
       dw: 0.65,
@@ -1223,12 +1236,12 @@ function buildLayer3StandingObjects(
       leftColor: '#1e293b',
       rightColor: '#0f172a',
     });
-    const ekg = gridToIso(26.9, 5.72, 16);
+    const ekg = gridToIso(30.95, 5.72, 16);
     ctx.fillStyle = active || Math.sin(timeSec * 6) > 0 ? '#4ade80' : '#166534';
     ctx.fillRect(Math.round(ekg.x) - 3, Math.round(ekg.y), 6, 1);
   });
 
-  // Kamar Biologi: Terrarium Kaca + Meja Mikroskop Kuningan
+  // Biologi
   push('biologi_ter', { minX: 5.2, maxX: 6.38, minY: 10.22, maxY: 11.05 }, (ctx) => {
     drawIsoBox(ctx, {
       gx: 5.22,
@@ -1299,7 +1312,7 @@ function buildLayer3StandingObjects(
     });
   });
 
-  // Kamar Farmasi: Meja Racik Mortir + Labu Erlenmeyer Bergelembung
+  // Farmasi
   push('farmasi_desk', { minX: 5.2, maxX: 6.38, minY: 15.2, maxY: 17.65 }, (ctx) => {
     const active = activeStationIds.has('farmasi');
     drawIsoBox(ctx, {
@@ -1345,14 +1358,14 @@ function buildLayer3StandingObjects(
     });
   });
 
-  // Kamar Geografi: Meja Globe Putar, Gulungan Peta & Kompas
-  push('geografi_desk', { minX: 31.8, maxX: 34.55, minY: 10.2, maxY: 11.35 }, (ctx) => {
+  // Geografi (x 35..41)
+  push('geografi_desk', { minX: 37.1, maxX: 40.3, minY: 10.2, maxY: 11.35 }, (ctx) => {
     const active = activeStationIds.has('geografi');
     drawIsoBox(ctx, {
-      gx: 31.85,
+      gx: 37.15,
       gy: 10.22,
       gz: 0,
-      dw: 2.65,
+      dw: 3.1,
       dd: 1.08,
       dh: 12,
       topColor: '#b07b4c',
@@ -1361,7 +1374,7 @@ function buildLayer3StandingObjects(
       shadowAlpha: 0.22,
     });
     drawIsoBox(ctx, {
-      gx: 32.05,
+      gx: 37.4,
       gy: 10.55,
       gz: 12,
       dw: 0.72,
@@ -1371,7 +1384,7 @@ function buildLayer3StandingObjects(
       leftColor: '#fde68a',
       rightColor: '#d97706',
     });
-    const gc = gridToIso(33.2, 10.75, 22);
+    const gc = gridToIso(38.75, 10.75, 22);
     const gx0 = Math.round(gc.x);
     const gy0 = Math.round(gc.y);
     const r = 7;
@@ -1389,13 +1402,13 @@ function buildLayer3StandingObjects(
     ctx.fillRect(gx0 + o2 - 1, gy0 + 1, 3, 3);
   });
 
-  // Kamar Bahasa Inggris: Rak Buku Tinggi RAPAT Dinding Belakang (minY=15.15) + Lampu Berdiri + Meja Podcast Terbuka!
-  push('ing_shelf', { minX: 30.8, maxX: 33.7, minY: 15.15, maxY: 16.02 }, (ctx) => {
+  // Bahasa Inggris (Rak buku rapat dinding belakang y=15.15, meja podcast terbuka penuh!)
+  push('ing_shelf', { minX: 36.1, maxX: 39.3, minY: 15.15, maxY: 16.02 }, (ctx) => {
     drawIsoBox(ctx, {
-      gx: 30.85,
+      gx: 36.15,
       gy: 15.18,
       gz: 0,
-      dw: 2.8,
+      dw: 3.1,
       dd: 0.82,
       dh: 32,
       topColor: '#8d5b3c',
@@ -1403,12 +1416,11 @@ function buildLayer3StandingObjects(
       rightColor: '#4c2e1c',
       shadowAlpha: 0.24,
     });
-    // Baris buku warna-warni menghadap depan-kiri (terlihat jelas 100% dari kamera isometrik!)
     const spines = ['#ef4444', '#3b82f6', '#f59e0b', '#10b981', '#a855f7', '#ec4899', '#eab308'];
     for (let s = 0; s < 3; s++) {
       const sz = 5 + s * 8;
-      for (let b = 0; b < 8; b++) {
-        const bx = 30.98 + b * 0.32;
+      for (let b = 0; b < 9; b++) {
+        const bx = 36.28 + b * 0.32;
         fillCrispPolygon(
           ctx,
           [
@@ -1422,10 +1434,9 @@ function buildLayer3StandingObjects(
       }
     }
   });
-  // Lampu Berdiri Hangat di pojok kanan-belakang Bahasa Inggris
-  push('ing_floor_lamp', { minX: 33.95, maxX: 34.55, minY: 15.25, maxY: 15.85 }, (ctx) => {
+  push('ing_floor_lamp', { minX: 39.8, maxX: 40.45, minY: 15.25, maxY: 15.85 }, (ctx) => {
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(34.25, 15.55, 0.22),
+      baseGrid: makeGridOctagon(40.12, 15.55, 0.22),
       gz: 0,
       dh: 3,
       topColor: '#78350f',
@@ -1433,7 +1444,7 @@ function buildLayer3StandingObjects(
       rightColor: '#451a03',
     });
     drawIsoBox(ctx, {
-      gx: 34.19,
+      gx: 40.06,
       gy: 15.49,
       gz: 3,
       dw: 0.12,
@@ -1444,8 +1455,8 @@ function buildLayer3StandingObjects(
       rightColor: '#451a03',
     });
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(34.25, 15.55, 0.34),
-      topGrid: makeGridOctagon(34.25, 15.55, 0.18),
+      baseGrid: makeGridOctagon(40.12, 15.55, 0.34),
+      topGrid: makeGridOctagon(40.12, 15.55, 0.18),
       gz: 24,
       dh: 9,
       topColor: atm.indoorLampsActive ? '#fef08a' : '#f1f5f9',
@@ -1453,11 +1464,10 @@ function buildLayer3StandingObjects(
       rightColor: atm.indoorLampsActive ? '#f59e0b' : '#cbd5e1',
     });
   });
-  // Meja Baca & Podcast Terbuka Penuh: Mikrofon Studio Abu-Abu + Buku Terbuka + Kopi Beruap!
-  push('ing_podcast_desk', { minX: 31.35, maxX: 32.75, minY: 16.55, maxY: 17.45 }, (ctx) => {
+  push('ing_podcast_desk', { minX: 36.5, maxX: 37.9, minY: 16.6, maxY: 17.5 }, (ctx) => {
     drawIsoBox(ctx, {
-      gx: 31.38,
-      gy: 16.58,
+      gx: 36.54,
+      gy: 16.62,
       gz: 0,
       dw: 1.32,
       dd: 0.84,
@@ -1468,10 +1478,9 @@ function buildLayer3StandingObjects(
       highlightColor: '#d9a679',
       shadowAlpha: 0.22,
     });
-    // Buku terbuka (halaman krem + garis teks)
     drawIsoBox(ctx, {
-      gx: 31.95,
-      gy: 16.72,
+      gx: 37.1,
+      gy: 16.76,
       gz: 10,
       dw: 0.58,
       dd: 0.44,
@@ -1480,27 +1489,19 @@ function buildLayer3StandingObjects(
       leftColor: '#991b1b',
       rightColor: '#7f1d1d',
     });
-    const bkMid0 = gridToIso(32.24, 16.74, 12);
-    const bkMid1 = gridToIso(32.24, 17.14, 12);
-    drawPixelLine(ctx, bkMid0.x, bkMid0.y, bkMid1.x, bkMid1.y, '#cbd5e1');
-
-    // Cangkir kopi hangat dengan uap tipis melayang
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(32.42, 17.24, 0.14),
+      baseGrid: makeGridOctagon(37.55, 17.28, 0.14),
       gz: 10,
       dh: 4,
       topColor: '#5c3520',
       leftColor: '#f8fafc',
       rightColor: '#cbd5e1',
     });
-    const steam = gridToIso(32.42, 17.24, 15 + (Math.floor(timeSec * 3) % 4));
+    const steam = gridToIso(37.55, 17.28, 15 + (Math.floor(timeSec * 3) % 4));
     ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.fillRect(Math.round(steam.x), Math.round(steam.y), 1, 2);
-    ctx.fillRect(Math.round(steam.x) + 1, Math.round(steam.y) - 2, 1, 2);
-
-    // Mikrofon Podcast dengan tiang/stand gelap + kapsul kondensor abu-abu jelas
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(31.66, 16.95, 0.18),
+      baseGrid: makeGridOctagon(36.82, 17.0, 0.18),
       gz: 10,
       dh: 1.5,
       topColor: '#334155',
@@ -1508,8 +1509,8 @@ function buildLayer3StandingObjects(
       rightColor: '#0f172a',
     });
     drawIsoBox(ctx, {
-      gx: 31.6,
-      gy: 16.9,
+      gx: 36.76,
+      gy: 16.94,
       gz: 11.5,
       dw: 0.12,
       dd: 0.12,
@@ -1518,24 +1519,23 @@ function buildLayer3StandingObjects(
       leftColor: '#334155',
       rightColor: '#1e293b',
     });
-    // Kapsul mikrofon abu-abu-perak jelas + ring LED merah ON-AIR
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(31.68, 16.95, 0.17),
+      baseGrid: makeGridOctagon(36.84, 17.0, 0.17),
       gz: 19,
       dh: 6,
       topColor: '#e2e8f0',
       leftColor: '#94a3b8',
       rightColor: '#64748b',
     });
-    const micLed = gridToIso(31.82, 17.05, 20);
+    const micLed = gridToIso(36.98, 17.1, 20);
     ctx.fillStyle = activeStationIds.has('bahasa_inggris') ? '#ef4444' : '#38bdf8';
     ctx.fillRect(Math.round(micLed.x), Math.round(micLed.y), 2, 1);
   });
 
-  // 2 Lampu Lantai Hangat di Ruang Tengah agar sumber cahaya Lounge terlihat jelas
+  // --- 4. RUANG TENGAH / LOUNGE ---
   for (const [lx, ly, id] of [
-    [13.6, 13.4, 'lounge_lamp_1'],
-    [26.2, 13.4, 'lounge_lamp_2'],
+    [15.8, 13.3, 'lounge_lamp_1'],
+    [30.5, 13.3, 'lounge_lamp_2'],
   ] as const) {
     push(id, { minX: lx - 0.25, maxX: lx + 0.25, minY: ly - 0.25, maxY: ly + 0.25 }, (ctx) => {
       drawIsoBox(ctx, {
@@ -1561,13 +1561,12 @@ function buildLayer3StandingObjects(
     });
   }
 
-  // --- 4. RUANG TENGAH (HANYA Sandaran Tipis L-Sofa + 2 Meja Kopi + Meja TV!) ---
-  push('sofa_back_l', { minX: 14.3, maxX: 14.76, minY: 13.1, maxY: 17.45 }, (ctx) => {
+  push('sofa_back_l', { minX: 16.8, maxX: 17.28, minY: 13.1, maxY: 17.45 }, (ctx) => {
     drawIsoBox(ctx, {
-      gx: 14.32,
+      gx: 16.82,
       gy: 13.15,
       gz: 6,
-      dw: 0.42,
+      dw: 0.44,
       dd: 4.3,
       dh: 9,
       topColor: '#5da6b5',
@@ -1575,12 +1574,12 @@ function buildLayer3StandingObjects(
       rightColor: '#2c5a66',
     });
   });
-  push('sofa_back_r', { minX: 14.76, maxX: 21.52, minY: 13.1, maxY: 13.58 }, (ctx) => {
+  push('sofa_back_r', { minX: 17.28, maxX: 24.52, minY: 13.1, maxY: 13.58 }, (ctx) => {
     drawIsoBox(ctx, {
-      gx: 14.74,
+      gx: 17.25,
       gy: 13.15,
       gz: 6,
-      dw: 6.76,
+      dw: 7.25,
       dd: 0.42,
       dh: 9,
       topColor: '#5da6b5',
@@ -1588,12 +1587,11 @@ function buildLayer3StandingObjects(
       rightColor: '#2c5a66',
     });
   });
-  // 2 Meja Kopi Ruang Tengah
   for (const [cx, id] of [
-    [16.55, 'coffee_1'],
-    [19.25, 'coffee_2'],
+    [19.25, 'coffee_1'],
+    [22.05, 'coffee_2'],
   ] as const) {
-    push(id, { minX: cx, maxX: cx + 1.8, minY: 15.2, maxY: 16.3 }, (ctx) => {
+    push(id, { minX: cx, maxX: cx + 1.75, minY: 15.2, maxY: 16.3 }, (ctx) => {
       drawIsoBox(ctx, {
         gx: cx,
         gy: 15.25,
@@ -1624,10 +1622,9 @@ function buildLayer3StandingObjects(
       });
     });
   }
-  // Meja TV & Konsol
-  push('tv_console', { minX: 23.2, maxX: 25.6, minY: 13.1, maxY: 14.2 }, (ctx) => {
+  push('tv_console', { minX: 27.2, maxX: 29.6, minY: 13.1, maxY: 14.2 }, (ctx) => {
     drawIsoBox(ctx, {
-      gx: 23.25,
+      gx: 27.25,
       gy: 13.15,
       gz: 0,
       dw: 2.3,
@@ -1639,7 +1636,7 @@ function buildLayer3StandingObjects(
       shadowAlpha: 0.24,
     });
     drawIsoBox(ctx, {
-      gx: 23.5,
+      gx: 27.5,
       gy: 13.38,
       gz: 9,
       dw: 1.8,
@@ -1651,10 +1648,9 @@ function buildLayer3StandingObjects(
     });
   });
 
-  // Meja & Radio / Speaker Retro di Ruang Tengah (ganti cuaca Cerah <-> Hujan & Lo-Fi BGM)
+  // Radio Retro Ruang Tengah
   push('lounge_radio', RADIO_PROP.footprint, (ctx) => {
     const f = RADIO_PROP.footprint;
-    // Meja kayu kecil vintage
     drawIsoBox(ctx, {
       gx: f.minX + 0.04,
       gy: f.minY + 0.04,
@@ -1667,7 +1663,6 @@ function buildLayer3StandingObjects(
       rightColor: '#54321e',
       shadowAlpha: 0.24,
     });
-    // Bodi Radio / Speaker Retro di atas meja
     drawIsoBox(ctx, {
       gx: f.minX + 0.12,
       gy: f.minY + 0.14,
@@ -1680,176 +1675,24 @@ function buildLayer3StandingObjects(
       rightColor: '#451a03',
       highlightColor: '#f59e0b',
     });
-    // Grille speaker & dial tuning menyala hangat
     const dialPt = gridToIso(f.minX + 0.46, f.minY + 0.62, 13);
     ctx.fillStyle = bgmPlaying ? '#fde047' : '#64748b';
     ctx.fillRect(Math.round(dialPt.x) - 3, Math.round(dialPt.y) - 1, 5, 2);
-    // Indikator LED Cuaca (biru hujan / kuning cerah)
     const ledPt = gridToIso(f.minX + 0.24, f.minY + 0.62, 14);
     ctx.fillStyle = weather === 'rain' ? '#38bdf8' : '#4ade80';
     ctx.fillRect(Math.round(ledPt.x), Math.round(ledPt.y), 2, 2);
-    // Antena perak retro miring ke atas
     const ant0 = gridToIso(f.minX + 0.68, f.minY + 0.22, 16);
     const ant1 = gridToIso(f.minX + 0.85, f.minY + 0.05, 25);
     drawPixelLine(ctx, ant0.x, ant0.y, ant1.x, ant1.y, '#cbd5e1');
   });
 
-  // --- 5. DAPUR BERSAMA, KAMAR MANDI, KEBUN, KANDANG AYAM, & OUTDOOR ---
-
-  // 5A. DAPUR BERSAMA: Kulkas Bersama, Kompor + Wastafel, & Meja Makan Bersama
-  push('kitchen_fridge', KITCHEN_PROPS.fridge.footprint, (ctx) => {
-    const f = KITCHEN_PROPS.fridge.footprint;
+  // --- 5. KAMAR MANDI BERSAMA (Kiri-Bawah Indoor) ---
+  push('bath_sink', { minX: 6.2, maxX: 7.0, minY: 22.8, maxY: 24.4 }, (ctx) => {
     drawIsoBox(ctx, {
-      gx: f.minX + 0.04,
-      gy: f.minY + 0.04,
+      gx: 6.22,
+      gy: 22.85,
       gz: 0,
-      dw: 1.05,
-      dd: 0.86,
-      dh: 29,
-      topColor: '#e2f7f0',
-      leftColor: '#b9e8dc',
-      rightColor: '#86cbb9',
-      highlightColor: '#ffffff',
-      shadowAlpha: 0.24,
-    });
-    const split0 = gridToIso(f.minX + 0.06, f.maxY - 0.05, 19);
-    const split1 = gridToIso(f.maxX - 0.08, f.maxY - 0.05, 19);
-    drawPixelLine(ctx, split0.x, split0.y, split1.x, split1.y, '#475569');
-    const hTop = gridToIso(f.maxX - 0.25, f.maxY - 0.03, 24);
-    const hBot = gridToIso(f.maxX - 0.25, f.maxY - 0.03, 14);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(Math.round(hTop.x), Math.round(hTop.y), 2, 4);
-    ctx.fillRect(Math.round(hBot.x), Math.round(hBot.y), 2, 5);
-    const mag = gridToIso(f.minX + 0.35, f.maxY - 0.03, 23);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(Math.round(mag.x), Math.round(mag.y), 2, 2);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(Math.round(mag.x) + 3, Math.round(mag.y) + 1, 2, 2);
-    if ((coLiving?.fridge.cookedDishes.length ?? 0) > 0) {
-      ctx.fillStyle = Math.floor(timeSec * 3) % 2 === 0 ? '#4ade80' : '#bbf7d0';
-      ctx.fillRect(Math.round(mag.x) + 1, Math.round(mag.y) - 3, 3, 2);
-    }
-  });
-
-  push('kitchen_stove_sink', { minX: 7.6, maxX: 10.95, minY: 20.15, maxY: 21.1 }, (ctx) => {
-    drawIsoBox(ctx, {
-      gx: 7.62,
-      gy: 20.18,
-      gz: 0,
-      dw: 3.3,
-      dd: 0.88,
-      dh: 12,
-      topColor: '#e2e8f0',
-      leftColor: '#b07a4f',
-      rightColor: '#825534',
-      shadowAlpha: 0.22,
-    });
-    drawIsoBox(ctx, {
-      gx: 7.78,
-      gy: 20.28,
-      gz: 12,
-      dw: 1.48,
-      dd: 0.68,
-      dh: 1.5,
-      topColor: '#334155',
-      leftColor: '#1e293b',
-      rightColor: '#0f172a',
-    });
-    drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(8.22, 20.62, 0.26),
-      gz: 13.5,
-      dh: 2.5,
-      topColor: stoveActive ? '#f59e0b' : '#475569',
-      leftColor: '#1e293b',
-      rightColor: '#0f172a',
-    });
-    drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(8.92, 20.62, 0.24),
-      gz: 13.5,
-      dh: 4,
-      topColor: '#e2e8f0',
-      leftColor: '#94a3b8',
-      rightColor: '#64748b',
-    });
-    if (stoveActive) {
-      const fl = gridToIso(8.22, 20.62, 13.5 + (Math.floor(timeSec * 12) % 2));
-      ctx.fillStyle = '#fb923c';
-      ctx.fillRect(Math.round(fl.x) - 3, Math.round(fl.y) + 1, 6, 2);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(Math.round(fl.x) - 2, Math.round(fl.y), 4, 2);
-    }
-    drawIsoBox(ctx, {
-      gx: 9.58,
-      gy: 20.3,
-      gz: 11.5,
-      dw: 1.05,
-      dd: 0.6,
-      dh: 1.2,
-      topColor: '#7dd3fc',
-      leftColor: '#94a3b8',
-      rightColor: '#64748b',
-    });
-    drawIsoBox(ctx, {
-      gx: 10.05,
-      gy: 20.22,
-      gz: 12.5,
-      dw: 0.14,
-      dd: 0.14,
-      dh: 5,
-      topColor: '#f8fafc',
-      leftColor: '#cbd5e1',
-      rightColor: '#94a3b8',
-    });
-  });
-
-  push('kitchen_dining_table', KITCHEN_PROPS.diningTable, (ctx) => {
-    const t = KITCHEN_PROPS.diningTable;
-    drawIsoBox(ctx, {
-      gx: t.minX,
-      gy: t.minY,
-      gz: 0,
-      dw: t.maxX - t.minX,
-      dd: t.maxY - t.minY,
-      dh: 9.5,
-      topColor: '#c28b57',
-      leftColor: '#8d5b3c',
-      rightColor: '#6b432b',
-      highlightColor: '#e0ad7b',
-      shadowAlpha: 0.22,
-    });
-    drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(8.15, 22.75, 0.24),
-      gz: 9.5,
-      dh: 1.5,
-      topColor: '#ffffff',
-      leftColor: '#e2e8f0',
-      rightColor: '#cbd5e1',
-    });
-    drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(9.65, 22.75, 0.24),
-      gz: 9.5,
-      dh: 1.5,
-      topColor: '#ffffff',
-      leftColor: '#e2e8f0',
-      rightColor: '#cbd5e1',
-    });
-    drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(8.9, 22.72, 0.18),
-      gz: 9.5,
-      dh: 4,
-      topColor: '#fbbf24',
-      leftColor: '#f59e0b',
-      rightColor: '#b45309',
-    });
-  });
-
-  // 5B. KAMAR MANDI BERSAMA: Wastafel Cermin & 2 Bilik Shower + Tirai
-  push('bath_sink', { minX: 25.18, maxX: 25.95, minY: 21.45, maxY: 23.05 }, (ctx) => {
-    drawIsoBox(ctx, {
-      gx: 25.2,
-      gy: 21.5,
-      gz: 0,
-      dw: 0.7,
+      dw: 0.72,
       dd: 1.5,
       dh: 11,
       topColor: '#f8fafc',
@@ -1858,8 +1701,8 @@ function buildLayer3StandingObjects(
       shadowAlpha: 0.18,
     });
     drawIsoBox(ctx, {
-      gx: 25.32,
-      gy: 21.75,
+      gx: 6.32,
+      gy: 23.1,
       gz: 11,
       dw: 0.45,
       dd: 0.95,
@@ -1869,8 +1712,8 @@ function buildLayer3StandingObjects(
       rightColor: '#cbd5e1',
     });
     drawIsoBox(ctx, {
-      gx: 25.14,
-      gy: 21.75,
+      gx: 6.16,
+      gy: 23.1,
       gz: 14,
       dw: 0.1,
       dd: 1.0,
@@ -1935,7 +1778,201 @@ function buildLayer3StandingObjects(
     });
   }
 
-  // 5C. KEBUN BERSAMA: Pagar Kayu Pendek + Penyiram Tanaman
+  // --- 6. DAPUR & RUANG MAKAN BERSAMA (Kulkas, Kompor, Wastafel, & Meja Makan 4-Segmen + 8 Piring!) ---
+  push('kitchen_fridge', KITCHEN_PROPS.fridge.footprint, (ctx) => {
+    const f = KITCHEN_PROPS.fridge.footprint;
+    drawIsoBox(ctx, {
+      gx: f.minX + 0.04,
+      gy: f.minY + 0.04,
+      gz: 0,
+      dw: 1.15,
+      dd: 0.88,
+      dh: 29,
+      topColor: '#e2f7f0',
+      leftColor: '#b9e8dc',
+      rightColor: '#86cbb9',
+      highlightColor: '#ffffff',
+      shadowAlpha: 0.24,
+    });
+    const split0 = gridToIso(f.minX + 0.06, f.maxY - 0.05, 19);
+    const split1 = gridToIso(f.maxX - 0.08, f.maxY - 0.05, 19);
+    drawPixelLine(ctx, split0.x, split0.y, split1.x, split1.y, '#475569');
+    const hTop = gridToIso(f.maxX - 0.25, f.maxY - 0.03, 24);
+    const hBot = gridToIso(f.maxX - 0.25, f.maxY - 0.03, 14);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(Math.round(hTop.x), Math.round(hTop.y), 2, 4);
+    ctx.fillRect(Math.round(hBot.x), Math.round(hBot.y), 2, 5);
+    const mag = gridToIso(f.minX + 0.35, f.maxY - 0.03, 23);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(Math.round(mag.x), Math.round(mag.y), 2, 2);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(Math.round(mag.x) + 3, Math.round(mag.y) + 1, 2, 2);
+    if ((coLiving?.fridge.cookedDishes.length ?? 0) > 0) {
+      ctx.fillStyle = Math.floor(timeSec * 3) % 2 === 0 ? '#4ade80' : '#bbf7d0';
+      ctx.fillRect(Math.round(mag.x) + 1, Math.round(mag.y) - 3, 3, 2);
+    }
+  });
+
+  push('kitchen_stove_sink', { minX: 17.0, maxX: 21.2, minY: 20.18, maxY: 21.15 }, (ctx) => {
+    drawIsoBox(ctx, {
+      gx: 17.02,
+      gy: 20.2,
+      gz: 0,
+      dw: 4.15,
+      dd: 0.9,
+      dh: 12,
+      topColor: '#e2e8f0',
+      leftColor: '#b07a4f',
+      rightColor: '#825534',
+      shadowAlpha: 0.22,
+    });
+    // Kompor (kiri: 17.2..19.0)
+    drawIsoBox(ctx, {
+      gx: 17.2,
+      gy: 20.3,
+      gz: 12,
+      dw: 1.75,
+      dd: 0.68,
+      dh: 1.5,
+      topColor: '#334155',
+      leftColor: '#1e293b',
+      rightColor: '#0f172a',
+    });
+    drawIsoPrism(ctx, {
+      baseGrid: makeGridOctagon(17.7, 20.64, 0.28),
+      gz: 13.5,
+      dh: 2.5,
+      topColor: stoveActive ? '#f59e0b' : '#475569',
+      leftColor: '#1e293b',
+      rightColor: '#0f172a',
+    });
+    drawIsoPrism(ctx, {
+      baseGrid: makeGridOctagon(18.5, 20.64, 0.24),
+      gz: 13.5,
+      dh: 4,
+      topColor: '#e2e8f0',
+      leftColor: '#94a3b8',
+      rightColor: '#64748b',
+    });
+    if (stoveActive) {
+      const fl = gridToIso(17.7, 20.64, 13.5 + (Math.floor(timeSec * 12) % 2));
+      ctx.fillStyle = '#fb923c';
+      ctx.fillRect(Math.round(fl.x) - 3, Math.round(fl.y) + 1, 6, 2);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(Math.round(fl.x) - 2, Math.round(fl.y), 4, 2);
+    }
+    // Wastafel Dapur (kanan: 19.4..21.0)
+    drawIsoBox(ctx, {
+      gx: 19.42,
+      gy: 20.32,
+      gz: 11.5,
+      dw: 1.45,
+      dd: 0.62,
+      dh: 1.2,
+      topColor: '#7dd3fc',
+      leftColor: '#94a3b8',
+      rightColor: '#64748b',
+    });
+    drawIsoBox(ctx, {
+      gx: 20.1,
+      gy: 20.22,
+      gz: 12.5,
+      dw: 0.14,
+      dd: 0.14,
+      dh: 5,
+      topColor: '#f8fafc',
+      leftColor: '#cbd5e1',
+      rightColor: '#94a3b8',
+    });
+  });
+
+  // MEJA MAKAN PANJANG 8 KURSI: dipecah 4 segmen kolom X agar depth sorting kursi belakang vs meja vs kursi depan 100% PRESISI!
+  const dtBox = KITCHEN_PROPS.diningTable;
+  const colW = (dtBox.maxX - dtBox.minX) / 4;
+  for (let col = 0; col < 4; col++) {
+    const x0 = dtBox.minX + col * colW;
+    const x1 = x0 + colW;
+    push(`dining_tbl_c${col}`, { minX: x0, maxX: x1, minY: dtBox.minY, maxY: dtBox.maxY }, (ctx) => {
+      // Kaki meja hanya di ujung kiri & kanan agar bawah meja terasa lega
+      if (col === 0 || col === 3) {
+        const legX = col === 0 ? x0 + 0.12 : x1 - 0.34;
+        drawIsoBox(ctx, {
+          gx: legX,
+          gy: dtBox.minY + 0.1,
+          gz: 0,
+          dw: 0.22,
+          dd: 0.22,
+          dh: 8,
+          topColor: '#6b432b',
+          leftColor: '#5c3723',
+          rightColor: '#3f2416',
+        });
+        drawIsoBox(ctx, {
+          gx: legX,
+          gy: dtBox.maxY - 0.32,
+          gz: 0,
+          dw: 0.22,
+          dd: 0.22,
+          dh: 8,
+          topColor: '#6b432b',
+          leftColor: '#5c3723',
+          rightColor: '#3f2416',
+        });
+      }
+      // Papan permukaan meja hangat (gz=7..10 -> kaki pemain belakang tertutup rapi, badan & kepala atas muncul jelas!)
+      drawIsoBox(ctx, {
+        gx: x0,
+        gy: dtBox.minY,
+        gz: 7,
+        dw: colW,
+        dd: dtBox.maxY - dtBox.minY,
+        dh: 3,
+        topColor: '#c9935e',
+        leftColor: '#9c663b',
+        rightColor: '#754929',
+        highlightColor: '#e8ba8b',
+        shadowAlpha: 0.14,
+      });
+
+      // Runner kain tengah meja
+      drawIsoBox(ctx, {
+        gx: x0 + 0.04,
+        gy: dtBox.minY + 0.42,
+        gz: 10,
+        dw: colW - 0.08,
+        dd: 0.3,
+        dh: 0.4,
+        topColor: '#f5e1c8',
+        leftColor: '#e2c5a6',
+        rightColor: '#d1b08e',
+        outlineColor: null,
+      });
+
+      // Render 2 Slot Piring untuk kolom ini (slot `col` baris atas & slot `col + 4` baris bawah!)
+      for (const slotIdx of [col, col + 4]) {
+        const pSlotMeta = DINING_PLATE_SLOTS[slotIdx];
+        const slotData = coLiving?.diningTable.find((s) => s.slotIndex === slotIdx);
+        if (!pSlotMeta || !slotData || !slotData.dishId) continue;
+
+        const platePos = gridToIso(pSlotMeta.gx, pSlotMeta.gy, 11);
+        const spriteKey = slotData.portionsLeft > 0 ? slotData.dishId : 'empty_plate';
+        const sprite = getItemSpriteCanvas(spriteKey);
+        ctx.drawImage(sprite, Math.round(platePos.x - 8), Math.round(platePos.y - 11));
+
+        // Titik indikator porsi tersisa (1..3 titik emas mungil di tepi piring)
+        if (slotData.portionsLeft > 0) {
+          for (let p = 0; p < slotData.portionsLeft; p++) {
+            ctx.fillStyle = ISO_OUTLINE;
+            ctx.fillRect(Math.round(platePos.x) - 4 + p * 3, Math.round(platePos.y) + 2, 3, 3);
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(Math.round(platePos.x) - 3 + p * 3, Math.round(platePos.y) + 3, 1, 1);
+          }
+        }
+      }
+    });
+  }
+
+  // --- 7. OUTDOOR KIRI: KEBUN BERSAMA, KANDANG AYAM, & PAPAN REKOR MANCING ---
   const addWoodenFence = (id: string, x0: number, y0: number, x1: number, y1: number) => {
     const isHoriz = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
     const steps = Math.max(1, Math.ceil((isHoriz ? x1 - x0 : y1 - y0) / 2.5));
@@ -1960,32 +1997,33 @@ function buildLayer3StandingObjects(
       });
     }
   };
-  addWoodenFence('farm_f_n1', 5.9, 34.15, 9.5, 34.36);
-  addWoodenFence('farm_f_n2', 12.5, 34.15, 16.1, 34.36);
-  addWoodenFence('farm_f_w', 5.9, 34.36, 6.14, 39.25);
-  addWoodenFence('farm_f_e', 15.88, 34.36, 16.12, 39.25);
-  addWoodenFence('farm_f_s', 6.14, 39.06, 15.88, 39.26);
+  // Pagar Kebun Bersama (x 5.75..15.25, y 27.2..32.65)
+  addWoodenFence('farm_f_n1', 5.75, 27.15, 9.2, 27.38);
+  addWoodenFence('farm_f_n2', 12.2, 27.15, 15.25, 27.38);
+  addWoodenFence('farm_f_w', 5.75, 27.38, 5.98, 32.65);
+  addWoodenFence('farm_f_e', 15.02, 27.38, 15.25, 32.65);
+  addWoodenFence('farm_f_s', 5.98, 32.45, 15.02, 32.68);
 
-  push('watering_can', { minX: 12.7, maxX: 13.4, minY: 34.4, maxY: 34.95 }, (ctx) => {
+  push('watering_can', { minX: 12.4, maxX: 13.1, minY: 27.45, maxY: 28.0 }, (ctx) => {
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(13.0, 34.65, 0.24),
+      baseGrid: makeGridOctagon(12.7, 27.7, 0.24),
       gz: 0,
       dh: 6,
       topColor: '#38bdf8',
       leftColor: '#0284c7',
       rightColor: '#0369a1',
     });
-    const sp0 = gridToIso(13.15, 34.65, 4);
-    const sp1 = gridToIso(13.45, 34.55, 7);
+    const sp0 = gridToIso(12.85, 27.7, 4);
+    const sp1 = gridToIso(13.15, 27.6, 7);
     drawPixelLine(ctx, sp0.x, sp0.y, sp1.x, sp1.y, '#7dd3fc');
   });
 
-  // 5D. KANDANG TERNAK AYAM: Pagar, Rumah Kandang, Tempat Pakan, & Sarang Jerami (0-6 Telur!)
-  addWoodenFence('coop_f_n1', 16.6, 34.35, 19.6, 34.56);
-  addWoodenFence('coop_f_n2', 21.6, 34.35, 24.65, 34.56);
-  addWoodenFence('coop_f_w', 16.58, 34.56, 16.82, 39.25);
-  addWoodenFence('coop_f_e', 24.45, 34.56, 24.68, 39.25);
-  addWoodenFence('coop_f_s', 16.82, 39.06, 24.45, 39.26);
+  // Pagar Kandang Ayam (x 15.95..24.05, y 27.2..32.65)
+  addWoodenFence('coop_f_n1', 15.95, 27.15, 18.8, 27.38);
+  addWoodenFence('coop_f_n2', 21.0, 27.15, 24.05, 27.38);
+  addWoodenFence('coop_f_w', 15.95, 27.38, 16.18, 32.65);
+  addWoodenFence('coop_f_e', 23.82, 27.38, 24.05, 32.65);
+  addWoodenFence('coop_f_s', 16.18, 32.45, 23.82, 32.68);
 
   push('coop_house', COOP_PROPS.house, (ctx) => {
     const h = COOP_PROPS.house;
@@ -2105,10 +2143,47 @@ function buildLayer3StandingObjects(
     }
   });
 
-  // --- 5E. OUTDOOR STANDING OBJECTS (Meja Teras, Tiang Lampu, Pelampung, Api Unggun, Pohon, Pagar) ---
+  // Papan Kayu Rekor Mancing (dekat Kolam Ikan, bebas hambatan jalan!)
+  push('fishing_board', FISHING_BOARD_PROP.footprint, (ctx) => {
+    const f = FISHING_BOARD_PROP.footprint;
+    const cx = (f.minX + f.maxX) / 2;
+    const cy = (f.minY + f.maxY) / 2;
+    drawIsoBox(ctx, {
+      gx: cx - 0.08,
+      gy: cy - 0.08,
+      gz: 0,
+      dw: 0.16,
+      dd: 0.16,
+      dh: 14,
+      topColor: '#7c4d32',
+      leftColor: '#5c3822',
+      rightColor: '#3f2416',
+      shadowAlpha: 0.2,
+    });
+    drawIsoBox(ctx, {
+      gx: f.minX,
+      gy: cy - 0.14,
+      gz: 12,
+      dw: f.maxX - f.minX,
+      dd: 0.28,
+      dh: 11,
+      topColor: '#c48f5a',
+      leftColor: '#9c6b3d',
+      rightColor: '#754e2b',
+      highlightColor: '#fde68a',
+    });
+    // Plakat trofi emas + ikan mungil di depan papan
+    const p = gridToIso(cx, cy + 0.16, 17);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(Math.round(p.x) - 3, Math.round(p.y) - 2, 6, 4);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 1, 4, 2);
+  });
+
+  // --- 8. OUTDOOR KANAN: TERAS, KOLAM RENANG, API UNGGUN, POHON, PAGAR HIJAU, LAMPU ---
   for (const [mx, my, id] of [
-    [15.9, 23.25, 't_tbl_1'],
-    [24.1, 23.25, 't_tbl_2'],
+    [25.4, 28.1, 't_tbl_1'],
+    [37.6, 28.1, 't_tbl_2'],
   ] as const) {
     push(id, { minX: mx - 0.4, maxX: mx + 0.4, minY: my - 0.4, maxY: my + 0.4 }, (ctx) => {
       drawIsoPrism(ctx, {
@@ -2122,10 +2197,10 @@ function buildLayer3StandingObjects(
     });
   }
   for (const [px, py] of [
-    [15.3, 20.4],
-    [15.3, 23.6],
-    [24.7, 20.4],
-    [24.7, 23.6],
+    [24.8, 25.8],
+    [24.8, 28.9],
+    [38.7, 25.8],
+    [38.7, 28.9],
   ]) {
     push('pole', { minX: px - 0.14, maxX: px + 0.14, minY: py - 0.14, maxY: py + 0.14 }, (ctx) => {
       drawIsoBox(ctx, {
@@ -2142,11 +2217,11 @@ function buildLayer3StandingObjects(
     });
   }
 
-  // Pelampung Donat & Bebek di Kolam
-  push('float_donut', { minX: 23.4, maxX: 24.3, minY: 28.8, maxY: 29.7 }, (ctx) => {
+  // Pelampung Donat & Bebek di Kolam Renang (26.2..34.2, 30.6..36.4)
+  push('float_donut', { minX: 27.6, maxX: 28.5, minY: 33.4, maxY: 34.3 }, (ctx) => {
     const bob = Math.sin(timeSec * 2.4) * 1.4;
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(23.85, 29.25, 0.44),
+      baseGrid: makeGridOctagon(28.05, 33.85, 0.44),
       gz: -4 + bob,
       dh: 3,
       topColor: '#f472b6',
@@ -2154,7 +2229,7 @@ function buildLayer3StandingObjects(
       rightColor: '#be185d',
     });
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(23.85, 29.25, 0.18),
+      baseGrid: makeGridOctagon(28.05, 33.85, 0.18),
       gz: -3 + bob,
       dh: 2,
       topColor: '#0ea5e9',
@@ -2163,10 +2238,10 @@ function buildLayer3StandingObjects(
       outlineColor: null,
     });
   });
-  push('float_duck', { minX: 28.2, maxX: 29.0, minY: 27.1, maxY: 27.9 }, (ctx) => {
+  push('float_duck', { minX: 31.8, maxX: 32.6, minY: 32.0, maxY: 32.8 }, (ctx) => {
     const bob = Math.sin(timeSec * 2.7 + 1.4) * 1.4;
     drawIsoPrism(ctx, {
-      baseGrid: makeGridOctagon(28.6, 27.5, 0.36),
+      baseGrid: makeGridOctagon(32.2, 32.4, 0.36),
       gz: -4 + bob,
       dh: 4,
       topColor: '#fde047',
@@ -2174,8 +2249,8 @@ function buildLayer3StandingObjects(
       rightColor: '#ca8a04',
     });
     drawIsoBox(ctx, {
-      gx: 28.45,
-      gy: 27.22,
+      gx: 32.05,
+      gy: 32.12,
       gz: bob,
       dw: 0.24,
       dd: 0.24,
@@ -2186,8 +2261,8 @@ function buildLayer3StandingObjects(
     });
   });
 
-  // Api Unggun Taman (menyala saat Malam, kayu padam saat Pagi/Siang/Sore!)
-  push('campfire', { minX: 11.95, maxX: 13.05, minY: 27.45, maxY: 28.55 }, (ctx) => {
+  // Api Unggun Taman Kanan (40.0, 35.5)
+  push('campfire', { minX: 39.45, maxX: 40.55, minY: 34.95, maxY: 36.05 }, (ctx) => {
     drawIsoPrism(ctx, {
       baseGrid: makeGridOctagon(CAMPFIRE_POS.gx, CAMPFIRE_POS.gy, 0.52),
       gz: 0,
@@ -2222,27 +2297,26 @@ function buildLayer3StandingObjects(
     }
   });
 
-  // Pepohonan Taman & Sekeliling Kompleks 46x46
+  // Pepohonan Taman & Sekeliling Kompleks 48x48
   const trees: Array<[number, number, boolean]> = [
-    [5.0, 25.5, true],
-    [6.75, 32.05, true],
-    [18.05, 32.35, false],
+    [42.8, 31.0, true],
+    [42.8, 41.3, true],
+    [37.3, 41.3, false],
     [7.2, 7.2, true],
-    [32.6, 7.2, true],
-    [39.5, 19.5, true],
-    [39.8, 36.2, true],
-    [28.5, 37.8, false],
+    [38.5, 7.2, true],
+    [42.5, 22.5, true],
     [2.0, 9.0, true],
-    [2.0, 20.0, false],
-    [2.0, 31.0, true],
-    [44.2, 10.0, true],
-    [44.2, 22.0, false],
-    [44.2, 34.0, true],
-    [11.0, 43.2, true],
-    [23.0, 43.2, false],
-    [35.0, 43.2, true],
+    [2.0, 21.0, false],
+    [2.0, 33.0, true],
+    [46.2, 10.0, true],
+    [46.2, 23.0, false],
+    [46.2, 36.0, true],
+    [11.0, 46.0, true],
+    [24.0, 46.0, false],
+    [37.0, 46.0, true],
     [13.0, 1.5, true],
     [26.0, 1.5, true],
+    [38.0, 1.5, true],
   ];
   for (const [tx, ty, tall] of trees) {
     push('tree', { minX: tx - 0.45, maxX: tx + 0.45, minY: ty - 0.45, maxY: ty + 0.45 }, (ctx) => {
@@ -2250,7 +2324,7 @@ function buildLayer3StandingObjects(
     });
   }
 
-  // Pagar Tanaman Hijau Tebal Keliling 46x46 (x: 3.4..43.2, y: 3.4..41.2)
+  // Pagar Tanaman Hijau Tebal Keliling 48x48 (x: 3.4..45.2, y: 3.4..44.2)
   const addHedgeRun = (x0: number, y0: number, x1: number, y1: number) => {
     const isHoriz = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
     const steps = Math.max(1, Math.ceil((isHoriz ? x1 - x0 : y1 - y0) / 3));
@@ -2275,28 +2349,27 @@ function buildLayer3StandingObjects(
       });
     }
   };
-  addHedgeRun(3.4, 3.4, 43.2, 4.1);
-  addHedgeRun(3.4, 40.6, 43.2, 41.3);
-  addHedgeRun(3.4, 4.1, 4.1, 40.6);
-  addHedgeRun(42.5, 4.1, 43.2, 40.6);
+  addHedgeRun(3.4, 3.4, 45.2, 4.1);
+  addHedgeRun(3.4, 43.5, 45.2, 44.2);
+  addHedgeRun(3.4, 4.1, 4.1, 43.5);
+  addHedgeRun(44.5, 4.1, 45.2, 43.5);
 
-  // Lampu Taman, Kebun, Kolam Ikan, & Lampu Jalan
+  // Lampu Taman, Mini-Farm, Kolam Ikan, & Lampu Jalan
   const lamps: Array<[number, number]> = [
-    [9.4, 24.4],
-    [16.2, 26.0],
-    [9.2, 31.0],
-    [19.2, 33.4],
-    [33.2, 25.0],
-    [34.6, 26.4],
-    [34.6, 32.6],
-    [16.2, 35.0],
-    [25.2, 35.8],
+    [15.6, 26.4],
+    [6.2, 34.0],
+    [22.4, 34.4],
+    [14.2, 42.0],
+    [25.2, 39.2],
+    [36.8, 30.2],
+    [43.0, 35.5],
+    [36.8, 38.6],
     [2.5, 14.0],
-    [2.5, 25.0],
-    [43.8, 16.0],
-    [43.8, 28.0],
-    [16.0, 41.9],
-    [28.0, 41.9],
+    [2.5, 27.0],
+    [45.8, 16.0],
+    [45.8, 30.0],
+    [16.0, 44.8],
+    [32.0, 44.8],
   ];
   for (const [lx, ly] of lamps) {
     push('lamp', { minX: lx - 0.18, maxX: lx + 0.18, minY: ly - 0.18, maxY: ly + 0.18 }, (ctx) => {
@@ -2372,7 +2445,7 @@ function sortIsometricItems(items: IsoSortableItem[]): IsoSortableItem[] {
 }
 
 // =========================================================================
-// MAIN 5-LAYER RENDER PIPELINE (480x270 / 288x162, FULL-BLEED + DAY/NIGHT)
+// MAIN 5-LAYER RENDER PIPELINE (48x48 SIMETRIS + 8-SEAT TABLE + DAY/NIGHT)
 // =========================================================================
 export function renderApartmentWorldFrame(
   ctx: CanvasRenderingContext2D,
@@ -2408,7 +2481,7 @@ export function renderApartmentWorldFrame(
   ctx.translate(-camX, -camY);
 
   // =====================================================================
-  // LAYER 1: LANTAI, PERMUKAAN DATAR, KOLAM DASAR, KARPET & KESET
+  // LAYER 1: LANTAI, KOLAM RENANG, KOLAM IKAN 4-SISI TERBUKA, KARPET & KESET
   // =====================================================================
   const c0 = isoToGrid(camX, camY);
   const c1 = isoToGrid(camX + viewW, camY);
@@ -2438,8 +2511,9 @@ export function renderApartmentWorldFrame(
     }
   }
 
-  // Dinding dalam sunken pool + tangga stainless + kilau matahari siang di air
-  const poolMid = gridToIso(26, 28.5, 0);
+  // Sunken Kolam Renang (sisi kanan outdoor: 26.2..34.2, 30.6..36.4)
+  const pb = POOL_WATER_BOUNDS;
+  const poolMid = gridToIso((pb.minX + pb.maxX) / 2, (pb.minY + pb.maxY) / 2, 0);
   if (
     poolMid.x >= camX - 240 &&
     poolMid.x <= camX + viewW + 240 &&
@@ -2448,49 +2522,63 @@ export function renderApartmentWorldFrame(
   ) {
     fillCrispPolygon(
       ctx,
-      [gridToIso(21, 25, 0), gridToIso(21, 32, 0), gridToIso(21, 32, -5), gridToIso(21, 25, -5)],
+      [gridToIso(pb.minX, pb.minY, -5), gridToIso(pb.maxX, pb.minY, -5), gridToIso(pb.maxX, pb.maxY, -5), gridToIso(pb.minX, pb.maxY, -5)],
+      '#0ea5e9'
+    );
+    fillCrispPolygon(
+      ctx,
+      [gridToIso(pb.minX, pb.minY, 0), gridToIso(pb.minX, pb.maxY, 0), gridToIso(pb.minX, pb.maxY, -5), gridToIso(pb.minX, pb.minY, -5)],
       '#38bdf8'
     );
     fillCrispPolygon(
       ctx,
-      [gridToIso(21, 25, 0), gridToIso(31, 25, 0), gridToIso(31, 25, -5), gridToIso(21, 25, -5)],
-      '#0ea5e9'
+      [gridToIso(pb.minX, pb.minY, 0), gridToIso(pb.maxX, pb.minY, 0), gridToIso(pb.maxX, pb.minY, -5), gridToIso(pb.minX, pb.minY, -5)],
+      '#0284c7'
     );
     strokeCrispPolygon(
       ctx,
-      [gridToIso(21, 25, 0), gridToIso(31, 25, 0), gridToIso(31, 32, 0), gridToIso(21, 32, 0)],
+      [gridToIso(pb.minX, pb.minY, 0), gridToIso(pb.maxX, pb.minY, 0), gridToIso(pb.maxX, pb.maxY, 0), gridToIso(pb.minX, pb.maxY, 0)],
       '#f8fafc'
     );
-    for (const lx of [23.2, 23.9]) {
-      const top = gridToIso(lx, 25.05, 5);
-      const bot = gridToIso(lx, 25.05, -5);
+    // Riak halus air kolam renang
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+    for (let i = 0; i < 9; i++) {
+      const rx = pb.minX + 0.6 + ((i * 1.9 + waterFrame * 0.4) % (pb.maxX - pb.minX - 1.2));
+      const ry = pb.minY + 0.6 + ((i * 1.3) % (pb.maxY - pb.minY - 1.2));
+      const rp = gridToIso(rx, ry, -4.5);
+      ctx.fillRect(Math.round(rp.x), Math.round(rp.y), 5, 1);
+    }
+    // Tangga kolam stainless
+    for (const lx of [28.2, 28.9]) {
+      const top = gridToIso(lx, pb.minY + 0.05, 5);
+      const bot = gridToIso(lx, pb.minY + 0.05, -5);
       drawPixelLine(ctx, top.x, top.y, bot.x, bot.y, '#e2e8f0');
     }
     for (const lz of [2, -1, -4]) {
-      const a = gridToIso(23.2, 25.05, lz);
-      const b = gridToIso(23.9, 25.05, lz);
+      const a = gridToIso(28.2, pb.minY + 0.05, lz);
+      const b = gridToIso(28.9, pb.minY + 0.05, lz);
       drawPixelLine(ctx, a.x, a.y, b.x, b.y, '#ffffff');
     }
     if (atmosphere.poolSunSparkle) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       for (let i = 0; i < 8; i++) {
-        const sgx = 22 + ((i * 2.1 + Math.floor(timeSec * 2)) % 8);
-        const sgy = 26 + ((i * 1.7) % 5);
+        const sgx = pb.minX + 0.8 + ((i * 2.1 + Math.floor(timeSec * 2)) % 6.5);
+        const sgy = pb.minY + 0.8 + ((i * 1.4) % 4.5);
         const sp = gridToIso(sgx, sgy, -4);
         ctx.fillRect(Math.round(sp.x), Math.round(sp.y), 2, 1);
       }
     }
   }
 
-  // Kolam Ikan Alami (batu alam, 4 ikan pixel berenang memutar, daun teratai, & dermaga kayu!)
-  const pondMid = gridToIso(38.0, 29.5, 0);
+  // Kolam Ikan Alami (sisi kiri outdoor: 10.2..18.2, 36.2..40.0 — 4 SISI JALAN TERBUKA!)
+  const wb = FISH_POND_PROP.waterBounds;
+  const pondMid = gridToIso((wb.minX + wb.maxX) / 2, (wb.minY + wb.maxY) / 2, 0);
   if (
-    pondMid.x >= camX - 200 &&
-    pondMid.x <= camX + viewW + 200 &&
-    pondMid.y >= camY - 130 &&
-    pondMid.y <= camY + viewH + 130
+    pondMid.x >= camX - 220 &&
+    pondMid.x <= camX + viewW + 220 &&
+    pondMid.y >= camY - 140 &&
+    pondMid.y <= camY + viewH + 140
   ) {
-    const wb = FISH_POND_PROP.waterBounds;
     const rimPoly = [
       gridToIso(wb.minX - 0.25, wb.minY - 0.25, 0.5),
       gridToIso(wb.maxX + 0.25, wb.minY - 0.25, 0.5),
@@ -2509,30 +2597,21 @@ export function renderApartmentWorldFrame(
     fillCrispPolygon(ctx, waterPoly, '#0f766e');
     fillCrispPolygon(
       ctx,
-      [
-        gridToIso(wb.minX, wb.minY, 0.5),
-        gridToIso(wb.maxX, wb.minY, 0.5),
-        gridToIso(wb.maxX, wb.minY, -3),
-        gridToIso(wb.minX, wb.minY, -3),
-      ],
+      [gridToIso(wb.minX, wb.minY, 0.5), gridToIso(wb.maxX, wb.minY, 0.5), gridToIso(wb.maxX, wb.minY, -3), gridToIso(wb.minX, wb.minY, -3)],
       '#57534e'
     );
     fillCrispPolygon(
       ctx,
-      [
-        gridToIso(wb.minX, wb.minY, 0.5),
-        gridToIso(wb.minX, wb.maxY, 0.5),
-        gridToIso(wb.minX, wb.maxY, -3),
-        gridToIso(wb.minX, wb.minY, -3),
-      ],
+      [gridToIso(wb.minX, wb.minY, 0.5), gridToIso(wb.minX, wb.maxY, 0.5), gridToIso(wb.minX, wb.maxY, -3), gridToIso(wb.minX, wb.minY, -3)],
       '#44403c'
     );
 
+    // 4 Ikan pixel berenang memutar di dalam air jernih!
     const fishSpecs = [
-      { cx: 37.6, cy: 28.0, rx: 1.1, ry: 0.9, spd: 0.75, ph: 0, col: '#fb923c' },
-      { cx: 38.6, cy: 30.8, rx: 1.0, ry: 0.85, spd: -0.62, ph: 1.8, col: '#facc15' },
-      { cx: 37.1, cy: 30.6, rx: 0.85, ry: 1.1, spd: 0.55, ph: 3.1, col: '#94a3b8' },
-      { cx: 39.0, cy: 27.9, rx: 0.75, ry: 0.8, spd: -0.82, ph: 4.5, col: '#f87171' },
+      { cx: 12.6, cy: 37.8, rx: 1.5, ry: 0.9, spd: 0.72, ph: 0, col: '#fb923c' },
+      { cx: 15.6, cy: 38.4, rx: 1.4, ry: 0.8, spd: -0.62, ph: 1.8, col: '#facc15' },
+      { cx: 13.8, cy: 38.6, rx: 1.6, ry: 0.75, spd: 0.55, ph: 3.1, col: '#94a3b8' },
+      { cx: 16.0, cy: 37.5, rx: 1.1, ry: 0.7, spd: -0.82, ph: 4.5, col: '#f87171' },
     ];
     for (const fs of fishSpecs) {
       const ang = timeSec * fs.spd + fs.ph;
@@ -2550,17 +2629,19 @@ export function renderApartmentWorldFrame(
     }
 
     ctx.fillStyle = 'rgba(153, 246, 228, 0.45)';
-    for (let r = 0; r < 5; r++) {
-      const rx = wb.minX + 0.7 + ((r * 1.15 + waterFrame * 0.3) % 3.2);
-      const ry = wb.minY + 0.8 + ((r * 1.4) % 4.8);
+    for (let r = 0; r < 6; r++) {
+      const rx = wb.minX + 0.7 + ((r * 1.35 + waterFrame * 0.35) % 6.4);
+      const ry = wb.minY + 0.6 + ((r * 0.9) % 2.6);
       const rp = gridToIso(rx, ry, -3);
       ctx.fillRect(Math.round(rp.x), Math.round(rp.y), 4, 1);
     }
 
+    // 4 Daun Teratai & Bunga Lotus
     for (const [lx, ly, hasFlower] of [
-      [36.7, 27.1, true],
-      [39.3, 31.6, true],
-      [39.1, 29.2, false],
+      [11.4, 37.0, true],
+      [17.0, 39.1, true],
+      [16.8, 37.1, false],
+      [12.0, 39.2, false],
     ] as const) {
       const lp = gridToIso(lx, ly, -2.6);
       const x = Math.round(lp.x);
@@ -2576,61 +2657,42 @@ export function renderApartmentWorldFrame(
         ctx.fillRect(x, y - 3, 1, 1);
       }
     }
-
-    const pf = FISH_POND_PROP.pierFootprint;
-    drawIsoBox(ctx, {
-      gx: pf.minX,
-      gy: pf.minY,
-      gz: 0,
-      dw: pf.maxX - pf.minX + 0.45,
-      dd: pf.maxY - pf.minY,
-      dh: 2.5,
-      topColor: '#b57c4e',
-      leftColor: '#8d5b3c',
-      rightColor: '#5c3822',
-      shadowAlpha: 0.22,
-    });
-    for (let k = 0; k < 4; k++) {
-      const px0 = gridToIso(pf.minX + 0.1, pf.minY + 0.35 + k * 0.4, 2.6);
-      const px1 = gridToIso(pf.maxX + 0.35, pf.minY + 0.35 + k * 0.4, 2.6);
-      drawPixelLine(ctx, px0.x, px0.y, px1.x, px1.y, '#6b432b');
-    }
   }
 
-  // Karpet Ruang Tengah & 8 Keset Pintu Warna Jurusan
-  const loungeMid = gridToIso(20, 15, 0);
+  // Karpet Ruang Tengah & Keset Pintu
+  const loungeMid = gridToIso(23, 16, 0);
   if (
-    loungeMid.x >= camX - 360 &&
-    loungeMid.x <= camX + viewW + 360 &&
-    loungeMid.y >= camY - 220 &&
-    loungeMid.y <= camY + viewH + 220
+    loungeMid.x >= camX - 420 &&
+    loungeMid.x <= camX + viewW + 420 &&
+    loungeMid.y >= camY - 260 &&
+    loungeMid.y <= camY + viewH + 260
   ) {
     const rOut = [
-      gridToIso(14.0, 12.9),
-      gridToIso(23.0, 12.9),
-      gridToIso(23.0, 18.0),
-      gridToIso(14.0, 18.0),
+      gridToIso(16.5, 12.8),
+      gridToIso(28.5, 12.8),
+      gridToIso(28.5, 18.0),
+      gridToIso(16.5, 18.0),
     ];
     fillCrispPolygon(ctx, rOut, '#873d45');
     strokeCrispPolygon(ctx, rOut, ISO_OUTLINE);
     const rIn = [
-      gridToIso(14.4, 13.3),
-      gridToIso(22.6, 13.3),
-      gridToIso(22.6, 17.6),
-      gridToIso(14.4, 17.6),
+      gridToIso(16.9, 13.2),
+      gridToIso(28.1, 13.2),
+      gridToIso(28.1, 17.6),
+      gridToIso(16.9, 17.6),
     ];
     fillCrispPolygon(ctx, rIn, '#d68d65');
     strokeCrispPolygon(ctx, rIn, '#f7dbb2');
 
     const mats: Array<[SlotId, number, number, number, number]> = [
-      ['ilkom_1', 11.7, 9.68, 13.3, 10.32],
-      ['ilkom_2', 16.7, 9.68, 18.3, 10.32],
-      ['ilkom_3', 21.7, 9.68, 23.3, 10.32],
-      ['kedokteran', 26.7, 9.68, 28.3, 10.32],
-      ['biologi', 9.68, 11.7, 10.32, 13.3],
-      ['farmasi', 9.68, 16.7, 10.32, 18.3],
-      ['geografi', 29.68, 11.7, 30.32, 13.3],
-      ['bahasa_inggris', 29.68, 16.7, 30.32, 18.3],
+      ['ilkom_1', 13.1, 9.68, 14.9, 10.32],
+      ['ilkom_2', 19.1, 9.68, 20.9, 10.32],
+      ['ilkom_3', 25.1, 9.68, 26.9, 10.32],
+      ['kedokteran', 31.1, 9.68, 32.9, 10.32],
+      ['biologi', 10.68, 11.6, 11.32, 13.4],
+      ['farmasi', 10.68, 16.6, 11.32, 18.4],
+      ['geografi', 34.68, 11.6, 35.32, 13.4],
+      ['bahasa_inggris', 34.68, 16.6, 35.32, 18.4],
     ];
     for (const [sid, x0, y0, x1, y1] of mats) {
       const mPoly = [gridToIso(x0, y0), gridToIso(x1, y0), gridToIso(x1, y1), gridToIso(x0, y1)];
@@ -2638,9 +2700,9 @@ export function renderApartmentWorldFrame(
       strokeCrispPolygon(ctx, mPoly, ISO_OUTLINE);
     }
     for (const [col, x0, y0, x1, y1] of [
-      ['#fbbf24', 11.8, 19.72, 13.2, 20.28],
-      ['#7dd3fc', 26.2, 19.72, 27.8, 20.28],
-      ['#38bdf8', 26.3, 21.85, 27.9, 22.85],
+      ['#7dd3fc', 12.1, 19.72, 13.9, 20.28], // Pintu Kamar Mandi
+      ['#38bdf8', 11.2, 22.0, 13.2, 23.4], // Keset dalam Kamar Mandi
+      ['#fbbf24', 24.0, 19.72, 27.0, 20.28], // Keset Archway Dapur & Ruang Makan
     ] as const) {
       const mPoly = [gridToIso(x0, y0), gridToIso(x1, y0), gridToIso(x1, y1), gridToIso(x0, y1)];
       fillCrispPolygon(ctx, mPoly, col);
@@ -2648,7 +2710,6 @@ export function renderApartmentWorldFrame(
     }
   }
 
-  // Highlight objek hover/dekat & Click-to-Move marker
   if (highlightBox) {
     const b = highlightBox.box;
     const poly = [
@@ -2681,7 +2742,7 @@ export function renderApartmentWorldFrame(
   }
 
   // =====================================================================
-  // LAYER 2: FURNITUR DUDUK & RANJANG DASAR (SELALU DI BAWAH KARAKTER!)
+  // LAYER 2: FURNITUR DUDUK (TERMASUK 8 KURSI MAKAN) & RANJANG DASAR
   // =====================================================================
   const occupiedBeds = new Set<SlotId>();
   const sleepingPlayers: Array<{ player: RenderablePlayer; bed: BedSpot }> = [];
@@ -2705,9 +2766,7 @@ export function renderApartmentWorldFrame(
       const d2 = Math.hypot(p.renderGx - SHOWER_BOOTHS[1].standSpot.gx, p.renderGy - SHOWER_BOOTHS[1].standSpot.gy);
       activeShowerIds.add(d1 <= d2 ? 'shower_1' : 'shower_2');
     }
-    if ((p.hygiene ?? 85) < 25) {
-      dirtyPlayers.push(p);
-    }
+    if ((p.hygiene ?? 85) < 25) dirtyPlayers.push(p);
   }
 
   renderLayer2SeatsAndBeds(
@@ -2722,7 +2781,7 @@ export function renderApartmentWorldFrame(
   );
 
   // =====================================================================
-  // LAYER 3: Y-SORTED STANDING OBJECTS & CHARACTERS (DETERMINISTIC)
+  // LAYER 3: Y-SORTED STANDING OBJECTS, MEJA MAKAN 8 PIRING, & KARAKTER
   // =====================================================================
   const activeStationIds = new Set<SlotId>();
   for (const act of activeInteractions) {
@@ -2745,7 +2804,7 @@ export function renderApartmentWorldFrame(
   );
   const spriteProvider = getChibiSpriteProvider();
 
-  // Masukkan 3 Ekor Ayam Pixel Chibi (Kandang Ayam) ke Layer 3 Y-Sorted!
+  // 3 Ekor Ayam Pixel Chibi (Kandang Ayam)
   for (const ch of chickens) {
     const chIso = gridToIso(ch.renderGx, ch.renderGy, 0);
     if (
@@ -2761,29 +2820,19 @@ export function renderApartmentWorldFrame(
     const halfCh = 0.16;
     drawables.push({
       id: `chicken_${ch.id}`,
-      box: {
-        minX: ch.renderGx - halfCh,
-        maxX: ch.renderGx + halfCh,
-        minY: ch.renderGy - halfCh,
-        maxY: ch.renderGy + halfCh,
-      },
+      box: { minX: ch.renderGx - halfCh, maxX: ch.renderGx + halfCh, minY: ch.renderGy - halfCh, maxY: ch.renderGy + halfCh },
       depthKey: ch.renderGx + ch.renderGy + 0.03,
       draw: (c) => {
         c.fillStyle = 'rgba(18, 10, 24, 0.34)';
         c.fillRect(cx - 4, cy - 1, 8, 2.5);
         const rate = ch.state === 'walk' ? 6.5 : ch.state === 'peck' ? 3.8 : 1.5;
-        const sprite = getChickenSpriteFrame(
-          ch.colorTheme,
-          ch.state,
-          ch.direction,
-          Math.floor(ch.animTime * rate)
-        );
+        const sprite = getChickenSpriteFrame(ch.colorTheme, ch.state, ch.direction, Math.floor(ch.animTime * rate));
         c.drawImage(sprite, cx - CHICKEN_SPRITE_SIZE / 2, cy - CHICKEN_SPRITE_SIZE + 3);
       },
     });
   }
 
-  // Masukkan 2 Kucing AI Apartemen (Mochi & Oreo) ke Layer 3 Y-Sorted!
+  // 2 Kucing AI Apartemen (Mochi & Oreo)
   for (const cat of cats) {
     const onSeatOrBed = cat.state === 'sleep';
     const elevation = onSeatOrBed ? 7 : 0;
@@ -2802,12 +2851,7 @@ export function renderApartmentWorldFrame(
     const halfCat = 0.18;
     drawables.push({
       id: `cat_${cat.id}`,
-      box: {
-        minX: cat.renderGx - halfCat,
-        maxX: cat.renderGx + halfCat,
-        minY: cat.renderGy - halfCat,
-        maxY: cat.renderGy + halfCat,
-      },
+      box: { minX: cat.renderGx - halfCat, maxX: cat.renderGx + halfCat, minY: cat.renderGy - halfCat, maxY: cat.renderGy + halfCat },
       depthKey: cat.renderGx + cat.renderGy + (onSeatOrBed ? 0.2 : 0.04),
       draw: (c) => {
         if (!onSeatOrBed) {
@@ -2816,21 +2860,13 @@ export function renderApartmentWorldFrame(
           c.fillRect(cx - 5 * shScale, cy - 1.5 * shScale, 10 * shScale, 3 * shScale);
         }
         const frameRate = cat.state === 'walk' ? 6 : cat.state === 'sleep' ? 1.4 : 2.2;
-        const sprite = getCatSpriteFrame(
-          cat.colorTheme,
-          cat.state,
-          cat.direction,
-          Math.floor(cat.animTime * frameRate)
-        );
-        c.drawImage(
-          sprite,
-          cx - CAT_SPRITE_SIZE / 2,
-          cy - CAT_SPRITE_SIZE + 4 - hopZ
-        );
+        const sprite = getCatSpriteFrame(cat.colorTheme, cat.state, cat.direction, Math.floor(cat.animTime * frameRate));
+        c.drawImage(sprite, cx - CAT_SPRITE_SIZE / 2, cy - CAT_SPRITE_SIZE + 4 - hopZ);
       },
     });
   }
 
+  // Karakter Pemain (dengan sprite 16x16 pixel item asli saat memegang barang!)
   for (const p of players) {
     const sleeping = p.state === 'sleep';
     const swimming = !sleeping && (p.state === 'swim' || isInPoolWater(p.renderGx, p.renderGy));
@@ -2846,19 +2882,19 @@ export function renderApartmentWorldFrame(
       continue;
     }
 
-    // Koordinat float halus (berjalan di canvas supersampled integer subScale -> 0% getar & 100% tajam!)
     const sx = isoPos.x;
     const sy = isoPos.y;
     const jumpZ = sleeping ? 0 : Math.max(0, p.z || 0);
     const pokeShakeX = p.pokeShakeUntil > nowMs ? Math.sin(nowMs * 0.06) * 2.2 : 0;
     const isSelf = p.id === selfId;
-    const isSeatedOrSleeping =
-      sleeping || p.state === 'mode_chat' || p.state === 'mode_phone' || p.state === 'mode_relax';
+    const isSeated = p.state === 'mode_chat' || p.state === 'mode_phone' || p.state === 'mode_relax';
+    // Kursi makan belakang (gy < 22.2) JANGAN diberi depth boost melebihi meja agar kaki tetap di bawah meja & piring di depan!
+    const isBackDiningSeat = isSeated && p.renderGy < 22.15 && p.renderGx >= 26.0 && p.renderGx <= 35.0;
 
     const speakBounce = p.isSpeaking ? -Math.abs(Math.sin(timeSec * 15) * 2.4) : 0;
     p.speakBouncePx = speakBounce - jumpZ;
 
-    const halfFoot = 0.22;
+    const halfFoot = 0.2;
     drawables.push({
       id: `p_${p.id}`,
       box: {
@@ -2867,11 +2903,9 @@ export function renderApartmentWorldFrame(
         minY: p.renderGy - halfFoot,
         maxY: p.renderGy + halfFoot,
       },
-      // Berikan prioritas depth tipis (+0.18) saat duduk/tidur agar tidak pernah tertimpa sisi kursi/meja
-      depthKey: p.renderGx + p.renderGy + (isSeatedOrSleeping ? 0.18 : 0),
+      depthKey: p.renderGx + p.renderGy + (isBackDiningSeat ? 0 : isSeated || sleeping ? 0.16 : 0),
       draw: (c) => {
         if (!swimming && !sleeping) {
-          // Bayangan tetap di lantai dan sedikit mengecil saat karakter melompat!
           const sh = Math.max(0.55, 1 - jumpZ / 30);
           c.fillStyle = `rgba(18, 10, 24, ${(0.42 * sh).toFixed(2)})`;
           c.fillRect(sx - 7 * sh, sy - 2 * sh, 14 * sh, 4 * sh);
@@ -2908,22 +2942,19 @@ export function renderApartmentWorldFrame(
         const drawY = sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : 3) + speakBounce - jumpZ;
         c.drawImage(sprite, drawX, drawY);
 
-        // Jika karakter sedang membawa item jurusan, tampilkan ikon orb pixel kecil di samping tangan!
-        if (p.heldItemId && !sleeping) {
-          const itemMeta = MAJOR_GIFT_ITEMS[p.heldItemId];
-          if (itemMeta) {
-            const handSide =
-              p.direction === 'down_left' || p.direction === 'up_left' ? -10 : 10;
-            const itemBob = Math.sin(timeSec * 5) * 1.2;
-            const ix = sx + handSide + pokeShakeX;
-            const iy = sy - 12 - jumpZ + itemBob;
-            c.fillStyle = '#1b1624';
-            c.fillRect(ix - 3, iy - 3, 6, 6);
-            c.fillStyle = itemMeta.color;
-            c.fillRect(ix - 2, iy - 2, 4, 4);
-            c.fillStyle = '#ffffff';
-            c.fillRect(ix - 1, iy - 1, 1, 1);
-          }
+        // Gambar wujud sprite pixel 16x16 asli item yang dipegang di tangan karakter!
+        const heldKey = p.heldItem ?? (p.heldItemId ? (`major_${p.heldItemId}` as const) : null);
+        if (heldKey && !sleeping && p.state !== 'fishing' && p.state !== 'shower') {
+          const itemCanvas = getItemSpriteCanvas(heldKey);
+          const handSide = p.direction === 'down_left' || p.direction === 'up_left' ? -13 : 5;
+          const itemBob = Math.sin(timeSec * 5) * 1.2;
+          c.drawImage(
+            itemCanvas,
+            Math.round(sx + handSide + pokeShakeX),
+            Math.round(sy - 18 - jumpZ + itemBob),
+            12,
+            12
+          );
         }
       },
     });
@@ -2935,16 +2966,13 @@ export function renderApartmentWorldFrame(
   }
 
   // =====================================================================
-  // LAYER 4: FOREGROUND OVERLAYS (SELIMUT TIDUR, RIAK AIR, CAHAYA & SIANG-MALAM)
+  // LAYER 4: SELIMUT TIDUR, RIAK AIR, PANCING 4-SISI, LALAT, LAMPU & LIGHTMAP
   // =====================================================================
-
-  // 4A. Lapisan selimut atas menutupi badan karakter yang sedang tidur di kasur!
   for (const { player, bed } of sleepingPlayers) {
     const breath = Math.floor(player.animTime * 1.5) % 2;
     drawSleepingBlanketLayer4(ctx, bed, breath);
   }
 
-  // 4B. Lapisan riak air depan menutupi bagian bawah badan karakter yang sedang berenang!
   for (const p of swimmingPlayers) {
     const isoPos = gridToIso(p.renderGx, p.renderGy, -4);
     const sx = isoPos.x;
@@ -2964,13 +2992,21 @@ export function renderApartmentWorldFrame(
     ctx.restore();
   }
 
-  // 4B-2. Joran Pancing, Senar, & Pelampung di Kolam Ikan saat pemain memancing!
+  // Joran Pancing 4-Sisi Dinamis -> Pelampung selalu mendarat tepat di air kolam ikan di depan pemain!
   for (const p of fishingPlayers) {
-    const hand = gridToIso(p.renderGx + 0.15, p.renderGy + 0.05, 13);
-    const tip = { x: hand.x + 18, y: hand.y - 12 };
+    const bobGrid = p.fishingBobber ?? FISH_POND_PROP.bobberSpot;
+    const hand = gridToIso(p.renderGx, p.renderGy, 13);
+    const bobber = gridToIso(bobGrid.gx, bobGrid.gy, -3);
+    const dx = bobber.x - hand.x;
+    const dy = bobber.y - hand.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const tip = {
+      x: hand.x + (dx / len) * 20,
+      y: hand.y + (dy / len) * 12 - 12,
+    };
+
     const isBite = fishingBitePlayerIds.has(p.id);
     const bobOffset = isBite ? Math.sin(timeSec * 24) * 3 + 3 : Math.sin(timeSec * 3.2) * 1.4;
-    const bobber = gridToIso(FISH_POND_PROP.bobberSpot.gx, FISH_POND_PROP.bobberSpot.gy, -3);
     const bx = bobber.x;
     const by = bobber.y + bobOffset;
 
@@ -2981,7 +3017,7 @@ export function renderApartmentWorldFrame(
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(tip.x, tip.y);
-    ctx.quadraticCurveTo((tip.x + bx) / 2, Math.min(tip.y, by) + 12, bx, by);
+    ctx.quadraticCurveTo((tip.x + bx) / 2, Math.min(tip.y, by) + 10, bx, by);
     ctx.stroke();
 
     const ringR = isBite ? 5 + (Math.sin(timeSec * 16) + 1) * 3 : 3.5 + Math.sin(timeSec * 3) * 1;
@@ -3009,7 +3045,7 @@ export function renderApartmentWorldFrame(
     ctx.restore();
   }
 
-  // 4B-3. Lalat Pixel 🪰 berputar pelan di sekitar karakter yang sedang kotor (Bersih < 25%)!
+  // Lalat Pixel 🪰 berputar di sekitar karakter kotor (Bersih < 25%)
   for (const p of dirtyPlayers) {
     const pos = gridToIso(p.renderGx, p.renderGy, p.state === 'sleep' ? 6 : 0);
     for (let f = 0; f < 2; f++) {
@@ -3023,7 +3059,21 @@ export function renderApartmentWorldFrame(
     }
   }
 
-  // 4C. Lampu Gantung Teras (Warm String Lights — menyala saat Sore & Malam)
+  // Lampu Gantung Hangat di atas Meja Makan Panjang (2 pendant hangat!)
+  for (const lx of [28.3, 32.6]) {
+    const lp = gridToIso(lx, 22.8, 34);
+    if (lp.x >= camX - 30 && lp.x <= camX + viewW + 30 && lp.y >= camY - 30 && lp.y <= camY + viewH + 30) {
+      drawPixelLine(ctx, lp.x, lp.y - 12, lp.x, lp.y, '#334155');
+      ctx.fillStyle = ISO_OUTLINE;
+      ctx.fillRect(Math.round(lp.x) - 4, Math.round(lp.y) - 1, 8, 5);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(Math.round(lp.x) - 3, Math.round(lp.y), 6, 2);
+      ctx.fillStyle = atmosphere.indoorLampsActive ? '#fef08a' : '#e2e8f0';
+      ctx.fillRect(Math.round(lp.x) - 2, Math.round(lp.y) + 2, 4, 2);
+    }
+  }
+
+  // String Lights Teras Sisi Kanan (24.8..38.7, 25.8..28.9)
   const drawStringLights = (x0: number, y0: number, x1: number, y1: number) => {
     const pA = gridToIso(x0, y0, 29);
     const pB = gridToIso(x1, y1, 29);
@@ -3044,53 +3094,62 @@ export function renderApartmentWorldFrame(
       drawPixelLine(ctx, prev.x, prev.y, cur.x, cur.y, '#2d2336');
       if (i < segs) {
         ctx.fillStyle =
-          atmosphere.stringLightsIntensity > 0
-            ? i % 2 === 0
-              ? '#fef08a'
-              : '#fbbf24'
-            : '#cbd5e1';
+          atmosphere.stringLightsIntensity > 0 ? (i % 2 === 0 ? '#fef08a' : '#fbbf24') : '#cbd5e1';
         ctx.fillRect(Math.round(cur.x) - 1, Math.round(cur.y) + 1, 2, 2);
       }
       prev = cur;
     }
   };
-  drawStringLights(15.3, 20.4, 24.7, 20.4);
-  drawStringLights(15.3, 23.6, 24.7, 23.6);
-  drawStringLights(15.3, 20.4, 15.3, 23.6);
-  drawStringLights(24.7, 20.4, 24.7, 23.6);
+  drawStringLights(24.8, 25.8, 38.7, 25.8);
+  drawStringLights(24.8, 28.9, 38.7, 28.9);
+  drawStringLights(24.8, 25.8, 24.8, 28.9);
+  drawStringLights(38.7, 25.8, 38.7, 28.9);
 
   // =====================================================================
   // 4D. PENCAHAYAAN MALAM & SORE NATURAL: OFFSCREEN LIGHTMAP 2-PASS
-  //     Pass 1: Cutout Darkness (destination-out) agar warna pixel tetap cerah di bawah lampu
-  //     Pass 2: Warm Additive Glow (lighter, alpha rendah 0.12-0.22)
   // =====================================================================
   const lights: LightSource[] = [];
   const boost = atmosphere.additiveBoost;
 
-  // 1. Lampu Indoor untuk seluruh 8 kamar pribadi + 3 titik lampu hangat di Ruang Tengah
-  // Aktif saat Sore & Malam; kamar berpenghuni menyala penuh hangat, kamar kosong tetap punya ambient night light lembut!
   if (atmosphere.indoorLampsActive) {
     for (const rid of INDOOR_ROOM_IDS) {
       const dim = roomDimLevels[rid] ?? 0;
-      const occupancy = Math.max(0, Math.min(1, 1 - dim / 0.34)); // 1 = ada pemain, 0 = kosong
+      const occupancy = Math.max(0, Math.min(1, 1 - dim / 0.34));
       const b = MAP_ZONES[rid].bounds;
 
       if (rid === 'lounge') {
-        const loungePoints: Array<[number, number]> = [
-          [14.2, 14.5],
-          [20.0, 15.5],
-          [25.8, 14.8],
-        ];
-        for (const [lx, ly] of loungePoints) {
+        for (const [lx, ly] of [
+          [16.5, 14.5],
+          [23.0, 15.5],
+          [29.5, 14.8],
+        ]) {
           lights.push({
             gx: lx,
             gy: ly,
             gz: 16,
-            cutoutRadius: 88 + occupancy * 26,
-            cutoutStrength: 0.56 + occupancy * 0.4,
-            glowRadius: 72 + occupancy * 20,
-            glowRgb: [255, 210, 138], // #ffd28a hangat
+            cutoutRadius: 92 + occupancy * 26,
+            cutoutStrength: 0.58 + occupancy * 0.38,
+            glowRadius: 74 + occupancy * 20,
+            glowRgb: [255, 210, 138],
             glowAlpha: (0.09 + occupancy * 0.08) * boost,
+          });
+        }
+      } else if (rid === 'kitchen') {
+        // Lampu dapur + 2 lampu gantung hangat di atas Meja Makan 8 Kursi!
+        for (const [lx, ly] of [
+          [18.5, 22.5],
+          [28.3, 22.8],
+          [32.6, 22.8],
+        ]) {
+          lights.push({
+            gx: lx,
+            gy: ly,
+            gz: 22,
+            cutoutRadius: 84 + occupancy * 26,
+            cutoutStrength: 0.62 + occupancy * 0.36,
+            glowRadius: 72 + occupancy * 22,
+            glowRgb: [255, 212, 136],
+            glowAlpha: (0.1 + occupancy * 0.09) * boost,
           });
         }
       } else {
@@ -3100,121 +3159,39 @@ export function renderApartmentWorldFrame(
           gx: cx,
           gy: cy,
           gz: 16,
-          cutoutRadius: 62 + occupancy * 28,
+          cutoutRadius: 68 + occupancy * 28,
           cutoutStrength: 0.48 + occupancy * 0.48,
-          glowRadius: 52 + occupancy * 22,
-          glowRgb: [255, 210, 138], // #ffd28a hangat
+          glowRadius: 56 + occupancy * 22,
+          glowRgb: [255, 210, 138],
           glowAlpha: (0.07 + occupancy * 0.11) * boost,
         });
       }
     }
   }
 
-  // 2. Cahaya Properti Khas Jurusan (Monitor PC, X-Ray, Labu Farmasi, Terrarium, Lampu Baca)
+  // Cahaya Properti Khas 8 Jurusan
   lights.push(
-    {
-      gx: 11.9,
-      gy: 5.7,
-      gz: 18,
-      cutoutRadius: 42,
-      cutoutStrength: 0.72,
-      glowRadius: 40,
-      glowRgb: [56, 189, 248],
-      glowAlpha: 0.18 * boost,
-    },
-    {
-      gx: 16.3,
-      gy: 5.7,
-      gz: 18,
-      cutoutRadius: 42,
-      cutoutStrength: 0.7,
-      glowRadius: 40,
-      glowRgb: [251, 146, 60],
-      glowAlpha: 0.17 * boost,
-    },
-    {
-      gx: 21.3,
-      gy: 5.7,
-      gz: 18,
-      cutoutRadius: 44,
-      cutoutStrength: 0.72,
-      glowRadius: 42,
-      glowRgb: [192, 132, 252],
-      glowAlpha: 0.18 * boost,
-    },
-    {
-      gx: 26.2,
-      gy: 5.4,
-      gz: 28,
-      cutoutRadius: 48,
-      cutoutStrength: 0.8,
-      glowRadius: 44,
-      glowRgb: [186, 230, 253],
-      glowAlpha: 0.2 * boost,
-    },
-    {
-      gx: 5.8,
-      gy: 16.4,
-      gz: 18,
-      cutoutRadius: 40,
-      cutoutStrength: 0.72,
-      glowRadius: 36,
-      glowRgb: [45, 212, 191],
-      glowAlpha: 0.19 * boost,
-    },
-    {
-      gx: 5.76,
-      gy: 10.64,
-      gz: 16,
-      cutoutRadius: 34,
-      cutoutStrength: 0.62,
-      glowRadius: 32,
-      glowRgb: [134, 239, 172],
-      glowAlpha: 0.14 * boost,
-    },
-    {
-      gx: 34.25,
-      gy: 15.55,
-      gz: 26,
-      cutoutRadius: 56,
-      cutoutStrength: 0.85,
-      glowRadius: 50,
-      glowRgb: [255, 210, 138],
-      glowAlpha: 0.18 * boost,
-    }
+    { gx: 12.9, gy: 5.7, gz: 18, cutoutRadius: 42, cutoutStrength: 0.72, glowRadius: 40, glowRgb: [56, 189, 248], glowAlpha: 0.18 * boost },
+    { gx: 18.4, gy: 5.7, gz: 18, cutoutRadius: 42, cutoutStrength: 0.7, glowRadius: 40, glowRgb: [251, 146, 60], glowAlpha: 0.17 * boost },
+    { gx: 24.4, gy: 5.7, gz: 18, cutoutRadius: 44, cutoutStrength: 0.72, glowRadius: 42, glowRgb: [192, 132, 252], glowAlpha: 0.18 * boost },
+    { gx: 30.5, gy: 5.4, gz: 28, cutoutRadius: 48, cutoutStrength: 0.8, glowRadius: 44, glowRgb: [186, 230, 253], glowAlpha: 0.2 * boost },
+    { gx: 5.8, gy: 16.4, gz: 18, cutoutRadius: 40, cutoutStrength: 0.72, glowRadius: 36, glowRgb: [45, 212, 191], glowAlpha: 0.19 * boost },
+    { gx: 5.76, gy: 10.64, gz: 16, cutoutRadius: 34, cutoutStrength: 0.62, glowRadius: 32, glowRgb: [134, 239, 172], glowAlpha: 0.14 * boost },
+    { gx: 40.12, gy: 15.55, gz: 26, cutoutRadius: 56, cutoutStrength: 0.85, glowRadius: 50, glowRgb: [255, 210, 138], glowAlpha: 0.18 * boost }
   );
 
-  // 3. Cahaya Outdoor: Api Kompor, String Lights Teras, Lampu Taman & Jalan, Api Unggun Flicker, Kolam
   if (stoveActive) {
-    lights.push({
-      gx: 8.5,
-      gy: 20.6,
-      gz: 14,
-      cutoutRadius: 56,
-      cutoutStrength: 0.85,
-      glowRadius: 50,
-      glowRgb: [255, 160, 68],
-      glowAlpha: 0.2,
-    });
+    lights.push({ gx: 18.0, gy: 20.6, gz: 14, cutoutRadius: 56, cutoutStrength: 0.85, glowRadius: 50, glowRgb: [255, 160, 68], glowAlpha: 0.2 });
   }
 
   if (atmosphere.stringLightsIntensity > 0) {
     const si = atmosphere.stringLightsIntensity;
     for (const [sx, sy] of [
-      [17.5, 22.0],
-      [20.0, 22.0],
-      [22.5, 22.0],
+      [27.5, 27.3],
+      [31.8, 27.3],
+      [36.0, 27.3],
     ]) {
-      lights.push({
-        gx: sx,
-        gy: sy,
-        gz: 24,
-        cutoutRadius: 86,
-        cutoutStrength: 0.85 * si,
-        glowRadius: 78,
-        glowRgb: [255, 204, 118],
-        glowAlpha: 0.15 * si,
-      });
+      lights.push({ gx: sx, gy: sy, gz: 24, cutoutRadius: 90, cutoutStrength: 0.85 * si, glowRadius: 82, glowRgb: [255, 204, 118], glowAlpha: 0.15 * si });
     }
   }
 
@@ -3222,39 +3199,27 @@ export function renderApartmentWorldFrame(
     const lampStrength = atmosphere.phase === 'sore' ? 0.62 : 0.92;
     const lampAlpha = atmosphere.phase === 'sore' ? 0.12 : 0.17;
     for (const [lx, ly] of [
-      [9.4, 24.4],
-      [16.2, 26.0],
-      [9.2, 31.0],
-      [19.2, 33.4],
-      [33.2, 25.0],
-      [34.6, 26.4],
-      [34.6, 32.6],
-      [16.2, 35.0],
-      [25.2, 35.8],
+      [15.6, 26.4],
+      [6.2, 34.0],
+      [22.4, 34.4],
+      [14.2, 42.0],
+      [25.2, 39.2],
+      [36.8, 30.2],
+      [43.0, 35.5],
+      [36.8, 38.6],
       [2.5, 14.0],
-      [2.5, 25.0],
-      [43.8, 16.0],
-      [43.8, 28.0],
-      [16.0, 41.9],
-      [28.0, 41.9],
+      [2.5, 27.0],
+      [45.8, 16.0],
+      [45.8, 30.0],
+      [16.0, 44.8],
+      [32.0, 44.8],
     ]) {
-      lights.push({
-        gx: lx,
-        gy: ly,
-        gz: 28,
-        cutoutRadius: 72,
-        cutoutStrength: lampStrength,
-        glowRadius: 62,
-        glowRgb: [255, 198, 108],
-        glowAlpha: lampAlpha,
-      });
+      lights.push({ gx: lx, gy: ly, gz: 28, cutoutRadius: 74, cutoutStrength: lampStrength, glowRadius: 64, glowRgb: [255, 198, 108], glowAlpha: lampAlpha });
     }
   }
 
   if (atmosphere.campfireOn) {
-    // Flicker halus multi-frekuensi untuk radius & intensitas api unggun
-    const flickerWave =
-      Math.sin(timeSec * 9.5) * 0.55 + Math.sin(timeSec * 15.3 + 1.1) * 0.45;
+    const flickerWave = Math.sin(timeSec * 9.5) * 0.55 + Math.sin(timeSec * 15.3 + 1.1) * 0.45;
     lights.push({
       gx: CAMPFIRE_POS.gx,
       gy: CAMPFIRE_POS.gy,
@@ -3269,33 +3234,15 @@ export function renderApartmentWorldFrame(
 
   if (atmosphere.poolNightGlow) {
     for (const [px, py] of [
-      [24.2, 28.5],
-      [28.2, 28.5],
+      [28.5, 33.5],
+      [32.2, 33.5],
     ]) {
-      lights.push({
-        gx: px,
-        gy: py,
-        gz: -2,
-        cutoutRadius: 92,
-        cutoutStrength: 0.82,
-        glowRadius: 84,
-        glowRgb: [45, 212, 238],
-        glowAlpha: 0.16,
-      });
+      lights.push({ gx: px, gy: py, gz: -2, cutoutRadius: 90, cutoutStrength: 0.82, glowRadius: 82, glowRgb: [45, 212, 238], glowAlpha: 0.16 });
     }
-    lights.push({
-      gx: 38.0,
-      gy: 29.5,
-      gz: -2,
-      cutoutRadius: 76,
-      cutoutStrength: 0.65,
-      glowRadius: 68,
-      glowRgb: [45, 212, 191],
-      glowAlpha: 0.13,
-    });
+    lights.push({ gx: 14.2, gy: 38.1, gz: -2, cutoutRadius: 84, cutoutStrength: 0.65, glowRadius: 74, glowRgb: [45, 212, 191], glowAlpha: 0.13 });
   }
 
-  // --- PASS 1: Offscreen Lightmap Cutout Darkness (hanya saat Sore / Malam) ---
+  // Pass 1: Cutout Darkness
   if (atmosphere.darknessColor) {
     const lmCanvas = getLightmapCanvas(viewW, viewH);
     const lmCtx = lmCanvas.getContext('2d')!;
@@ -3327,27 +3274,19 @@ export function renderApartmentWorldFrame(
     ctx.restore();
   }
 
-  // Tint pagi / hangat lembut (bila ada)
   if (atmosphere.morningTint) {
     ctx.fillStyle = atmosphere.morningTint;
     ctx.fillRect(camX, camY, viewW, viewH);
   }
 
-  // --- PASS 2: Warm Additive Glow (globalCompositeOperation = 'lighter') ---
+  // Pass 2: Warm Additive Glow
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const l of lights) {
     if (l.glowAlpha <= 0.01) continue;
     const pt = gridToIso(l.gx, l.gy, l.gz);
     const r = l.glowRadius;
-    if (
-      pt.x < camX - r ||
-      pt.x > camX + viewW + r ||
-      pt.y < camY - r ||
-      pt.y > camY + viewH + r
-    ) {
-      continue;
-    }
+    if (pt.x < camX - r || pt.x > camX + viewW + r || pt.y < camY - r || pt.y > camY + viewH + r) continue;
     const [cr, cg, cb] = l.glowRgb;
     const g = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, r);
     g.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${l.glowAlpha.toFixed(3)})`);
@@ -3358,13 +3297,12 @@ export function renderApartmentWorldFrame(
   }
   ctx.restore();
 
-  // 4E. Efek Cuaca Hujan (rintik diagonal pixel outdoor, riak kolam, & rintik kaca jendela kamar!)
+  // 4E. Efek Cuaca Hujan
   if (weather === 'rain') {
     ctx.save();
-    // 1) Rintik hujan tipis di kaca jendela belakang 4 kamar (gy = 5.05)
     ctx.strokeStyle = 'rgba(186, 230, 253, 0.52)';
     ctx.lineWidth = 1;
-    for (const wx of [11.5, 16.5, 21.5, 26.5]) {
+    for (const wx of [14.8, 20.8, 26.8, 33.0]) {
       for (let d = 0; d < 4; d++) {
         const phase = (timeSec * 1.8 + d * 0.37 + wx * 0.13) % 1;
         const wp = gridToIso(wx + d * 0.35, 5.08, 30 - phase * 11);
@@ -3375,37 +3313,45 @@ export function renderApartmentWorldFrame(
         ctx.stroke();
       }
     }
-
-    // 2) Riak rintik kecil di permukaan air kolam renang
+    // Riak rintik hujan di Kolam Renang & Kolam Ikan
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 10; i++) {
       const cycle = (timeSec * 1.9 + i * 0.29) % 1;
-      const rx = 21.6 + ((i * 2.73) % 8.8);
-      const ry = 25.6 + ((i * 1.91) % 5.8);
+      const rx = pb.minX + 0.5 + ((i * 2.13) % (pb.maxX - pb.minX - 1));
+      const ry = pb.minY + 0.5 + ((i * 1.71) % (pb.maxY - pb.minY - 1));
       const rp = gridToIso(rx, ry, -4);
-      if (rp.x < camX - 16 || rp.x > camX + viewW + 16 || rp.y < camY - 16 || rp.y > camY + viewH + 16) {
-        continue;
+      if (rp.x >= camX - 16 && rp.x <= camX + viewW + 16 && rp.y >= camY - 16 && rp.y <= camY + viewH + 16) {
+        const rad = 1 + cycle * 4.5;
+        ctx.globalAlpha = Math.max(0, 1 - cycle);
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, rad, rad * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
       }
-      const rad = 1 + cycle * 4.5;
-      ctx.globalAlpha = Math.max(0, 1 - cycle);
-      ctx.beginPath();
-      ctx.ellipse(rp.x, rp.y, rad, rad * 0.48, 0, 0, Math.PI * 2);
-      ctx.stroke();
     }
-
-    // 3) Rintik hujan diagonal pixel di area outdoor (dilewati di dalam batas interior apartemen, dapur, & kamar mandi)
+    for (let i = 0; i < 8; i++) {
+      const cycle = (timeSec * 1.8 + i * 0.31) % 1;
+      const rx = wb.minX + 0.5 + ((i * 1.9) % (wb.maxX - wb.minX - 1));
+      const ry = wb.minY + 0.5 + ((i * 1.1) % (wb.maxY - wb.minY - 1));
+      const rp = gridToIso(rx, ry, -3);
+      if (rp.x >= camX - 16 && rp.x <= camX + viewW + 16 && rp.y >= camY - 16 && rp.y <= camY + viewH + 16) {
+        const rad = 1 + cycle * 4;
+        ctx.globalAlpha = Math.max(0, 1 - cycle);
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, rad, rad * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
     ctx.globalAlpha = 0.62;
     ctx.strokeStyle = '#bae6fd';
-    const dropCount = 72;
-    for (let i = 0; i < dropCount; i++) {
+    for (let i = 0; i < 74; i++) {
       const seed = i * 97.31;
       const sx = camX + (((seed * 13.7 - timeSec * 72) % (viewW + 40)) + (viewW + 40)) % (viewW + 40) - 20;
       const sy = camY + (((seed * 7.3 + timeSec * 195) % (viewH + 40)) + (viewH + 40)) % (viewH + 40) - 20;
       const g = isoToGrid(sx, sy);
-      const inMainApt = g.gx >= 5.1 && g.gx <= 34.9 && g.gy >= 5.1 && g.gy <= 19.9;
-      const inKitchen = g.gx >= 6.1 && g.gx <= 14.9 && g.gy >= 20.0 && g.gy <= 23.9;
-      const inBath = g.gx >= 25.1 && g.gx <= 32.9 && g.gy >= 20.0 && g.gy <= 23.7;
-      if (inMainApt || inKitchen || inBath) continue;
+      const inMainApt = g.gx >= 5.1 && g.gx <= 40.9 && g.gy >= 5.1 && g.gy <= 19.9;
+      const inBath = g.gx >= 6.1 && g.gx <= 14.9 && g.gy >= 20.0 && g.gy <= 24.9;
+      const inKitchen = g.gx >= 15.1 && g.gx <= 38.9 && g.gy >= 20.0 && g.gy <= 25.4;
+      if (inMainApt || inBath || inKitchen) continue;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx - 3, sy + 7);
@@ -3414,7 +3360,7 @@ export function renderApartmentWorldFrame(
     ctx.restore();
   }
 
-  // 4F. Seluruh Partikel & Proyektil (Zzz tidur, 8 stasiun, sosial, bantal, bara api, cipratan renang)
+  // 4F. Partikel & Proyektil (termasuk Sprite Item 16x16 Melayang saat Suapi / Beri Item!)
   particles.renderParticles(ctx);
 
   ctx.restore();

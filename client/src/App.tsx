@@ -1,11 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AvatarCustomizer } from './components/AvatarCustomizer';
-import { CookingModal, FridgeModal, SeedPickerModal } from './components/CoLivingModals';
+import {
+  CookingModal,
+  FishingRecordsModal,
+  FridgeModal,
+  InventoryModal,
+  SeedPickerModal,
+  SocialItemPickerModal,
+} from './components/CoLivingModals';
 import { HangoutCanvas, type QuickModeCommand } from './components/HangoutCanvas';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
 import { QuickModeBar } from './components/QuickModeBar';
 import { TopBar } from './components/TopBar';
-import { MAJOR_GIFT_ITEMS, pickRandomStationMessage, ROOM_STATIONS } from './config/roomLayout';
+import {
+  isNearDiningTable,
+  MAJOR_GIFT_ITEMS,
+  pickRandomStationMessage,
+  ROOM_STATIONS,
+} from './config/roomLayout';
 import { getDayNightAtmosphere } from './engine/dayNight';
 import { soundManager } from './engine/soundManager';
 import {
@@ -15,19 +27,27 @@ import {
 } from './services/discord';
 import {
   createHangoutSocket,
+  type AdminKickedEvent,
   type CatPettedEvent,
   type CatsUpdatedEvent,
   type CoLivingUpdatedEvent,
   type CoopFedEvent,
   type FishCaughtEvent,
   type HangoutSocket,
+  type InventoryFullEvent,
+  type InventoryUpdatedEvent,
   type JoinErrorEvent,
   type KitchenCookedEvent,
+  type MorningSkipEvent,
   type PlayerAteEvent,
   type PlayerAvatarUpdatedEvent,
   type PlayerChatEvent,
   type PlayerEmoteEvent,
+  type PlayerExpGainedEvent,
+  type PlayerFedFriendEvent,
+  type PlayerHeldUpdatedEvent,
   type PlayerInteractionEvent,
+  type PlayerItemGiftedEvent,
   type PlayerJumpedEvent,
   type PlayerSocialEvent,
   type PlayerSpeakingUpdatedEvent,
@@ -63,11 +83,16 @@ import type {
   CropId,
   Direction,
   FloatingEmote,
+  FloatingWorldText,
+  GameClockState,
   GiftedStatus,
+  InventoryItem,
+  ItemId,
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
   RecipeId,
+  SleepVoteState,
   SlotId,
   SocialActionKind,
   TimeOverrideMode,
@@ -82,8 +107,18 @@ interface ActiveSession {
   discordUserId?: string;
 }
 
+type CoLivingModalState =
+  | { kind: 'bag' }
+  | { kind: 'fridge' }
+  | { kind: 'stove' }
+  | { kind: 'fishing_board' }
+  | { kind: 'seed'; plotId: number }
+  | { kind: 'social_picker'; mode: 'give' | 'feed'; target: { id: string; nickname: string } }
+  | null;
+
 const CHAT_BUBBLE_DURATION_MS = 4000;
 const EMOTE_DURATION_MS = 2200;
+const FLOAT_TEXT_DURATION_MS = 2100;
 
 export default function App() {
   const [avatar, setAvatar] = useState<AvatarConfig>(() => loadSavedAvatar());
@@ -92,12 +127,14 @@ export default function App() {
   const [discordError, setDiscordError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [slotError, setSlotError] = useState<string | null>(null);
+  const [kickedMessage, setKickedMessage] = useState<string | null>(null);
   const [session, setSession] = useState<ActiveSession | null>(null);
 
   const [connected, setConnected] = useState(false);
   const [selfId, setSelfId] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerState[]>([]);
   const [occupiedSlots, setOccupiedSlots] = useState<OccupiedSlotsMap>({});
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [currentState, setCurrentState] = useState<CharacterState>('idle');
   const [zoomMode, setZoomMode] = useState<CameraZoomMode>('normal');
   const [touchControlsMode, setTouchControlsMode] = useState<TouchControlsMode>(() =>
@@ -114,12 +151,26 @@ export default function App() {
   const touchMode =
     touchControlsMode === 'auto' ? autoTouchDetected : touchControlsMode === 'on';
 
-  // Siklus Siang & Malam Real-Time (diperbarui berkala mengikuti jam perangkat lokal)
-  const [clockNow, setClockNow] = useState<Date>(() => new Date());
+  // Jam Dunia Game Server-Synced (1 menit dunia nyata = 1 jam game -> 1 detik nyata = 1 menit game!)
+  const [gameClock, setGameClock] = useState<GameClockState>(() => ({
+    gameDay: 1,
+    gameMinutes: 480,
+    syncedAt: Date.now(),
+  }));
+  const [clockTickNow, setClockTickNow] = useState<number>(() => Date.now());
   const [timeOverride, setTimeOverride] = useState<TimeOverrideMode>('auto');
+
+  const computedClock = useMemo(() => {
+    const elapsedSec = Math.max(0, Math.floor((clockTickNow - gameClock.syncedAt) / 1000));
+    const totalMins = gameClock.gameMinutes + elapsedSec;
+    const gameDay = gameClock.gameDay + Math.floor(totalMins / 1440);
+    const gameMinutes = ((totalMins % 1440) + 1440) % 1440;
+    return { gameDay, gameMinutes };
+  }, [gameClock, clockTickNow]);
+
   const atmosphere = useMemo(
-    () => getDayNightAtmosphere(clockNow, timeOverride),
-    [clockNow, timeOverride]
+    () => getDayNightAtmosphere(computedClock.gameMinutes, timeOverride, computedClock.gameDay),
+    [computedClock.gameMinutes, computedClock.gameDay, timeOverride]
   );
 
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
@@ -128,10 +179,15 @@ export default function App() {
   const [coLiving, setCoLiving] = useState<CoLivingState | null>(null);
   const [selfHunger, setSelfHunger] = useState<number>(85);
   const [selfHygiene, setSelfHygiene] = useState<number>(85);
+  const [selfLevel, setSelfLevel] = useState<number>(1);
+  const [selfExp, setSelfExp] = useState<number>(0);
+  const [sleepVote, setSleepVote] = useState<SleepVoteState | null>(null);
+  const [morningSkipBanner, setMorningSkipBanner] = useState<{
+    gameDay: number;
+    startedAt: number;
+  } | null>(null);
   const [roomNotice, setRoomNotice] = useState<string | null>(null);
-  const [activeCoLivingModal, setActiveCoLivingModal] = useState<
-    { kind: 'fridge' } | { kind: 'stove' } | { kind: 'seed'; plotId: number } | null
-  >(null);
+  const [activeCoLivingModal, setActiveCoLivingModal] = useState<CoLivingModalState>(null);
   const [cookingAnimTrigger, setCookingAnimTrigger] = useState<{
     nonce: number;
     active: boolean;
@@ -142,6 +198,15 @@ export default function App() {
   );
   const [lastSocialEvent, setLastSocialEvent] = useState<
     (PlayerSocialEvent & { nonce: number }) | null
+  >(null);
+  const [lastItemGiftedEvent, setLastItemGiftedEvent] = useState<
+    (PlayerItemGiftedEvent & { nonce: number }) | null
+  >(null);
+  const [lastFedFriendEvent, setLastFedFriendEvent] = useState<
+    (PlayerFedFriendEvent & { nonce: number }) | null
+  >(null);
+  const [lastExpEvent, setLastExpEvent] = useState<
+    (PlayerExpGainedEvent & { nonce: number }) | null
   >(null);
   const [lastCatPetEvent, setLastCatPetEvent] = useState<
     (CatPettedEvent & { nonce: number }) | null
@@ -155,6 +220,7 @@ export default function App() {
 
   const [chatBubbles, setChatBubbles] = useState<Map<string, ChatBubble>>(() => new Map());
   const [emotes, setEmotes] = useState<FloatingEmote[]>([]);
+  const [floatingTexts, setFloatingTexts] = useState<FloatingWorldText[]>([]);
   const [activeInteractions, setActiveInteractions] = useState<ActiveInteraction[]>([]);
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [quickModeCommand, setQuickModeCommand] = useState<QuickModeCommand | null>(null);
@@ -166,16 +232,39 @@ export default function App() {
   const selfHygieneRef = useRef<number>(selfHygiene);
   const lastRumbleAtRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
+  const morningTimerRef = useRef<number | null>(null);
   avatarRef.current = avatar;
   selfHungerRef.current = selfHunger;
   selfHygieneRef.current = selfHygiene;
+
+  const selfPlayer = useMemo(
+    () => players.find((p) => p.id === selfId) ?? null,
+    [players, selfId]
+  );
+  const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
+  const nearDiningTable = selfPlayer ? isNearDiningTable(selfPlayer.x, selfPlayer.y) : false;
 
   const showRoomNotice = useCallback((text: string) => {
     setRoomNotice(text);
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = window.setTimeout(() => {
       setRoomNotice(null);
-    }, 3600);
+    }, 3800);
+  }, []);
+
+  const pushFloatingText = useCallback((playerId: string, text: string, color = '#86efac') => {
+    const id = `ft_${playerId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setFloatingTexts((prev) => [
+      ...prev,
+      {
+        id,
+        playerId,
+        text,
+        color,
+        createdAt: performance.now(),
+        durationMs: FLOAT_TEXT_DURATION_MS,
+      },
+    ]);
   }, []);
 
   const syncMyStats = useCallback((nextHunger: number, nextHygiene: number) => {
@@ -220,13 +309,11 @@ export default function App() {
     []
   );
 
-  // Sinkronkan pengaturan audio (Mute, volume BGM & SFX, BGM ON/OFF) ke Web Audio SoundManager
   useEffect(() => {
     soundManager.setSettings(audioSettings);
     saveAudioSettings(audioSettings);
   }, [audioSettings]);
 
-  // Deteksi dinamis perangkat sentuh / ukuran layar mobile (termasuk rotasi)
   useEffect(() => {
     const syncTouch = () => setAutoTouchDetected(detectTouchEnvironment());
     const mq = window.matchMedia('(pointer: coarse)');
@@ -240,11 +327,11 @@ export default function App() {
     };
   }, []);
 
-  // Perbarui jam lokal real-time setiap 15 detik agar perpindahan menit/fase tepat waktu
+  // Tick jam dunia game setiap 1 detik nyata (= 1 menit game!)
   useEffect(() => {
     const id = window.setInterval(() => {
-      setClockNow(new Date());
-    }, 15000);
+      setClockTickNow(Date.now());
+    }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -280,7 +367,7 @@ export default function App() {
     };
   }, []);
 
-  // Shortcut keyboard "Z" untuk toggle kamera Normal / Close-Up
+  // Shortcut keyboard "Z" (Zoom) & "I" / "B" (Tas Pribadi) & "Escape" (Tutup modal)
   useEffect(() => {
     if (!session) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -288,15 +375,26 @@ export default function App() {
         const tag = e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
       }
-      if (e.key.toLowerCase() === 'z' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
         setZoomMode((prev) => (prev === 'normal' ? 'closeup' : 'normal'));
+      } else if (key === 'i' || key === 'b') {
+        e.preventDefault();
+        setActiveCoLivingModal((prev) => {
+          if (prev?.kind === 'bag') return null;
+          soundManager.playBagOpen();
+          return { kind: 'bag' };
+        });
+      } else if (key === 'escape') {
+        setActiveCoLivingModal(null);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [session]);
 
-  // Koneksi Socket.io real-time + sinkronisasi slot eksklusif & tidur
+  // Koneksi Socket.io / Cloudflare WS real-time
   useEffect(() => {
     if (!session) return;
 
@@ -309,7 +407,6 @@ export default function App() {
         nickname: session.nickname,
         discordUserId: session.discordUserId,
         avatar: avatarRef.current,
-        // Di Discord Activities, auto-pilih slot kosong jika slot tersimpan kebetulan terpakai
         autoPickIfTaken: session.runMode === 'discord',
       });
     };
@@ -329,16 +426,30 @@ export default function App() {
       setSession(null);
     });
 
+    socket.on('admin:kicked', (data: AdminKickedEvent) => {
+      setKickedMessage(data.message || 'Kamu telah dikeluarkan dari apartemen oleh Admin [ILKOM 1].');
+      setSession(null);
+    });
+
+    socket.on('admin:error', (data: { message?: string }) => {
+      if (data?.message) showRoomNotice(data.message);
+    });
+
     socket.on('room:state', (data: RoomStateEvent) => {
       setConnected(true);
       setJoinError(null);
       setSlotError(null);
+      setKickedMessage(null);
       setSelfId(data.selfId);
       setPlayers(data.players);
       setOccupiedSlots(data.occupiedSlots || {});
       if (data.weather) setWeather(data.weather);
       if (Array.isArray(data.cats)) setCats(data.cats);
       if (data.coLiving) setCoLiving(data.coLiving);
+      if (Array.isArray(data.inventory)) setInventory(data.inventory);
+      if (data.clock) setGameClock(data.clock);
+      if (data.sleepVote) setSleepVote(data.sleepVote);
+
       const me = data.players.find((p) => p.id === data.selfId);
       if (me) {
         setAvatar(me.avatar);
@@ -347,7 +458,121 @@ export default function App() {
         setSelfSpeaking(me.isSpeaking);
         setSelfHunger(me.hunger ?? 85);
         setSelfHygiene(me.hygiene ?? 85);
+        setSelfLevel(me.level ?? 1);
+        setSelfExp(me.exp ?? 0);
       }
+    });
+
+    socket.on('world:clock', (clock: GameClockState) => {
+      if (clock) setGameClock(clock);
+    });
+
+    socket.on('sleep:vote_status', (sv: SleepVoteState) => {
+      setSleepVote(sv);
+    });
+
+    socket.on('world:morning_skip', (data: MorningSkipEvent) => {
+      if (data.clock) setGameClock(data.clock);
+      if (data.weather) setWeather(data.weather);
+      if (data.coLiving) setCoLiving(data.coLiving);
+
+      const wokenMap = new Map(data.wokenPlayers.map((w) => [w.playerId, w]));
+      setPlayers((prev) =>
+        prev.map((p) => {
+          const w = wokenMap.get(p.id);
+          return w
+            ? { ...p, x: w.x, y: w.y, state: 'idle', sleepBedId: null, seatId: null }
+            : p;
+        })
+      );
+      if (socket.id && wokenMap.has(socket.id)) {
+        setTeleportNonce((n) => n + 1);
+      }
+
+      soundManager.playMorningRooster();
+      setMorningSkipBanner({ gameDay: data.gameDay, startedAt: Date.now() });
+      if (morningTimerRef.current) window.clearTimeout(morningTimerRef.current);
+      morningTimerRef.current = window.setTimeout(() => {
+        setMorningSkipBanner(null);
+      }, 2600);
+      showRoomNotice(`☀️ Selamat Pagi! Hari ke-${data.gameDay} (+20 EXP untuk yang ikut tidur!)`);
+    });
+
+    socket.on('inventory:updated', (data: InventoryUpdatedEvent) => {
+      if (Array.isArray(data.inventory)) {
+        setInventory(data.inventory);
+      }
+      if (data.floatText && socket.id) {
+        pushFloatingText(socket.id, data.floatText, '#86efac');
+      }
+    });
+
+    socket.on('inventory:full', (data: InventoryFullEvent) => {
+      soundManager.playBagFullBloop();
+      showRoomNotice(data.message || 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.');
+    });
+
+    socket.on('player:held_updated', (data: PlayerHeldUpdatedEvent) => {
+      setPlayers((prev) =>
+        prev.map((p) => (p.id === data.playerId ? { ...p, heldItem: data.heldItem } : p))
+      );
+    });
+
+    socket.on('player:exp_gained', (data: PlayerExpGainedEvent) => {
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.id === data.playerId ? { ...p, level: data.level, exp: data.exp } : p
+        )
+      );
+      if (data.playerId === socket.id) {
+        setSelfLevel(data.level);
+        setSelfExp(data.exp);
+      }
+      pushFloatingText(data.playerId, `+${data.amount} EXP`, '#4ade80');
+      if (data.leveledUp) {
+        pushFloatingText(data.playerId, `⭐ LEVEL ${data.level}!`, '#fde047');
+        showRoomNotice(`🎉 ${data.nickname} naik ke Level ${data.level}! ⭐`);
+      }
+      setLastExpEvent({ ...data, nonce: Date.now() + Math.random() });
+    });
+
+    socket.on('player:item_gifted', (data: PlayerItemGiftedEvent) => {
+      setLastItemGiftedEvent({ ...data, nonce: Date.now() + Math.random() });
+      if (data.toPlayerId === socket.id) {
+        showRoomNotice(`🎁 ${data.fromNickname} memberimu 1x ${data.itemName}! ${data.icon}`);
+      } else {
+        showRoomNotice(
+          `🎁 ${data.fromNickname} memberi ${data.itemName} ${data.icon} ke ${data.toNickname}`
+        );
+      }
+    });
+
+    socket.on('player:fed_friend', (data: PlayerFedFriendEvent) => {
+      setLastFedFriendEvent({ ...data, nonce: Date.now() + Math.random() });
+      if (data.isRawFish) {
+        pushPlayerBubble(data.toPlayerId, `🐟?! Ikan mentah?! 😂 (+10)`, 4200, '#fb923c');
+        showRoomNotice(
+          `😂 ${data.fromNickname} iseng menyuapi ${data.toNickname} ${data.itemName} mentah!`
+        );
+      } else {
+        pushPlayerBubble(
+          data.toPlayerId,
+          `${data.icon} Nyam! Makasih ${data.fromNickname}`,
+          3800,
+          '#fbbf24'
+        );
+        if (data.toPlayerId === socket.id) {
+          showRoomNotice(`🍽️ ${data.fromNickname} menyuapimu ${data.itemName}! ${data.icon}`);
+        } else {
+          showRoomNotice(
+            `🍽️ ${data.fromNickname} menyuapi ${data.toNickname} ${data.itemName} ${data.icon}`
+          );
+        }
+      }
+    });
+
+    socket.on('table:dish_placed', () => {
+      soundManager.playPlateClink();
     });
 
     socket.on('room:slots_updated', (data: SlotsUpdatedEvent) => {
@@ -357,7 +582,6 @@ export default function App() {
     socket.on('slot:rejected', (data: SlotRejectedEvent) => {
       setOccupiedSlots(data.occupiedSlots || {});
       setSlotError(data.message);
-      // Kembalikan avatar lokal sesuai data server
       setPlayers((prev) => {
         const me = prev.find((p) => p.id === socket.id);
         if (me) setAvatar(me.avatar);
@@ -386,6 +610,8 @@ export default function App() {
                 direction: data.direction,
                 state: data.state,
                 sleepBedId: data.sleepBedId ?? null,
+                seatId: data.seatId ?? null,
+                fishingBobber: data.fishingBobber ?? null,
               }
             : p
         )
@@ -400,12 +626,23 @@ export default function App() {
 
     socket.on('player:avatar_updated', (data: PlayerAvatarUpdatedEvent) => {
       setPlayers((prev) =>
-        prev.map((p) => (p.id === data.playerId ? { ...p, avatar: data.avatar } : p))
+        prev.map((p) =>
+          p.id === data.playerId
+            ? {
+                ...p,
+                avatar: data.avatar,
+                level: data.level ?? p.level,
+                exp: data.exp ?? p.exp,
+              }
+            : p
+        )
       );
       if (data.playerId === socket.id) {
         setSlotError(null);
         setAvatar(data.avatar);
         saveAvatar(data.avatar);
+        if (typeof data.level === 'number') setSelfLevel(data.level);
+        if (typeof data.exp === 'number') setSelfExp(data.exp);
       }
     });
 
@@ -459,7 +696,9 @@ export default function App() {
                 direction: data.direction,
                 state: data.state,
                 sleepBedId: null,
+                seatId: null,
                 heldItemId: data.heldItemId ?? data.stationId,
+                heldItem: data.heldItem ?? p.heldItem ?? null,
               }
             : p
         )
@@ -498,7 +737,6 @@ export default function App() {
     socket.on('player:social_triggered', (data: PlayerSocialEvent) => {
       setLastSocialEvent({ ...data, nonce: Date.now() + Math.random() });
 
-      // Terkena lempar bantal sedikit mengurangi kebersihan (-5)
       if (data.kind === 'pillow' && data.toPlayerId === socket.id) {
         adjustHygiene(-5);
       }
@@ -573,29 +811,32 @@ export default function App() {
         pushPlayerBubble(data.playerId, '👢 Dapat Sepatu Bot Tua 😂', 4200, '#fb923c');
       } else {
         soundManager.playFishCatch();
-        pushPlayerBubble(data.playerId, `${data.icon} Dapat ${data.label}!`, 4000, '#2dd4bf');
+        const wStr = data.weightKg ? ` (${data.weightKg.toFixed(2)} kg)` : '';
+        pushPlayerBubble(
+          data.playerId,
+          `${data.icon} Dapat ${data.label}${wStr}!${data.brokeRecord ? ' 🏆' : ''}`,
+          4200,
+          data.brokeRecord ? '#fde047' : '#2dd4bf'
+        );
       }
     });
 
     socket.on('kitchen:cooked', (data: KitchenCookedEvent) => {
-      if (data.eatImmediately) {
-        soundManager.playEatMunch();
-        pushPlayerBubble(data.playerId, `${data.icon} Nyam! ${data.recipeName}`, 3800, '#fbbf24');
-      } else {
-        pushPlayerBubble(
-          data.playerId,
-          `${data.icon} ${data.recipeName} → Kulkas!`,
-          3800,
-          '#86efac'
-        );
-      }
+      pushPlayerBubble(
+        data.playerId,
+        `${data.icon} ${data.recipeName} → Tas 🎒`,
+        3600,
+        '#fbbf24'
+      );
     });
 
     socket.on('player:ate', (data: PlayerAteEvent) => {
       soundManager.playEatMunch();
       pushPlayerBubble(
         data.playerId,
-        `${data.icon} Enak! Makasih ${data.cookedBy}`,
+        data.cookedBy === data.nickname
+          ? `${data.icon} Nyam! ${data.recipeName}`
+          : `${data.icon} Enak! Makasih ${data.cookedBy}`,
         3800,
         '#fbbf24'
       );
@@ -612,7 +853,6 @@ export default function App() {
       });
     });
 
-    // Subscribe SPEAKING_START & SPEAKING_STOP saat berada di Discord Activities
     let unsubSpeaking: (() => void) | null = null;
     if (session.runMode === 'discord' && discordSessionRef.current) {
       const dc = discordSessionRef.current;
@@ -641,17 +881,18 @@ export default function App() {
       setActiveInteractions([]);
       setIsMicSimulated(false);
       setSelfSpeaking(false);
+      setSleepVote(null);
     };
-  }, [session]);
+  }, [session, adjustHygiene, pushFloatingText, pushPlayerBubble, showRoomNotice]);
 
-  // Penurunan halus status Lapar (~1 pt / 26 dtk) & Bersih (~1 pt / 55 dtk) + tanda lapar lucu (<25%)
+  // Penurunan halus status Lapar & Bersih + tanda lapar lucu (<25%)
   useEffect(() => {
     if (!session || !connected) return;
     const hungerTimer = window.setInterval(() => {
       if (selfHungerRef.current > 0) {
         syncMyStats(selfHungerRef.current - 1, selfHygieneRef.current);
       }
-    }, 26_000);
+    }, 28_000);
 
     const hygieneTimer = window.setInterval(() => {
       if (selfHygieneRef.current > 0) {
@@ -677,6 +918,7 @@ export default function App() {
     };
   }, [session, connected, syncMyStats, pushPlayerBubble]);
 
+  // Pembersihan timer chat, emote, interaksi, floating text, & gift status
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -697,6 +939,11 @@ export default function App() {
         return alive.length === prev.length ? prev : alive;
       });
 
+      setFloatingTexts((prev) => {
+        const alive = prev.filter((f) => now - f.createdAt < f.durationMs);
+        return alive.length === prev.length ? prev : alive;
+      });
+
       setActiveInteractions((prev) => {
         const alive = prev.filter((a) => a.expiresAt > now);
         return alive.length === prev.length ? prev : alive;
@@ -713,13 +960,14 @@ export default function App() {
         }
         return changed ? next : prev;
       });
-    }, 400);
+    }, 350);
 
     return () => window.clearInterval(timer);
   }, []);
 
   const handleLocalJoin = (nickname: string, roomId: string) => {
     setJoinError(null);
+    setKickedMessage(null);
     saveLocalProfile({ nickname, roomId });
     setLocalProfile({ nickname, roomId });
     setSession({
@@ -750,16 +998,28 @@ export default function App() {
       gy: number,
       direction: Direction,
       state: CharacterState,
-      sleepBedId?: SlotId | null
+      sleepBedId?: SlotId | null,
+      seatId?: string | null,
+      fishingBobber?: { gx: number; gy: number } | null
     ) => {
       const myId = socketRef.current?.id;
       if (socketRef.current?.connected) {
-        socketRef.current.emit('player:move', { x: gx, y: gy, direction, state, sleepBedId });
+        socketRef.current.emit('player:move', {
+          x: gx,
+          y: gy,
+          direction,
+          state,
+          sleepBedId,
+          seatId,
+          fishingBobber,
+        });
       }
       if (myId) {
         setPlayers((prev) =>
           prev.map((p) =>
-            p.id === myId ? { ...p, x: gx, y: gy, direction, state, sleepBedId } : p
+            p.id === myId
+              ? { ...p, x: gx, y: gy, direction, state, sleepBedId, seatId, fishingBobber }
+              : p
           )
         );
         if (!state.startsWith('interact_')) {
@@ -816,6 +1076,19 @@ export default function App() {
     socketRef.current.emit('player:social', { kind, targetPlayerId });
   }, []);
 
+  const handleOpenSocialItemPicker = useCallback(
+    (mode: 'give' | 'feed', target: { id: string; nickname: string }) => {
+      soundManager.playUiPop();
+      setActiveCoLivingModal({ kind: 'social_picker', mode, target });
+    },
+    []
+  );
+
+  const handleAdminKick = useCallback((targetPlayerId: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('admin:kick', { targetPlayerId });
+  }, []);
+
   const handlePetCat = useCallback((catId: CatId) => {
     if (!socketRef.current?.connected) return;
     socketRef.current.emit('cat:pet', { catId });
@@ -869,7 +1142,12 @@ export default function App() {
     socketRef.current.emit('player:chat', { message });
   };
 
-  // --- Handlers Co-Living & Mini-Farming ---
+  // --- Handlers Inventory, Kulkas 2 Arah, Kompor, Meja Makan, Wastafel, Kebun, Ayam, & Kolam Ikan ---
+  const handleOpenBag = useCallback(() => {
+    soundManager.playBagOpen();
+    setActiveCoLivingModal((prev) => (prev?.kind === 'bag' ? null : { kind: 'bag' }));
+  }, []);
+
   const handleOpenFridge = useCallback(() => {
     soundManager.playFridgeOpen();
     setActiveCoLivingModal({ kind: 'fridge' });
@@ -880,9 +1158,70 @@ export default function App() {
     setActiveCoLivingModal({ kind: 'stove' });
   }, []);
 
+  const handleOpenFishingBoard = useCallback(() => {
+    soundManager.playUiPop();
+    setActiveCoLivingModal({ kind: 'fishing_board' });
+  }, []);
+
   const handleOpenSeedPicker = useCallback((plotId: number) => {
     soundManager.playUiPop();
     setActiveCoLivingModal({ kind: 'seed', plotId });
+  }, []);
+
+  const handleHoldItem = useCallback((itemId: ItemId | null) => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playTransferPop();
+    socketRef.current.emit('inventory:hold', { itemId });
+  }, []);
+
+  const handleEatInventoryItem = useCallback((itemId: ItemId) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('inventory:eat', { itemId });
+  }, []);
+
+  const handleDiscardInventoryItem = useCallback((itemId: ItemId, qty: number) => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playTransferPop();
+    socketRef.current.emit('inventory:discard', { itemId, qty });
+  }, []);
+
+  const handleFridgeDeposit = useCallback((itemId: ItemId, qty: number, all = false) => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playTransferPop();
+    socketRef.current.emit('fridge:deposit', { itemId, qty, all });
+  }, []);
+
+  const handleFridgeDepositAllRaw = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playTransferPop();
+    socketRef.current.emit('fridge:deposit_raw', {});
+  }, []);
+
+  const handleFridgeWithdraw = useCallback((itemId: ItemId, qty: number, all = false) => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playTransferPop();
+    socketRef.current.emit('fridge:withdraw', { itemId, qty, all });
+  }, []);
+
+  const handlePlaceDishOnTableFromBag = useCallback((recipeId: RecipeId) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('table:place', { recipeId, fromFridge: false });
+  }, []);
+
+  const handlePlaceDishOnTableFromFridge = useCallback((recipeId: RecipeId, dishUid: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('table:place', { recipeId, fromFridge: true, dishUid });
+  }, []);
+
+  const handleEatFromDiningTable = useCallback((slotIndex?: number) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('table:eat', { slotIndex });
+  }, []);
+
+  const handleWashSink = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playSinkWater();
+    socketRef.current.emit('sink:wash', {});
   }, []);
 
   const handlePlantPlot = useCallback(
@@ -936,10 +1275,10 @@ export default function App() {
   }, [adjustHygiene]);
 
   const handleFinishCook = useCallback(
-    (recipeId: RecipeId, eatImmediately: boolean) => {
+    (recipeId: RecipeId) => {
       setCookingAnimTrigger({ nonce: Date.now(), active: false });
       if (!socketRef.current?.connected) return;
-      socketRef.current.emit('kitchen:cook', { recipeId, eatImmediately });
+      socketRef.current.emit('kitchen:cook', { recipeId });
       adjustHygiene(-3);
     },
     [adjustHygiene]
@@ -977,6 +1316,34 @@ export default function App() {
   if (!session) {
     return (
       <>
+        {kickedMessage && (
+          <div className="modal-backdrop">
+            <div className="pixel-card modal-sheet kicked-modal" role="alertdialog" aria-label="Dikeluarkan oleh Admin">
+              <div className="kicked-icon">👑🚪</div>
+              <h2>Dikeluarkan dari Apartemen</h2>
+              <p>{kickedMessage}</p>
+              <button
+                type="button"
+                className="pixel-btn primary"
+                onClick={() => {
+                  setKickedMessage(null);
+                  if (discordSessionRef.current) {
+                    const dc = discordSessionRef.current;
+                    setSession({
+                      runMode: 'discord',
+                      roomId: dc.roomId,
+                      nickname: dc.nickname,
+                      discordUserId: dc.userId,
+                    });
+                  }
+                }}
+              >
+                Kembali ke Pilih Slot
+              </button>
+            </div>
+          </div>
+        )}
+
         <LocalLoginScreen
           initialNickname={localProfile.nickname}
           initialRoomId={localProfile.roomId}
@@ -1014,6 +1381,9 @@ export default function App() {
         selfId={selfId}
         selfHunger={selfHunger}
         selfHygiene={selfHygiene}
+        selfLevel={selfLevel}
+        selfExp={selfExp}
+        isAdmin={isAdmin}
         zoomMode={zoomMode}
         touchMode={touchMode}
         touchControlsMode={touchControlsMode}
@@ -1024,6 +1394,7 @@ export default function App() {
         audioSettings={audioSettings}
         isMicSimulated={isMicSimulated}
         selfSpeaking={selfSpeaking}
+        onAdminKick={handleAdminKick}
         onChangeTimeOverride={setTimeOverride}
         onChangeTouchControlsMode={handleChangeTouchControlsMode}
         onChangeAudioSettings={handleChangeAudioSettings}
@@ -1044,10 +1415,13 @@ export default function App() {
         players={players}
         cats={cats}
         coLiving={coLiving}
+        inventory={inventory}
         selfId={selfId}
+        isAdmin={isAdmin}
         chatBubbles={chatBubbles}
         giftedStatuses={giftedStatuses}
         emotes={emotes}
+        floatingTexts={floatingTexts}
         activeInteractions={activeInteractions}
         atmosphere={atmosphere}
         weather={weather}
@@ -1059,21 +1433,32 @@ export default function App() {
         cookingAnimTrigger={cookingAnimTrigger}
         lastJumpEvent={lastJumpEvent}
         lastSocialEvent={lastSocialEvent}
+        lastItemGiftedEvent={lastItemGiftedEvent}
+        lastFedFriendEvent={lastFedFriendEvent}
+        lastExpEvent={lastExpEvent}
         lastCatPetEvent={lastCatPetEvent}
         lastCoopFedEvent={lastCoopFedEvent}
         lastFishCaughtEvent={lastFishCaughtEvent}
+        sleepVote={sleepVote}
+        morningSkipBanner={morningSkipBanner}
         roomNotice={roomNotice}
         onLocalMove={handleLocalMove}
         onLocalStateChange={handleLocalStateChange}
         onLocalJump={handleLocalJump}
         onTriggerInteract={handleTriggerInteract}
         onTriggerSocial={handleTriggerSocial}
+        onOpenSocialItemPicker={handleOpenSocialItemPicker}
+        onAdminKick={handleAdminKick}
         onPetCat={handlePetCat}
         onToggleWeather={handleToggleWeather}
         onToggleBgm={handleToggleBgm}
         onSendEmote={handleSendEmote}
         onOpenFridge={handleOpenFridge}
         onOpenStove={handleOpenStove}
+        onWashSink={handleWashSink}
+        onEatDiningTable={handleEatFromDiningTable}
+        onPlaceHeldOnTable={handlePlaceDishOnTableFromBag}
+        onOpenFishingBoard={handleOpenFishingBoard}
         onOpenSeedPicker={handleOpenSeedPicker}
         onWaterPlot={handleWaterPlot}
         onHarvestPlot={handleHarvestPlot}
@@ -1083,21 +1468,51 @@ export default function App() {
         onShowerComplete={handleShowerComplete}
       />
 
+      {activeCoLivingModal?.kind === 'bag' && (
+        <InventoryModal
+          inventory={inventory}
+          heldItem={selfPlayer?.heldItem ?? null}
+          nearDiningTable={nearDiningTable}
+          selfHunger={selfHunger}
+          onHold={handleHoldItem}
+          onEat={handleEatInventoryItem}
+          onPlaceOnTable={handlePlaceDishOnTableFromBag}
+          onDiscard={handleDiscardInventoryItem}
+          onClose={() => setActiveCoLivingModal(null)}
+        />
+      )}
+
       {activeCoLivingModal?.kind === 'fridge' && coLiving && (
         <FridgeModal
+          inventory={inventory}
           fridge={coLiving.fridge}
           selfHunger={selfHunger}
+          nearDiningTable={nearDiningTable}
+          onDeposit={handleFridgeDeposit}
+          onDepositAllRaw={handleFridgeDepositAllRaw}
+          onWithdraw={handleFridgeWithdraw}
           onEatDish={handleEatFridgeDish}
+          onPlaceFridgeDishOnTable={handlePlaceDishOnTableFromFridge}
           onClose={() => setActiveCoLivingModal(null)}
         />
       )}
 
       {activeCoLivingModal?.kind === 'stove' && coLiving && (
         <CookingModal
+          inventory={inventory}
           fridge={coLiving.fridge}
           onStartCookingAnim={() => setCookingAnimTrigger({ nonce: Date.now(), active: true })}
           onCancelCookingAnim={() => setCookingAnimTrigger({ nonce: Date.now(), active: false })}
           onFinishCook={handleFinishCook}
+          onEatFromBag={handleEatInventoryItem}
+          onPlaceOnTableFromBag={handlePlaceDishOnTableFromBag}
+          onClose={() => setActiveCoLivingModal(null)}
+        />
+      )}
+
+      {activeCoLivingModal?.kind === 'fishing_board' && coLiving && (
+        <FishingRecordsModal
+          records={coLiving.fishingRecords ?? []}
           onClose={() => setActiveCoLivingModal(null)}
         />
       )}
@@ -1110,9 +1525,34 @@ export default function App() {
         />
       )}
 
+      {activeCoLivingModal?.kind === 'social_picker' && (
+        <SocialItemPickerModal
+          mode={activeCoLivingModal.mode}
+          targetNickname={activeCoLivingModal.target.nickname}
+          inventory={inventory}
+          onPickItem={(itemId) => {
+            if (!socketRef.current?.connected) return;
+            if (activeCoLivingModal.mode === 'feed') {
+              socketRef.current.emit('player:feed_player', {
+                targetPlayerId: activeCoLivingModal.target.id,
+                itemId,
+              });
+            } else {
+              socketRef.current.emit('player:give_item', {
+                targetPlayerId: activeCoLivingModal.target.id,
+                itemId,
+              });
+            }
+          }}
+          onClose={() => setActiveCoLivingModal(null)}
+        />
+      )}
+
       <QuickModeBar
         currentState={currentState}
         touchMode={touchMode}
+        inventoryCount={inventory.length}
+        onOpenBag={handleOpenBag}
         onSelectMode={handleSelectQuickMode}
         onSendEmote={handleSendEmote}
         onSendChat={handleSendChat}

@@ -19,6 +19,9 @@ interface TopBarProps {
   selfId: string | null;
   selfHunger: number;
   selfHygiene: number;
+  selfLevel: number;
+  selfExp: number;
+  isAdmin: boolean;
   zoomMode: CameraZoomMode;
   touchMode: boolean;
   touchControlsMode: TouchControlsMode;
@@ -29,6 +32,7 @@ interface TopBarProps {
   audioSettings: AudioSettings;
   isMicSimulated: boolean;
   selfSpeaking: boolean;
+  onAdminKick: (targetPlayerId: string) => void;
   onChangeTimeOverride: (mode: TimeOverrideMode) => void;
   onChangeTouchControlsMode: (mode: TouchControlsMode) => void;
   onChangeAudioSettings: (patch: Partial<AudioSettings>) => void;
@@ -46,7 +50,7 @@ const STATE_LABEL: Record<PlayerState['state'], string> = {
   walk: 'Jalan',
   swim: 'Berenang 🏊',
   sleep: 'Tidur 💤',
-  mode_chat: 'Ngobrol',
+  mode_chat: 'Duduk',
   mode_phone: 'Main HP',
   mode_relax: 'Santai ☀️',
   cooking: 'Masak 🍳',
@@ -63,11 +67,11 @@ const STATE_LABEL: Record<PlayerState['state'], string> = {
 };
 
 const TIME_OPTIONS: { id: TimeOverrideMode; label: string; icon: string }[] = [
-  { id: 'auto', label: 'Auto (Real-Time)', icon: '🕒' },
-  { id: 'pagi', label: 'Pagi (06–11)', icon: '🌤️' },
-  { id: 'siang', label: 'Siang (11–16)', icon: '☀️' },
-  { id: 'sore', label: 'Sore (16–18:30)', icon: '🌅' },
-  { id: 'malam', label: 'Malam (18:30–06)', icon: '🌙' },
+  { id: 'auto', label: 'Auto (Jam Server)', icon: '🕒' },
+  { id: 'pagi', label: 'Preview Pagi (08:00)', icon: '🌤️' },
+  { id: 'siang', label: 'Preview Siang (13:00)', icon: '☀️' },
+  { id: 'sore', label: 'Preview Sore (17:15)', icon: '🌅' },
+  { id: 'malam', label: 'Preview Malam (21:00)', icon: '🌙' },
 ];
 
 const TOUCH_OPTIONS: { id: TouchControlsMode; label: string }[] = [
@@ -84,6 +88,9 @@ export function TopBar({
   selfId,
   selfHunger,
   selfHygiene,
+  selfLevel,
+  selfExp,
+  isAdmin,
   zoomMode,
   touchMode,
   touchControlsMode,
@@ -94,6 +101,7 @@ export function TopBar({
   audioSettings,
   isMicSimulated,
   selfSpeaking,
+  onAdminKick,
   onChangeTimeOverride,
   onChangeTouchControlsMode,
   onChangeAudioSettings,
@@ -107,6 +115,12 @@ export function TopBar({
 }: TopBarProps) {
   const [showRoster, setShowRoster] = useState(false);
   const [showTimeMenu, setShowTimeMenu] = useState(false);
+  const [showAdminMenu, setShowAdminMenu] = useState(false);
+
+  const expNeeded = Math.max(100, selfLevel * 100);
+  const expPct = Math.max(0, Math.min(100, Math.round((selfExp / expNeeded) * 100)));
+  const canOverrideTime = isAdmin || runMode === 'local';
+  const kickablePlayers = players.filter((p) => p.id !== selfId);
 
   return (
     <header className={`top-bar ${touchMode ? 'mobile-compact' : ''}`}>
@@ -129,6 +143,7 @@ export function TopBar({
             onClick={() => {
               setShowRoster((prev) => !prev);
               setShowTimeMenu(false);
+              setShowAdminMenu(false);
               onCloseSettings();
             }}
           >
@@ -141,6 +156,7 @@ export function TopBar({
               <ul className="roster-list">
                 {players.map((p) => {
                   const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                  const pIsAdmin = p.avatar.slot === 'ilkom_1';
                   return (
                     <li key={p.id} className="roster-item">
                       <span
@@ -151,14 +167,26 @@ export function TopBar({
                           borderColor: slotMeta.color,
                         }}
                       >
+                        {pIsAdmin ? '👑 ' : ''}
                         {slotMeta.badge}
                       </span>
                       <span className="roster-name">
                         {p.nickname}
                         {p.id === selfId ? ' (Kamu)' : ''}
                       </span>
+                      <span className="roster-lv">Lv.{p.level ?? 1}</span>
                       {p.isSpeaking && <span className="roster-mic">🎙️</span>}
                       <span className="roster-state">{STATE_LABEL[p.state]}</span>
+                      {isAdmin && p.id !== selfId && (
+                        <button
+                          type="button"
+                          className="pixel-btn danger compact tiny-btn"
+                          onClick={() => onAdminKick(p.id)}
+                          title={`Keluarkan ${p.nickname} dari ruangan`}
+                        >
+                          🚪
+                        </button>
+                      )}
                     </li>
                   );
                 })}
@@ -167,18 +195,26 @@ export function TopBar({
           )}
         </div>
 
-        {/* Jam Real-Time & Switcher Preview Siang-Malam */}
+        {/* Jam Dunia Game Server (1 Menit Nyata = 1 Jam Game) */}
         <div className="roster-anchor">
           <button
             type="button"
             className={`pixel-btn compact clock-pill ${timeOverride !== 'auto' ? 'override-active' : 'ghost'}`}
             onClick={() => {
+              if (!canOverrideTime) return;
               setShowTimeMenu((prev) => !prev);
               setShowRoster(false);
+              setShowAdminMenu(false);
               onCloseSettings();
             }}
-            title="Waktu lokal & penguji siklus Siang-Malam"
+            title={
+              canOverrideTime
+                ? 'Jam Dunia Game (1 mnt nyata = 1 jam game) • Klik untuk preview fase'
+                : 'Jam Dunia Game tersinkronisasi server (1 mnt nyata = 1 jam game)'
+            }
           >
+            <span className="clock-day-tag">Hari {atmosphere.gameDay}</span>
+            <span>•</span>
             <span>{weather === 'rain' ? '🌧️' : atmosphere.icon}</span>
             <strong>{atmosphere.timeText}</strong>
             {!touchMode && (
@@ -188,9 +224,9 @@ export function TopBar({
             )}
           </button>
 
-          {showTimeMenu && (
+          {showTimeMenu && canOverrideTime && (
             <div className="time-popover pixel-card">
-              <div className="roster-header">SIKLUS SIANG &amp; MALAM</div>
+              <div className="roster-header">PREVIEW WAKTU ({isAdmin ? '👑 ADMIN' : 'LOCAL DEV'})</div>
               <div className="time-option-list">
                 {TIME_OPTIONS.map((opt) => (
                   <button
@@ -211,11 +247,21 @@ export function TopBar({
           )}
         </div>
 
-        {/* 2 Bar Status Kompak: Lapar & Bersih */}
-        <div className="vital-bars-group" aria-label="Status Lapar dan Bersih">
+        {/* Bar Status Kompak: Level/EXP + Lapar + Bersih */}
+        <div className="vital-bars-group" aria-label="Level, EXP, Lapar, dan Bersih">
+          <div
+            className="vital-pill level-pill"
+            title={`Level ${selfLevel} • EXP ${selfExp}/${expNeeded} (Naik level dengan berkebun, mancing, masak, & aktivitas bareng!)`}
+          >
+            <span className="level-badge-text">Lv.{selfLevel}</span>
+            <span className="vital-track exp-track">
+              <span className="vital-fill exp" style={{ width: `${expPct}%` }} />
+            </span>
+          </div>
+
           <div
             className={`vital-pill ${selfHunger < 25 ? 'low' : ''}`}
-            title={`Lapar: ${selfHunger}% — Masak atau ambil makanan di Kulkas Dapur Bersama`}
+            title={`Lapar: ${selfHunger}% — Masak di Kompor, makan dari Meja Makan, atau ambil di Kulkas`}
           >
             <span className="vital-icon">🍗</span>
             <span className="vital-track">
@@ -226,9 +272,10 @@ export function TopBar({
             </span>
             {!touchMode && <span className="vital-val">{selfHunger}</span>}
           </div>
+
           <div
             className={`vital-pill ${selfHygiene < 25 ? 'low dirty' : ''}`}
-            title={`Bersih: ${selfHygiene}% — Mandi di Shower Kamar Mandi Bersama`}
+            title={`Bersih: ${selfHygiene}% — Mandi di Shower Kamar Mandi atau cuci tangan di Wastafel Dapur`}
           >
             <span className="vital-icon">🧼</span>
             <span className="vital-track">
@@ -243,6 +290,62 @@ export function TopBar({
       </div>
 
       <div className="top-bar-right">
+        {/* Panel Admin Eksklusif [ILKOM 1] */}
+        {isAdmin && (
+          <div className="roster-anchor">
+            <button
+              type="button"
+              className={`pixel-btn compact admin-crown-btn ${showAdminMenu ? 'zoom-active' : 'secondary'}`}
+              onClick={() => {
+                setShowAdminMenu((prev) => !prev);
+                setShowRoster(false);
+                setShowTimeMenu(false);
+                onCloseSettings();
+              }}
+              title="Panel Admin [ILKOM 1] — Kelola Penghuni Ruangan"
+            >
+              👑{!touchMode && ' Admin'}
+            </button>
+
+            {showAdminMenu && (
+              <div className="roster-popover admin-popover pixel-card">
+                <div className="roster-header">👑 ADMIN RUANGAN [ILKOM 1]</div>
+                {kickablePlayers.length === 0 ? (
+                  <div className="admin-empty-note">Belum ada penghuni lain di ruangan ini.</div>
+                ) : (
+                  <ul className="roster-list">
+                    {kickablePlayers.map((p) => {
+                      const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_2;
+                      return (
+                        <li key={p.id} className="roster-item">
+                          <span
+                            className="major-badge tiny"
+                            style={{
+                              color: slotMeta.color,
+                              backgroundColor: slotMeta.bg,
+                              borderColor: slotMeta.color,
+                            }}
+                          >
+                            {slotMeta.badge}
+                          </span>
+                          <span className="roster-name">{p.nickname}</span>
+                          <button
+                            type="button"
+                            className="pixel-btn danger compact tiny-btn"
+                            onClick={() => onAdminKick(p.id)}
+                          >
+                            🚪 Kick
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Tombol Cepat Mute / Unmute Audio */}
         <button
           type="button"
@@ -298,7 +401,7 @@ export function TopBar({
           </button>
         )}
 
-        {/* Tombol Pengaturan (termasuk toggle manual Kontrol Sentuh ON/OFF untuk tes di PC/HP) */}
+        {/* Tombol Pengaturan */}
         <div className="roster-anchor">
           <button
             type="button"
@@ -306,9 +409,10 @@ export function TopBar({
             onClick={() => {
               setShowRoster(false);
               setShowTimeMenu(false);
+              setShowAdminMenu(false);
               onToggleSettings();
             }}
-            title="Pengaturan (Kontrol Sentuh, Kamera, Waktu)"
+            title="Pengaturan (Kontrol Sentuh, Audio, Kamera, Waktu)"
             aria-label="Pengaturan"
           >
             ⚙️{!touchMode && ' Atur'}
@@ -388,6 +492,26 @@ export function TopBar({
                   <span className="audio-pct">{Math.round(audioSettings.sfxVolume * 100)}%</span>
                 </label>
               </div>
+
+              {canOverrideTime && (
+                <div className="settings-section">
+                  <div className="settings-label">
+                    <span>🕒 Preview Waktu ({isAdmin ? 'Admin' : 'Dev'})</span>
+                  </div>
+                  <div className="settings-segment">
+                    {(['auto', 'pagi', 'siang', 'sore', 'malam'] as TimeOverrideMode[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`pixel-btn compact settings-seg-btn ${timeOverride === m ? 'active' : 'ghost'}`}
+                        onClick={() => onChangeTimeOverride(m)}
+                      >
+                        {m === 'auto' ? 'Auto' : m[0].toUpperCase() + m.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="settings-section">
                 <div className="settings-label">

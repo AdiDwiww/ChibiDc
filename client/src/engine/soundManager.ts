@@ -758,6 +758,64 @@ class SoundManager {
       this.playTone(n, n * 1.01, 0.24, 'sine', 0.13, idx * 0.055);
     });
   }
+
+  public playPlateClink(): void {
+    // Bunyi piring keramik ditaruh halus di atas Meja Makan
+    this.playTone(1580, 1420, 0.075, 'sine', 0.15, 0);
+    this.playTone(2240, 2120, 0.06, 'triangle', 0.09, 0.015);
+  }
+
+  public playSinkWater(): void {
+    // Kucuran air wastafel dapur saat cuci tangan / bereskan piring
+    for (let i = 0; i < 3; i++) {
+      const d = i * 0.18;
+      this.playNoiseBurst('bandpass', 1750, 1200, 1.1, 0.22, 0.13, d);
+      this.playTone(480 + i * 70, 720 + i * 60, 0.06, 'sine', 0.06, d + 0.05);
+    }
+  }
+
+  public playBagOpen(): void {
+    // Resleting / kain tas halus saat membuka Inventory Pribadi
+    this.playNoiseBurst('bandpass', 1400, 2400, 1.8, 0.09, 0.12, 0);
+    this.playTone(320, 490, 0.07, 'triangle', 0.09, 0.02);
+  }
+
+  public playTransferPop(): void {
+    // Pop lembut saat memindahkan barang ke/dari Kulkas Bersama
+    this.playTone(420, 660, 0.065, 'sine', 0.14, 0);
+  }
+
+  public playBagFullBloop(): void {
+    // Bloop rendah lembut saat 16 slot tas penuh
+    this.playTone(260, 180, 0.11, 'triangle', 0.16, 0);
+    this.playTone(210, 150, 0.14, 'triangle', 0.15, 0.11);
+  }
+
+  public playLevelUp(): void {
+    // Fanfare meriah naik Level!
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((n, idx) => {
+      const dur = idx === notes.length - 1 ? 0.45 : 0.16;
+      this.playTone(n, n, dur, 'triangle', 0.17, idx * 0.075);
+      if (idx >= 3) {
+        this.playTone(n * 0.5, n * 0.5, dur, 'sine', 0.09, idx * 0.075);
+      }
+    });
+  }
+
+  public playMorningRooster(): void {
+    // Melodi fajar hangat + suara kokok ayam jantan ceria saat skip malam ke pagi!
+    // 1. Kokok ayam procedural (ku-ku-ru-yuuuk!)
+    this.playTone(580, 760, 0.09, 'sawtooth', 0.08, 0.08);
+    this.playTone(620, 880, 0.1, 'sawtooth', 0.085, 0.2);
+    this.playTone(720, 1060, 0.11, 'sawtooth', 0.09, 0.34);
+    this.playTone(1040, 620, 0.36, 'sawtooth', 0.085, 0.47);
+    // 2. Melodi fajar hangat di latar
+    const dawn = [392.0, 493.88, 587.33, 783.99, 987.77];
+    dawn.forEach((n, i) => {
+      this.playTone(n, n, 0.48, 'sine', 0.13, 0.25 + i * 0.14);
+    });
+  }
 }
 
 export const soundManager = new SoundManager();

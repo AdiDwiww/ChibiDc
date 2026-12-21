@@ -1,6 +1,6 @@
 export const ROOM_WIDTH = 480;
 export const ROOM_HEIGHT = 270;
-export const GRID_SIZE = 46;
+export const GRID_SIZE = 48;
 export const TILE_W = 32;
 export const TILE_H = 16;
 

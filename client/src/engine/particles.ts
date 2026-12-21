@@ -1,6 +1,7 @@
 import { CAMPFIRE_POS, RADIO_PROP, ROOM_STATIONS } from '../config/roomLayout';
-import type { RoomStation } from '../types';
+import type { ItemId, RoomStation } from '../types';
 import { gridToIso } from './isoPrimitives';
+import { getItemSpriteCanvas, ITEM_SPRITE_SIZE } from './itemSprite';
 
 export interface PixelParticle {
   x: number;
@@ -18,7 +19,8 @@ export interface PixelParticle {
 
 export interface FlyingProjectile {
   id: string;
-  kind: 'pillow' | 'splash';
+  kind: 'pillow' | 'splash' | 'item';
+  itemId?: ItemId;
   fromX: number;
   fromY: number;
   toX: number;
@@ -299,6 +301,67 @@ export class ParticleSystem {
       arcHeight: kind === 'pillow' ? 24 : 14,
       onImpact,
     });
+  }
+
+  /** Meluncurkan sprite pixel 16x16 item asli saat memberi item atau menyuapi teman! */
+  launchItemProjectile(
+    itemId: ItemId,
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    onImpact?: () => void
+  ): void {
+    this.projectiles.push({
+      id: `item_${Date.now()}_${Math.random()}`,
+      kind: 'item',
+      itemId,
+      fromX,
+      fromY: fromY - 16,
+      toX,
+      toY: toY - 18,
+      age: 0,
+      duration: 0.48,
+      arcHeight: 26,
+      onImpact,
+    });
+  }
+
+  /** Uap hangat tipis melayang dari piring masakan di atas Meja Makan */
+  emitDiningPlateSteam(slotIdx: number, worldX: number, worldY: number, dt: number): void {
+    if (!this.tickTimer(`plate_steam_${slotIdx}`, dt, 0.9 + Math.random() * 0.4)) return;
+    this.particles.push({
+      x: worldX + (Math.random() - 0.5) * 5,
+      y: worldY - 4,
+      vx: (Math.random() - 0.5) * 3,
+      vy: -9 - Math.random() * 4,
+      age: 0,
+      maxAge: 1.1,
+      kind: 'smoke',
+      color: '#fffbeb',
+      size: 2,
+    });
+  }
+
+  /** Partikel bintang meriah saat pemain naik level! */
+  emitLevelUpBurst(worldX: number, worldY: number): void {
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2;
+      const spd = 20 + Math.random() * 24;
+      this.particles.push({
+        x: worldX,
+        y: worldY - 20,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 16,
+        gravity: 30,
+        age: 0,
+        maxAge: 1.35 + Math.random() * 0.3,
+        kind: 'star',
+        color: i % 3 === 0 ? '#fde047' : i % 3 === 1 ? '#4ade80' : '#fbbf24',
+        glyph: 'STAR',
+        size: i % 4 === 0 ? 2 : 1,
+      });
+    }
   }
 
   /** Partikel Zzz melayang dari karakter atau kucing yang sedang tidur */
@@ -585,7 +648,14 @@ export class ParticleSystem {
       const x = pr.fromX + (pr.toX - pr.fromX) * t;
       const y = pr.fromY + (pr.toY - pr.fromY) * t - Math.sin(t * Math.PI) * pr.arcHeight;
 
-      if (pr.kind === 'pillow') {
+      if (pr.kind === 'item' && pr.itemId) {
+        const sprite = getItemSpriteCanvas(pr.itemId);
+        ctx.drawImage(
+          sprite,
+          Math.round(x - ITEM_SPRITE_SIZE / 2),
+          Math.round(y - ITEM_SPRITE_SIZE / 2)
+        );
+      } else if (pr.kind === 'pillow') {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(t * Math.PI * 2.5);

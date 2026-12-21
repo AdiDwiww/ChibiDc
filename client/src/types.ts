@@ -134,6 +134,55 @@ export type RecipeId =
   | 'udang_mentega'
   | 'smoothie_stroberi';
 
+export type MajorItemId =
+  | 'major_ilkom_1'
+  | 'major_ilkom_2'
+  | 'major_ilkom_3'
+  | 'major_kedokteran'
+  | 'major_biologi'
+  | 'major_farmasi'
+  | 'major_geografi'
+  | 'major_bahasa_inggris';
+
+export type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId;
+
+export type ItemCategory = 'pokok' | 'kebun' | 'kolam' | 'ternak' | 'masakan' | 'jurusan' | 'sampah';
+
+export interface InventoryItem {
+  itemId: ItemId;
+  qty: number;
+}
+
+export interface DiningTableSlot {
+  slotIndex: number; // 0..7
+  dishId: RecipeId | null;
+  cookedBy: string;
+  portionsLeft: number; // 3..0 (0 = piring kosong!)
+  placedAt: number;
+  emptiedAt?: number;
+}
+
+export interface FishingRecordEntry {
+  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  label: string;
+  weightKg: number;
+  caughtBy: string;
+  caughtAt: number;
+}
+
+export interface GameClockState {
+  gameDay: number;
+  gameMinutes: number; // 0..1439 (1 real sec = 1 game min)
+  syncedAt: number;
+}
+
+export interface SleepVoteState {
+  sleepingCount: number;
+  totalOnline: number;
+  countdownEndsAt: number | null;
+  canSleepSkip: boolean;
+}
+
 export interface GardenPlotState {
   id: number;
   crop: CropId | null;
@@ -177,6 +226,8 @@ export interface CoLivingState {
   garden: GardenPlotState[];
   coop: CoopState;
   fridge: FridgeState;
+  diningTable: DiningTableSlot[];
+  fishingRecords: FishingRecordEntry[];
 }
 
 export interface AvatarConfig {
@@ -206,12 +257,26 @@ export interface PlayerState {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  seatId?: string | null;
   heldItemId?: SlotId | null;
+  heldItem?: ItemId | null;
+  fishingBobber?: { gx: number; gy: number } | null;
   hunger?: number; // 0..100
   hygiene?: number; // 0..100
+  level?: number; // >= 1
+  exp?: number; // 0 .. level*100 - 1
   isSpeaking: boolean;
   avatar: AvatarConfig;
   lastUpdated?: number;
+}
+
+export interface FloatingWorldText {
+  id: string;
+  playerId: string;
+  text: string;
+  color: string;
+  createdAt: number;
+  durationMs: number;
 }
 
 export interface ChatBubble {
@@ -311,7 +376,9 @@ export interface ClickableSpot {
   label: string;
   footprint: GridBox;
   seat: IsoSeat;
+  exitSpot?: { gx: number; gy: number };
   mode: 'mode_chat' | 'mode_phone' | 'mode_relax';
+  isDiningChair?: boolean;
 }
 
 export interface WallSegment {

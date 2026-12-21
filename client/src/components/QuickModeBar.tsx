@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { QUICK_EMOTES } from '../config/roomLayout';
+import { MAX_INVENTORY_SLOTS, QUICK_EMOTES } from '../config/roomLayout';
 import type { CharacterState, QuickMode } from '../types';
 
 interface QuickModeBarProps {
   currentState: CharacterState;
   touchMode: boolean;
+  inventoryCount: number;
+  onOpenBag: () => void;
   onSelectMode: (mode: QuickMode) => void;
   onSendEmote: (emote: string) => void;
   onSendChat: (message: string) => void;
@@ -21,6 +23,8 @@ const MODE_BUTTONS: { mode: QuickMode; label: string; icon: string; zoneHint: st
 export function QuickModeBar({
   currentState,
   touchMode,
+  inventoryCount,
+  onOpenBag,
   onSelectMode,
   onSendEmote,
   onSendChat,
@@ -41,7 +45,6 @@ export function QuickModeBar({
 
   useEffect(() => {
     if (mobileChatOpen) {
-      // Fokus otomatis agar keyboard HP langsung terbuka sementara bar input tetap di atas layar
       window.setTimeout(() => mobileInputRef.current?.focus(), 40);
     }
   }, [mobileChatOpen]);
@@ -136,6 +139,21 @@ export function QuickModeBar({
           )}
 
           <div className="mobile-dock-bar">
+            <button
+              type="button"
+              className="pixel-btn mobile-dock-btn bag-dock-btn"
+              onClick={() => {
+                setMobileEmotesOpen(false);
+                onOpenBag();
+              }}
+              title={`Tas Pribadi (${inventoryCount}/${MAX_INVENTORY_SLOTS})`}
+              aria-label="Tas Pribadi"
+            >
+              <span className="dock-icon">🎒</span>
+              <span className="dock-label">Tas</span>
+              {inventoryCount > 0 && <span className="bag-count-pill">{inventoryCount}</span>}
+            </button>
+
             {MODE_BUTTONS.map((btn) => {
               const active = currentState === btn.mode;
               return (
@@ -216,7 +234,20 @@ export function QuickModeBar({
 
   return (
     <footer className="bottom-hud">
-      <div className="hud-section mode-buttons" role="group" aria-label="Quick Mode">
+      <div className="hud-section mode-buttons" role="group" aria-label="Tas & Quick Mode">
+        <button
+          type="button"
+          className="pixel-btn mode-btn bag-hud-btn"
+          onClick={onOpenBag}
+          title={`Buka Tas Pribadi (${inventoryCount}/${MAX_INVENTORY_SLOTS}) [Shortcut: I atau B]`}
+        >
+          <span className="mode-icon">🎒</span>
+          <span>Tas</span>
+          <span className="bag-slot-badge">
+            {inventoryCount}/{MAX_INVENTORY_SLOTS}
+          </span>
+        </button>
+
         {MODE_BUTTONS.map((btn) => {
           const active = currentState === btn.mode;
           return (

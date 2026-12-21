@@ -2528,3 +2528,669 @@ a,
   font-size: 10px;
   color: var(--text-muted);
 }
+
+/* =========================================================================
+   SPRITE PIXEL ITEM, INVENTORY 16-SLOT, KULKAS 2 KOLOM, EXP, ADMIN & SLEEP
+   ========================================================================= */
+.pixel-item-img {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: inline-block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.pixel-btn.danger {
+  background: #7f1d1d;
+  border-color: #ef4444;
+  color: #fee2e2;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pixel-btn.danger:hover:not(:disabled) {
+    background: #991b1b;
+    border-color: #fca5a5;
+  }
+}
+
+.tiny-btn {
+  padding: 3px 6px !important;
+  font-size: 10px !important;
+  min-height: 24px !important;
+}
+
+/* Level & EXP Bar di TopBar + Roster + Nametag */
+.vital-pill.level-pill {
+  border-color: #4ade80;
+  background: rgba(16, 30, 24, 0.92);
+}
+
+.level-badge-text {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fde047;
+  letter-spacing: 0.3px;
+}
+
+.vital-track.exp-track {
+  width: 34px;
+  border-color: #166534;
+}
+
+.top-bar.mobile-compact .vital-track.exp-track {
+  width: 22px;
+}
+
+.vital-fill.exp {
+  background: linear-gradient(90deg, #22c55e, #fde047);
+}
+
+.clock-day-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.roster-lv {
+  font-size: 10px;
+  font-weight: 800;
+  color: #4ade80;
+  background: rgba(20, 83, 45, 0.55);
+  border: 1px solid #22c55e;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.admin-crown-btn {
+  border-color: #fbbf24 !important;
+  color: #fde047 !important;
+}
+
+.admin-popover {
+  right: 0;
+  left: auto;
+  min-width: 250px;
+}
+
+.admin-empty-note {
+  padding: 10px 12px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* Nametag Level & Held Pixel Sprite */
+.nametag-level {
+  font-size: 9px;
+  font-weight: 800;
+  color: #86efac;
+  background: rgba(20, 83, 45, 0.72);
+  border: 1px solid rgba(74, 222, 128, 0.65);
+  border-radius: 3px;
+  padding: 0 3px;
+  line-height: 1.3;
+}
+
+.nametag-held-sprite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
+/* Floating World Text (+EXP, +Item Panen/Mancing/Telur, LEVEL UP!) */
+.floating-world-text-overlay {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow:
+    -1px -1px 0 #1b1624,
+    1px -1px 0 #1b1624,
+    -1px 1px 0 #1b1624,
+    1px 1px 0 #1b1624,
+    0 2px 5px rgba(0, 0, 0, 0.85);
+  z-index: 44;
+  letter-spacing: 0.25px;
+}
+
+/* Tombol Tas Pribadi di QuickModeBar (PC & Mobile) */
+.bag-hud-btn {
+  position: relative;
+  border-color: #f59e0b !important;
+}
+
+.bag-slot-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+}
+
+.bag-dock-btn {
+  position: relative;
+}
+
+.bag-count-pill {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1b1624;
+  border: 1.5px solid #1b1624;
+  font-size: 9px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Tombol Lompat/Bangun saat duduk (PC & Mobile) */
+.fixed-bottom-prompts-row {
+  position: absolute;
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 34;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fixed-bottom-prompts-row .fixed-action-prompt {
+  position: static;
+  transform: none;
+}
+
+.fixed-action-prompt.stand-hint {
+  --station-accent: #fbbf24;
+}
+
+.touch-jump-btn.seated-stand {
+  border-color: #fde047;
+  background: rgba(161, 98, 7, 0.85);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
+}
+
+/* Modal Tas Pribadi 16 Slot */
+.inventory-modal {
+  width: min(520px, calc(100vw - 20px));
+}
+
+.inv-grid-16 {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .inv-grid-16 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.inv-slot-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  border: 2px solid var(--border-highlight);
+  background: rgba(18, 13, 28, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.inv-slot-cell.empty {
+  border-style: dashed;
+  opacity: 0.42;
+  cursor: default;
+}
+
+.inv-slot-cell.filled.selected {
+  border-color: #fde047;
+  background: rgba(66, 48, 92, 0.92);
+  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.35);
+}
+
+.inv-slot-cell.filled.held {
+  border-color: #38bdf8;
+}
+
+.inv-qty-badge {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow:
+    -1px -1px 0 #1b1624,
+    1px -1px 0 #1b1624,
+    -1px 1px 0 #1b1624,
+    1px 1px 0 #1b1624;
+  line-height: 1;
+}
+
+.inv-held-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.inv-inspector-card {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(24, 18, 38, 0.94);
+  border: 2px solid var(--border-highlight);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inv-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inv-inspector-icon-wrap {
+  width: 46px;
+  height: 46px;
+  border-radius: 6px;
+  background: rgba(14, 10, 22, 0.9);
+  border: 2px solid var(--border-highlight);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.inv-inspector-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.inv-inspector-meta strong {
+  font-size: 13.5px;
+  color: #fff;
+}
+
+.inv-meta-qty {
+  color: #86efac;
+  font-size: 12px;
+}
+
+.inv-inspector-meta small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.inv-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.modal-footer-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-right: auto;
+}
+
+/* Modal Kulkas 2 Kolom (Transfer 2 Arah, ramah PC & HP Landscape) */
+.fridge-two-col-modal {
+  width: min(760px, calc(100vw - 16px));
+  max-height: min(85dvh, 620px);
+}
+
+.fridge-two-col-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.18fr;
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 600px) {
+  .fridge-two-col-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fridge-col-pane {
+  padding: 10px;
+  border-radius: 6px;
+  background: rgba(18, 13, 28, 0.72);
+  border: 1.5px solid var(--border-highlight);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fridge-pane-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transfer-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.transfer-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: rgba(34, 25, 50, 0.9);
+  border: 1px solid #594678;
+}
+
+.transfer-row.dish {
+  border-color: #f59e0b;
+  background: rgba(54, 34, 22, 0.65);
+}
+
+.transfer-row.mini {
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.transfer-row.empty {
+  opacity: 0.45;
+}
+
+.transfer-row-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.transfer-row-meta strong {
+  font-size: 11.5px;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.transfer-row-meta small {
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+.mini-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.transfer-row-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.fridge-cat-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cooking-big-sprite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: bubblePop 0.3s ease-out;
+}
+
+/* Modal Papan Rekor Mancing & Social Item Picker */
+.record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.record-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: rgba(24, 18, 36, 0.92);
+  border: 2px solid var(--border-highlight);
+}
+
+.record-medal {
+  font-size: 20px;
+  width: 26px;
+  text-align: center;
+}
+
+.record-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.record-meta strong {
+  font-size: 13px;
+}
+
+.record-meta small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.record-weight {
+  font-size: 13px;
+  font-weight: 900;
+  color: #fde047;
+  background: rgba(120, 53, 15, 0.55);
+  border: 1px solid #f59e0b;
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+
+.social-item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 7px;
+}
+
+.social-item-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 7px 9px !important;
+}
+
+.social-item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.social-item-meta strong {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.social-item-meta small {
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+
+/* Modal Kicked oleh Admin */
+.kicked-modal {
+  width: min(380px, calc(100vw - 24px));
+  padding: 22px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.kicked-icon {
+  font-size: 36px;
+}
+
+.kicked-modal h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #fca5a5;
+}
+
+.kicked-modal p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+/* Banner Tidur Bersama (ala Minecraft) & Animasi Transisi Fajar Skip ke Pagi */
+.sleep-vote-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 2px solid #93c5fd;
+  color: #e0f2fe;
+  font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  max-width: min(92vw, 480px);
+  text-align: center;
+}
+
+.sleep-vote-banner.countdown {
+  border-color: #fde047;
+  background: rgba(30, 20, 58, 0.96);
+  color: #fef08a;
+  animation: vitalWarn 0.8s ease-in-out infinite;
+}
+
+.morning-skip-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: dawnFadeSeq 2.55s ease-in-out forwards;
+}
+
+@keyframes dawnFadeSeq {
+  0% {
+    background: rgba(10, 12, 28, 0);
+    opacity: 0;
+  }
+  20% {
+    background: rgba(12, 16, 36, 0.86);
+    opacity: 1;
+  }
+  58% {
+    background: radial-gradient(circle at 50% 45%, rgba(254, 240, 138, 0.68), rgba(251, 146, 60, 0.45) 55%, rgba(30, 27, 75, 0.55));
+    opacity: 1;
+  }
+  82% {
+    background: radial-gradient(circle at 50% 45%, rgba(254, 249, 195, 0.48), rgba(253, 186, 116, 0.22));
+    opacity: 1;
+  }
+  100% {
+    background: rgba(255, 255, 255, 0);
+    opacity: 0;
+  }
+}
+
+.morning-skip-card {
+  padding: 18px 28px;
+  border-radius: 10px;
+  background: rgba(22, 16, 34, 0.86);
+  border: 3px solid #fde047;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  animation: bubblePop 0.35s ease-out;
+}
+
+.morning-skip-sun {
+  font-size: 38px;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+.morning-skip-card h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #fef08a;
+  letter-spacing: 0.6px;
+}
+
+.morning-skip-card p {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+/* Layar HP Landscape Pendek (<= 440px tinggi) */
+@media (max-height: 440px) {
+  .coliving-modal,
+  .fridge-two-col-modal,
+  .seed-modal {
+    max-height: 90dvh;
+  }
+  .coliving-modal .modal-header,
+  .seed-modal .modal-header {
+    padding: 8px 12px;
+  }
+  .coliving-modal-body {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .inv-grid-16 {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .inv-slot-cell img {
+    width: 24px !important;
+    height: 24px !important;
+  }
+}
+

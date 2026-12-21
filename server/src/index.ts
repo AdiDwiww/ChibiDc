@@ -8,21 +8,29 @@ import cors from 'cors';
 import { Server } from 'socket.io';
 import { isValidSlot, RoomManager, sanitizeRoomId, VALID_SOCIAL_KINDS } from './rooms.js';
 import type {
+  AdminKickPayload,
   AvatarUpdatePayload,
   CatPetPayload,
   CharacterState,
   ChatPayload,
   EmotePayload,
   FridgeEatPayload,
+  FridgeTransferPayload,
   GardenPlantPayload,
   GardenPlotPayload,
   InteractPayload,
+  InventoryHoldPayload,
+  InventoryItemQtyPayload,
   JoinRoomPayload,
   KitchenCookPayload,
   MovePayload,
+  PlayerFeedPayload,
+  PlayerGiftItemPayload,
   PlayerStatsPayload,
   SocialPayload,
   SpeakingPayload,
+  TableEatPayload,
+  TablePlacePayload,
   WeatherPayload,
 } from './types.js';
 
@@ -42,8 +50,6 @@ app.use(express.json());
 
 const roomManager = new RoomManager();
 
-// Endpoint konfigurasi publik (hanya Client ID, bukan Secret) agar build Docker/HF Spaces
-// tetap jalan mulus meski VITE_DISCORD_CLIENT_ID hanya diset saat runtime!
 app.get('/api/config', (_req, res) => {
   res.json({
     discordClientId: process.env.DISCORD_CLIENT_ID || process.env.VITE_DISCORD_CLIENT_ID || '',
@@ -59,7 +65,6 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Endpoint cek daftar slot role eksklusif yang sedang terisi di suatu Room ID (untuk layar login)
 app.get('/api/rooms/:roomId/slots', (req, res) => {
   const roomId = sanitizeRoomId(req.params.roomId);
   res.json({
@@ -68,7 +73,6 @@ app.get('/api/rooms/:roomId/slots', (req, res) => {
   });
 });
 
-// Endpoint OAuth2 Token Exchange untuk Discord Activities Embedded App SDK
 app.post('/api/token', async (req, res) => {
   const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
   if (!code) {
@@ -122,7 +126,6 @@ app.post('/api/token', async (req, res) => {
   }
 });
 
-// Sajikan build produksi client/dist bila tersedia
 const clientDistPath = path.resolve(__dirname, '../../client/dist');
 if (fs.existsSync(clientDistPath)) {
   app.use(express.static(clientDistPath));
@@ -155,6 +158,7 @@ io.on('connection', (socket) => {
       socket.leave(prev.roomId);
       socket.to(prev.roomId).emit('player:left', { playerId: prev.playerId });
       io.to(prev.roomId).emit('room:slots_updated', { occupiedSlots: prev.occupiedSlots });
+      io.to(prev.roomId).emit('sleep:vote_status', prev.sleepVote);
     }
 
     const result = roomManager.joinRoom(
@@ -175,7 +179,7 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const { player, players, occupiedSlots } = result;
+    const { player, players, occupiedSlots, inventory, clock, sleepVote } = result;
     socket.join(player.roomId);
 
     socket.emit('room:state', {
@@ -186,23 +190,30 @@ io.on('connection', (socket) => {
       weather: roomManager.getRoomWeather(player.roomId),
       cats: roomManager.getRoomCats(player.roomId),
       coLiving: roomManager.getRoomCoLiving(player.roomId),
+      inventory,
+      clock,
+      sleepVote,
     });
 
     socket.to(player.roomId).emit('player:joined', { player });
     io.to(player.roomId).emit('room:slots_updated', { occupiedSlots });
+    io.to(player.roomId).emit('sleep:vote_status', sleepVote);
   });
 
   socket.on('player:move', (payload: MovePayload) => {
     if (!payload || typeof payload !== 'object') return;
-    const updated = roomManager.updateMovement(
+    const res = roomManager.updateMovement(
       socket.id,
       payload.x,
       payload.y,
       payload.direction,
       payload.state,
-      payload.sleepBedId
+      payload.sleepBedId,
+      payload.seatId,
+      payload.fishingBobber
     );
-    if (!updated) return;
+    if (!res) return;
+    const { player: updated, sleepChanged, sleepVote } = res;
 
     socket.to(updated.roomId).emit('player:updated', {
       playerId: updated.id,
@@ -211,7 +222,13 @@ io.on('connection', (socket) => {
       direction: updated.direction,
       state: updated.state,
       sleepBedId: updated.sleepBedId ?? null,
+      seatId: updated.seatId ?? null,
+      fishingBobber: updated.fishingBobber ?? null,
     });
+
+    if (sleepChanged) {
+      io.to(updated.roomId).emit('sleep:vote_status', sleepVote);
+    }
   });
 
   socket.on('player:avatar', (payload: AvatarUpdatePayload) => {
@@ -229,15 +246,21 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const { player, slotChanged, occupiedSlots } = result;
+    const { player, slotChanged, occupiedSlots, inventory } = result;
     io.to(player.roomId).emit('player:avatar_updated', {
       playerId: player.id,
       avatar: player.avatar,
+      level: player.level,
+      exp: player.exp,
     });
 
     if (slotChanged) {
+      socket.emit('inventory:updated', { inventory });
       io.to(player.roomId).emit('room:slots_updated', { occupiedSlots });
-      // Spawn ke kamar baru milik slot yang baru dipilih
+      io.to(player.roomId).emit('player:held_updated', {
+        playerId: player.id,
+        heldItem: player.heldItem ?? null,
+      });
       io.to(player.roomId).emit('player:updated', {
         playerId: player.id,
         x: player.x,
@@ -245,6 +268,7 @@ io.on('connection', (socket) => {
         direction: player.direction,
         state: player.state,
         sleepBedId: null,
+        seatId: null,
         teleported: true,
       });
     }
@@ -303,23 +327,25 @@ io.on('connection', (socket) => {
     if (!message) return;
 
     const interactState = `interact_${payload.stationId}` as CharacterState;
-    const updated = roomManager.updateMovement(
+    const moved = roomManager.updateMovement(
       socket.id,
       typeof payload.x === 'number' ? payload.x : player.x,
       typeof payload.y === 'number' ? payload.y : player.y,
       payload.direction ?? player.direction,
       interactState,
+      null,
       null
     );
-    if (!updated) return;
+    if (!moved) return;
 
-    // Setelah interaksi sudut jurusan, karakter membawa item jurusan yang bisa diberikan ke teman!
-    roomManager.setHeldItem(socket.id, payload.stationId);
+    const award = roomManager.awardInteractStation(socket.id, payload.stationId);
+    const updated = moved.player;
 
     io.to(updated.roomId).emit('player:interaction_triggered', {
       playerId: updated.id,
       stationId: payload.stationId,
-      heldItemId: payload.stationId,
+      heldItemId: updated.heldItemId ?? undefined,
+      heldItem: updated.heldItem ?? null,
       message,
       x: updated.x,
       y: updated.y,
@@ -328,6 +354,16 @@ io.on('connection', (socket) => {
       durationMs: 4600,
       timestamp: Date.now(),
     });
+
+    if (award) {
+      socket.emit('inventory:updated', { inventory: award.inventory });
+      if (award.bagFull) {
+        socket.emit('inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+      }
+      if (award.expAward) {
+        io.to(updated.roomId).emit('player:exp_gained', award.expAward);
+      }
+    }
   });
 
   socket.on('player:jump', () => {
@@ -345,21 +381,104 @@ io.on('connection', (socket) => {
     const target = roomManager.getRoomPlayer(from.roomId, payload.targetPlayerId);
     if (!target || target.id === from.id) return;
 
-    let itemId = undefined;
-    if (payload.kind === 'gift') {
-      if (!from.heldItemId) return;
-      itemId = from.heldItemId;
-      roomManager.setHeldItem(from.id, null);
-    }
-
     io.to(from.roomId).emit('player:social_triggered', {
       kind: payload.kind,
       fromPlayerId: from.id,
       toPlayerId: target.id,
       fromNickname: from.nickname,
       toNickname: target.nickname,
-      itemId,
       timestamp: Date.now(),
+    });
+  });
+
+  // Beri Item dari Tas Pribadi -> Tas Pribadi Teman
+  socket.on('player:give_item', (payload: PlayerGiftItemPayload) => {
+    if (!payload) return;
+    const res = roomManager.giveItemToPlayer(socket.id, payload.targetPlayerId, payload.itemId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+
+    socket.emit('inventory:updated', { inventory: res.fromInventory });
+    io.to(res.target.id).emit('inventory:updated', { inventory: res.targetInventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.from.id,
+      heldItem: res.from.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('player:item_gifted', {
+      fromPlayerId: res.from.id,
+      toPlayerId: res.target.id,
+      fromNickname: res.from.nickname,
+      toNickname: res.target.nickname,
+      itemId: res.item.id,
+      itemName: res.item.name,
+      icon: res.item.icon,
+      timestamp: Date.now(),
+    });
+    if (res.expAward) {
+      io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    }
+  });
+
+  // Suapi / Beri Makan Langsung ke Teman
+  socket.on('player:feed_player', (payload: PlayerFeedPayload) => {
+    if (!payload) return;
+    const res = roomManager.feedPlayer(socket.id, payload.targetPlayerId, payload.itemId);
+    if (!res) return;
+
+    socket.emit('inventory:updated', { inventory: res.fromInventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.from.id,
+      heldItem: res.from.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('player:stats_updated', {
+      playerId: res.target.id,
+      hunger: res.target.hunger,
+      hygiene: res.target.hygiene,
+    });
+    io.to(res.roomId).emit('player:fed_friend', {
+      fromPlayerId: res.from.id,
+      toPlayerId: res.target.id,
+      fromNickname: res.from.nickname,
+      toNickname: res.target.nickname,
+      itemId: res.item.id,
+      itemName: res.item.name,
+      icon: res.item.icon,
+      hungerRestore: res.hungerRestore,
+      isRawFish: res.isRawFish,
+      timestamp: Date.now(),
+    });
+    if (res.expAward) {
+      io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    }
+  });
+
+  // Hak Admin Eksklusif [ILKOM 1]: Kick Pemain
+  socket.on('admin:kick', (payload: AdminKickPayload) => {
+    if (!payload || typeof payload.targetPlayerId !== 'string') return;
+    const res = roomManager.adminKickPlayer(socket.id, payload.targetPlayerId);
+    if (!res.ok) {
+      socket.emit('admin:error', { message: res.message });
+      return;
+    }
+
+    const targetSock = io.sockets.sockets.get(res.targetId);
+    if (targetSock) {
+      targetSock.emit('admin:kicked', {
+        message: 'Kamu telah dikeluarkan dari apartemen oleh Admin [ILKOM 1].',
+      });
+      targetSock.leave(res.roomId);
+      setTimeout(() => targetSock.disconnect(true), 80);
+    }
+
+    io.to(res.roomId).emit('player:left', { playerId: res.targetId });
+    io.to(res.roomId).emit('room:slots_updated', { occupiedSlots: res.occupiedSlots });
+    io.to(res.roomId).emit('sleep:vote_status', res.sleepVote);
+    io.to(res.roomId).emit('coliving:updated', {
+      coLiving: roomManager.getRoomCoLiving(res.roomId),
+      notice: `👑 ${res.targetNickname} dikeluarkan dari ruangan oleh Admin.`,
     });
   });
 
@@ -406,6 +525,7 @@ io.on('connection', (socket) => {
     });
   });
 
+  // Kebun Bersama
   socket.on('garden:plant', (payload: GardenPlantPayload) => {
     if (!payload || typeof payload.plotId !== 'number') return;
     const res = roomManager.plantPlot(socket.id, payload.plotId, payload.crop);
@@ -424,18 +544,26 @@ io.on('connection', (socket) => {
       coLiving: res.coLiving,
       notice: res.notice,
     });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
   });
 
   socket.on('garden:harvest', (payload: GardenPlotPayload) => {
     if (!payload || typeof payload.plotId !== 'number') return;
     const res = roomManager.harvestPlot(socket.id, payload.plotId);
     if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
     io.to(res.roomId).emit('coliving:updated', {
       coLiving: res.coLiving,
       notice: res.notice,
     });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
   });
 
+  // Kandang Ternak Ayam
   socket.on('coop:feed', () => {
     const player = roomManager.getPlayer(socket.id);
     const res = roomManager.feedCoop(socket.id);
@@ -449,54 +577,74 @@ io.on('connection', (socket) => {
       coLiving: res.coLiving,
       notice: res.notice,
     });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
   });
 
   socket.on('coop:collect', () => {
     const res = roomManager.collectEggs(socket.id);
     if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
     io.to(res.roomId).emit('coliving:updated', {
       coLiving: res.coLiving,
       notice: res.notice,
     });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
   });
 
+  // Kolam Ikan (Masuk Tas Pribadi + Rekor Berat!)
   socket.on('fish:reel', () => {
     const res = roomManager.rollFishCatch(socket.id);
     if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
     io.to(res.roomId).emit('fish:caught', {
       playerId: res.player.id,
       nickname: res.player.nickname,
       catchId: res.catchId,
       label: res.label,
       icon: res.icon,
+      weightKg: res.weightKg,
       isBoot: res.isBoot,
+      brokeRecord: res.brokeRecord,
       timestamp: Date.now(),
     });
     io.to(res.roomId).emit('coliving:updated', {
       coLiving: res.coLiving,
       notice: res.notice,
     });
+    if (res.expAward) {
+      io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    }
   });
 
+  // Kompor Masak (Tas dulu + Kulkas -> Hasil masuk Tas Pribadi!)
   socket.on('kitchen:cook', (payload: KitchenCookPayload) => {
     if (!payload || typeof payload.recipeId !== 'string') return;
-    const res = roomManager.cookRecipe(socket.id, payload.recipeId, Boolean(payload.eatImmediately));
+    const res = roomManager.cookRecipe(socket.id, payload.recipeId);
     if (!res) return;
-
-    if (res.eatImmediately) {
-      io.to(res.roomId).emit('player:stats_updated', {
-        playerId: res.player.id,
-        hunger: res.player.hunger,
-        hygiene: res.player.hygiene,
-      });
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
     }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
     io.to(res.roomId).emit('kitchen:cooked', {
       playerId: res.player.id,
       nickname: res.player.nickname,
       recipeId: res.recipe.id,
       recipeName: res.recipe.name,
       icon: res.recipe.icon,
-      eatImmediately: res.eatImmediately,
+      eatImmediately: false,
       hungerRestore: res.recipe.hungerRestore,
       timestamp: Date.now(),
     });
@@ -504,6 +652,94 @@ io.on('connection', (socket) => {
       coLiving: res.coLiving,
       notice: res.notice,
     });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
+  });
+
+  // Inventory Pribadi: Pegang, Makan, Buang
+  socket.on('inventory:hold', (payload: InventoryHoldPayload) => {
+    if (!payload) return;
+    const res = roomManager.holdInventoryItem(socket.id, payload.itemId ?? null);
+    if (!res) return;
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+  });
+
+  socket.on('inventory:eat', (payload: InventoryItemQtyPayload) => {
+    if (!payload) return;
+    const res = roomManager.eatInventoryItem(socket.id, payload.itemId);
+    if (!res) return;
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('player:stats_updated', {
+      playerId: res.player.id,
+      hunger: res.player.hunger,
+      hygiene: res.player.hygiene,
+    });
+    io.to(res.roomId).emit('player:ate', {
+      playerId: res.player.id,
+      nickname: res.player.nickname,
+      recipeId: res.item.id,
+      recipeName: res.item.name,
+      icon: res.item.icon,
+      cookedBy: res.player.nickname,
+      hungerRestore: res.item.hungerRestore ?? 20,
+      timestamp: Date.now(),
+    });
+  });
+
+  socket.on('inventory:discard', (payload: InventoryItemQtyPayload) => {
+    if (!payload) return;
+    const res = roomManager.discardInventoryItem(socket.id, payload.itemId, payload.qty ?? 1);
+    if (!res) return;
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+  });
+
+  // Transfer Kulkas 2 Arah + Makan dari Kulkas
+  socket.on('fridge:deposit', (payload: FridgeTransferPayload) => {
+    if (!payload) return;
+    const res = roomManager.fridgeDeposit(socket.id, payload.itemId, payload.qty ?? 1, Boolean(payload.all));
+    if (!res) return;
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('coliving:updated', { coLiving: res.coLiving });
+  });
+
+  socket.on('fridge:deposit_raw', () => {
+    const res = roomManager.fridgeDepositAllRaw(socket.id);
+    if (!res) return;
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('coliving:updated', {
+      coLiving: res.coLiving,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('fridge:withdraw', (payload: FridgeTransferPayload) => {
+    if (!payload) return;
+    const res = roomManager.fridgeWithdraw(socket.id, payload.itemId, payload.qty ?? 1, Boolean(payload.all));
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('coliving:updated', { coLiving: res.coLiving });
   });
 
   socket.on('fridge:eat', (payload: FridgeEatPayload) => {
@@ -532,14 +768,115 @@ io.on('connection', (socket) => {
     });
   });
 
+  // Meja Makan 8 Slot Piring & Wastafel Dapur
+  socket.on('table:place', (payload: TablePlacePayload) => {
+    if (!payload) return;
+    const res = roomManager.placeDishOnTable(
+      socket.id,
+      payload.recipeId,
+      Boolean(payload.fromFridge),
+      payload.dishUid
+    );
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('table:dish_placed', {
+      playerId: res.player.id,
+      slotIndex: res.slotIndex,
+      recipeId: res.recipe.id,
+      timestamp: Date.now(),
+    });
+    io.to(res.roomId).emit('coliving:updated', {
+      coLiving: res.coLiving,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('table:eat', (payload?: TableEatPayload) => {
+    const res = roomManager.eatFromTable(socket.id, payload?.slotIndex);
+    if (!res) return;
+    io.to(res.roomId).emit('player:stats_updated', {
+      playerId: res.player.id,
+      hunger: res.player.hunger,
+      hygiene: res.player.hygiene,
+    });
+    io.to(res.roomId).emit('player:ate', {
+      playerId: res.player.id,
+      nickname: res.player.nickname,
+      recipeId: res.recipe.id,
+      recipeName: res.recipe.name,
+      icon: res.recipe.icon,
+      cookedBy: res.cookedBy,
+      hungerRestore: res.recipe.hungerRestore,
+      timestamp: Date.now(),
+    });
+    io.to(res.roomId).emit('coliving:updated', {
+      coLiving: res.coLiving,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('sink:wash', () => {
+    const res = roomManager.washAtSink(socket.id);
+    if (!res) return;
+    io.to(res.roomId).emit('player:stats_updated', {
+      playerId: res.player.id,
+      hunger: res.player.hunger,
+      hygiene: res.player.hygiene,
+    });
+    io.to(res.roomId).emit('coliving:updated', {
+      coLiving: res.coLiving,
+      notice: res.notice,
+    });
+  });
+
   socket.on('disconnect', () => {
     const left = roomManager.leaveRoom(socket.id);
     if (left) {
       socket.to(left.roomId).emit('player:left', { playerId: left.playerId });
       io.to(left.roomId).emit('room:slots_updated', { occupiedSlots: left.occupiedSlots });
+      io.to(left.roomId).emit('sleep:vote_status', left.sleepVote);
     }
   });
 });
+
+// Loop Jam Dunia Game (1 detik nyata = 1 menit game), auto-clear piring kosong, & Sleep Skip 5 detik!
+let clockTickCount = 0;
+setInterval(() => {
+  clockTickCount++;
+  const ticks = roomManager.tickAllRoomClocks();
+  for (const t of ticks) {
+    if (t.morningSkip) {
+      io.to(t.roomId).emit('world:morning_skip', {
+        gameDay: t.morningSkip.gameDay,
+        gameMinutes: t.morningSkip.gameMinutes,
+        weather: t.morningSkip.weather,
+        coLiving: t.morningSkip.coLiving,
+        wokenPlayers: t.morningSkip.wokenPlayers,
+        clock: t.clock,
+      });
+      for (const aw of t.morningSkip.expAwards) {
+        io.to(t.roomId).emit('player:exp_gained', aw);
+      }
+      if (t.sleepVote) io.to(t.roomId).emit('sleep:vote_status', t.sleepVote);
+    } else {
+      if (t.tableCleaned) {
+        io.to(t.roomId).emit('coliving:updated', { coLiving: t.tableCleaned });
+      }
+      // Sinkronkan jam game berkala setiap 10 detik nyata agar klien tetap akurat 100%
+      if (clockTickCount % 10 === 0) {
+        io.to(t.roomId).emit('world:clock', t.clock);
+      }
+    }
+  }
+}, 1000);
 
 // Loop AI Kucing Apartemen + Ayam Ternak + Telur + Restock Bahan Pokok setiap 4.5 detik
 setInterval(() => {
@@ -552,6 +889,15 @@ setInterval(() => {
     io.to(cu.roomId).emit('coliving:updated', { coLiving: cu.coLiving });
   }
 }, 4500);
+
+process.on('SIGINT', () => {
+  roomManager.flushPersistence();
+  process.exit(0);
+});
+process.on('SIGTERM', () => {
+  roomManager.flushPersistence();
+  process.exit(0);
+});
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`[Basecamp Server] Berjalan di http://0.0.0.0:${PORT}`);
