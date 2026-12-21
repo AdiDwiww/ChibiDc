@@ -1,3 +1,13 @@
+---
+title: Chibi Apartemen Discord
+emoji: 🏠
+colorFrom: indigo
+colorTo: pink
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Basecamp Tongkrongan — 2D Pixel Chibi Virtual Hangout (Discord Activities)
 
 Aplikasi web multiplayer 2D bergaya pixel art chibi untuk nongkrong bareng di dalam **Discord Activities (Embedded App SDK)** sekaligus mendukung **Local Dev Mode** langsung di browser biasa.

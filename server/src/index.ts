@@ -28,10 +28,19 @@ const PORT = Number(process.env.PORT || 3001);
 const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
 const roomManager = new RoomManager();
+
+// Endpoint konfigurasi publik (hanya Client ID, bukan Secret) agar build Docker/HF Spaces
+// tetap jalan mulus meski VITE_DISCORD_CLIENT_ID hanya diset saat runtime!
+app.get('/api/config', (_req, res) => {
+  res.json({
+    discordClientId: process.env.DISCORD_CLIENT_ID || process.env.VITE_DISCORD_CLIENT_ID || '',
+  });
+});
 
 app.get('/api/health', (_req, res) => {
   const stats = roomManager.getStats();

@@ -30,13 +30,38 @@ export function isRunningInsideDiscord(): boolean {
  * 5. Pakai discordSdk.instanceId sebagai Room ID otomatis
  * 6. Siapkan subscriber SPEAKING_START & SPEAKING_STOP untuk channel suara aktif
  */
-export async function initDiscordActivity(): Promise<DiscordSession> {
-  const clientId = import.meta.env.VITE_DISCORD_CLIENT_ID as string | undefined;
-  if (!clientId) {
-    throw new Error(
-      'VITE_DISCORD_CLIENT_ID belum diatur. Isi di file .env root untuk menjalankan Discord Activities.'
-    );
+async function resolveDiscordClientId(): Promise<string> {
+  const fromVite = (import.meta.env.VITE_DISCORD_CLIENT_ID as string | undefined)?.trim();
+  if (fromVite && fromVite !== 'your_discord_application_client_id') {
+    return fromVite;
   }
+
+  // Ambil Client ID publik dari server runtime (cocok untuk Docker / Hugging Face Spaces)
+  try {
+    const res = await fetch('/.proxy/api/config');
+    if (res.ok) {
+      const data = (await res.json()) as { discordClientId?: string };
+      if (data.discordClientId?.trim()) {
+        return data.discordClientId.trim();
+      }
+    }
+  } catch {
+    // Fallback ke hostname Discord Proxy di bawah
+  }
+
+  // Fallback otomatis dari hostname iframe Discord: <CLIENT_ID>.discordsays.com
+  const hostMatch = window.location.hostname.match(/^(\d+)\.discordsays\.com$/);
+  if (hostMatch?.[1]) {
+    return hostMatch[1];
+  }
+
+  throw new Error(
+    'DISCORD_CLIENT_ID belum diatur. Isi DISCORD_CLIENT_ID di Environment / Secrets server.'
+  );
+}
+
+export async function initDiscordActivity(): Promise<DiscordSession> {
+  const clientId = await resolveDiscordClientId();
 
   const discordSdk = new DiscordSDK(clientId);
   await discordSdk.ready();
