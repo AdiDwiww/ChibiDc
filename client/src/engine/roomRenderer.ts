@@ -1949,15 +1949,14 @@ export function renderApartmentWorldFrame(
       continue;
     }
 
-    const sx = Math.round(isoPos.x);
-    const sy = Math.round(isoPos.y);
+    // Koordinat float halus (berjalan di canvas supersampled integer subScale -> 0% getar & 100% tajam!)
+    const sx = isoPos.x;
+    const sy = isoPos.y;
     const isSelf = p.id === selfId;
     const isSeatedOrSleeping =
       sleeping || p.state === 'mode_chat' || p.state === 'mode_phone' || p.state === 'mode_relax';
 
-    const speakBounce = p.isSpeaking
-      ? -Math.abs(Math.round(Math.sin(timeSec * 15 + p.renderGx * 2) * 2.5))
-      : 0;
+    const speakBounce = p.isSpeaking ? -Math.abs(Math.sin(timeSec * 15) * 2.4) : 0;
     p.speakBouncePx = speakBounce;
 
     const halfFoot = 0.22;
@@ -1980,12 +1979,12 @@ export function renderApartmentWorldFrame(
         }
 
         if (p.isSpeaking) {
-          const ringR = 10 + Math.round(Math.sin(timeSec * 10) * 1.4);
+          const ringR = 10 + Math.sin(timeSec * 10) * 1.4;
           c.save();
           c.strokeStyle = '#4ade80';
           c.lineWidth = 1;
           c.beginPath();
-          c.ellipse(sx, sy, ringR, Math.round(ringR * 0.5), 0, 0, Math.PI * 2);
+          c.ellipse(sx, sy, ringR, ringR * 0.5, 0, 0, Math.PI * 2);
           c.stroke();
           c.restore();
         } else if (isSelf && !swimming && !sleeping) {
@@ -2004,7 +2003,7 @@ export function renderApartmentWorldFrame(
         const animFrame = Math.floor(p.animTime * frameSpeed);
         const sprite = spriteProvider.getFrame(p.avatar, renderState, p.direction, animFrame);
 
-        const drawX = sx - Math.floor(SPRITE_WIDTH / 2);
+        const drawX = sx - SPRITE_WIDTH / 2;
         const drawY = sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : 3) + speakBounce;
         c.drawImage(sprite, drawX, drawY);
       },
@@ -2029,19 +2028,19 @@ export function renderApartmentWorldFrame(
   // 4B. Lapisan riak air depan menutupi bagian bawah badan karakter yang sedang berenang!
   for (const p of swimmingPlayers) {
     const isoPos = gridToIso(p.renderGx, p.renderGy, -4);
-    const sx = Math.round(isoPos.x);
-    const sy = Math.round(isoPos.y);
-    const r1 = 10 + Math.round(Math.sin(timeSec * 5 + p.renderGx) * 2);
-    const r2 = 6 + Math.round(Math.cos(timeSec * 5 + p.renderGy) * 1.5);
+    const sx = isoPos.x;
+    const sy = isoPos.y;
+    const r1 = 10 + Math.sin(timeSec * 5) * 2;
+    const r2 = 6 + Math.cos(timeSec * 5) * 1.5;
     ctx.save();
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.ellipse(sx, sy + 2, r1, Math.round(r1 * 0.48), 0, 0, Math.PI);
+    ctx.ellipse(sx, sy + 2, r1, r1 * 0.48, 0, 0, Math.PI);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.beginPath();
-    ctx.ellipse(sx, sy + 2, r2, Math.round(r2 * 0.45), 0, 0, Math.PI);
+    ctx.ellipse(sx, sy + 2, r2, r2 * 0.45, 0, 0, Math.PI);
     ctx.stroke();
     ctx.restore();
   }
@@ -2317,7 +2316,10 @@ export function renderApartmentWorldFrame(
     }
 
     lmCtx.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(lmCanvas, camX, camY);
+    ctx.restore();
   }
 
   // Tint pagi / hangat lembut (bila ada)

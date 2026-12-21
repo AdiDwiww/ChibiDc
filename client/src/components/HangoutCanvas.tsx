@@ -846,7 +846,7 @@ export function HangoutCanvas({
       }
 
       const occupiedRooms = new Set<MapZoneId>();
-      const lerpAlpha = Math.min(1, dt * 12);
+      const lerpAlpha = 1 - Math.exp(-14 * dt);
 
       for (const p of map.values()) {
         p.animTime += dt;
@@ -918,13 +918,23 @@ export function HangoutCanvas({
         cam.y = desiredY;
         cam.initialized = true;
       } else {
-        const camLerp = Math.min(1, dt * 6.5);
+        // Exponential damping frame-rate independent (halus di 60Hz, 90Hz, maupun 120Hz HP!)
+        const camLerp = 1 - Math.exp(-9.0 * dt);
         cam.x += (desiredX - cam.x) * camLerp;
         cam.y += (desiredY - cam.y) * camLerp;
+        if (Math.abs(desiredX - cam.x) < 0.02) cam.x = desiredX;
+        if (Math.abs(desiredY - cam.y) < 0.02) cam.y = desiredY;
       }
 
-      const snapCamX = Math.round(cam.x);
-      const snapCamY = Math.round(cam.y);
+      // Sub-pixel Smooth Camera:
+      // 1) Render dunia pixel art ke offscreen canvas ber-overscan +2px pada integer (floorCamX, floorCamY)
+      //    dengan skala integer subScale agar karakter bergerak halus tanpa getar & tile tetap tajam tanpa celah.
+      // 2) Blit ke displayCanvas resolusi fisik layar digeser (-fracCamX * scaleX, -fracCamY * scaleY)
+      //    dengan imageSmoothingEnabled = false -> 100% tajam pixelated & 0% getar di Close-Up maupun HP!
+      const floorCamX = Math.floor(cam.x);
+      const floorCamY = Math.floor(cam.y);
+      const fracCamX = cam.x - floorCamX;
+      const fracCamY = cam.y - floorCamY;
 
       // Highlight box objek aktif
       const promptTarget = hoveredTargetRef.current ?? nearbyTargetRef.current;
@@ -937,19 +947,36 @@ export function HangoutCanvas({
         highlightBox = { box: bd.footprint, color: '#bae6fd' };
       }
 
-      // 4. Render 5-Layer World ke offscreen canvas low-res -> display canvas
+      // 4. Render 5-Layer World ke offscreen canvas -> display canvas resolusi layar (smooth sub-pixel)
+      const dCanvas = displayCanvasRef.current;
+      const stageW = dCanvas?.clientWidth ?? 0;
+      const stageH = dCanvas?.clientHeight ?? 0;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const displayW = stageW > 0 ? Math.round(stageW * dpr) : cam.w;
+      const displayH = stageH > 0 ? Math.round(stageH * dpr) : cam.h;
+
+      const offW = cam.w + 2;
+      const offH = cam.h + 2;
+      const rawScale = displayW / cam.w;
+      // Integer subScale (2..4 sesuai budget piksel) agar tile tetap bebas celah & gerak karakter halus 60fps!
+      const maxSubScale = offW * offH * 16 <= 1100000 ? 4 : offW * offH * 9 <= 1250000 ? 3 : 2;
+      const subScale = Math.max(2, Math.min(maxSubScale, Math.ceil(rawScale)));
+      const offPxW = offW * subScale;
+      const offPxH = offH * subScale;
+
       const offCanvas = offscreenCanvasRef.current!;
-      if (offCanvas.width !== cam.w || offCanvas.height !== cam.h) {
-        offCanvas.width = cam.w;
-        offCanvas.height = cam.h;
+      if (offCanvas.width !== offPxW || offCanvas.height !== offPxH) {
+        offCanvas.width = offPxW;
+        offCanvas.height = offPxH;
       }
       const offCtx = offCanvas.getContext('2d')!;
+      offCtx.setTransform(subScale, 0, 0, subScale, 0, 0);
       renderApartmentWorldFrame(
         offCtx,
-        snapCamX,
-        snapCamY,
-        cam.w,
-        cam.h,
+        floorCamX,
+        floorCamY,
+        offW,
+        offH,
         Array.from(map.values()),
         currentSelfId,
         activeInteractionsRef.current,
@@ -960,23 +987,29 @@ export function HangoutCanvas({
         clickMarkerRef.current,
         now
       );
+      offCtx.setTransform(1, 0, 0, 1, 0, 0);
 
-      const dCanvas = displayCanvasRef.current;
-      if (dCanvas) {
-        if (dCanvas.width !== cam.w || dCanvas.height !== cam.h) {
-          dCanvas.width = cam.w;
-          dCanvas.height = cam.h;
+      if (dCanvas && stageW > 0 && stageH > 0) {
+        if (dCanvas.width !== displayW || dCanvas.height !== displayH) {
+          dCanvas.width = displayW;
+          dCanvas.height = displayH;
         }
         const dCtx = dCanvas.getContext('2d');
         if (dCtx) {
+          const scaleX = displayW / cam.w;
+          const scaleY = displayH / cam.h;
           dCtx.imageSmoothingEnabled = false;
-          dCtx.drawImage(offCanvas, 0, 0);
+          dCtx.drawImage(
+            offCanvas,
+            -fracCamX * scaleX,
+            -fracCamY * scaleY,
+            offW * scaleX,
+            offH * scaleY
+          );
         }
       }
 
       // 5. Sinkronkan Layer 5 HTML Overlay dengan Anti-Collision Bounding-Box (Nametag & Balon Chat)
-      const stageW = dCanvas?.clientWidth ?? 0;
-      const stageH = dCanvas?.clientHeight ?? 0;
       const smoothOffsets = smoothOverlayOffsetYRef.current;
 
       if (stageW > 0 && stageH > 0) {
@@ -985,7 +1018,7 @@ export function HangoutCanvas({
         const hiddenEls: HTMLDivElement[] = [];
         const seenIds = new Set<string>();
 
-        // Phase A: Batch DOM reads + proyeksi koordinat layar
+        // Phase A: Batch DOM reads + proyeksi koordinat layar float (sinkron 100% dengan sub-pixel camera!)
         for (const p of map.values()) {
           seenIds.add(p.id);
           const el = playerOverlayRefs.current.get(p.id);
@@ -996,8 +1029,8 @@ export function HangoutCanvas({
           const isoPt = gridToIso(p.renderGx, p.renderGy, sleeping ? 6 : swimming ? -4 : 0);
           const headY =
             isoPt.y - SPRITE_HEIGHT + (sleeping ? 12 : swimming ? 7 : 4) + p.speakBouncePx;
-          const cxRaw = ((isoPt.x - snapCamX) / cam.w) * stageW;
-          const baseBottomY = ((headY - snapCamY) / cam.h) * stageH;
+          const cxRaw = ((isoPt.x - cam.x) / cam.w) * stageW;
+          const baseBottomY = ((headY - cam.y) / cam.h) * stageH;
           const inView =
             cxRaw >= -stageW * 0.15 &&
             cxRaw <= stageW * 1.15 &&
@@ -1065,8 +1098,8 @@ export function HangoutCanvas({
           if (Math.abs(res.offsetY - smoothOff) < 0.3) smoothOff = res.offsetY;
           smoothOffsets.set(id, smoothOff);
 
-          el.style.left = `${Math.round(res.cx)}px`;
-          el.style.top = `${Math.round(res.baseBottomY + smoothOff)}px`;
+          el.style.left = `${res.cx.toFixed(1)}px`;
+          el.style.top = `${(res.baseBottomY + smoothOff).toFixed(1)}px`;
           el.style.zIndex = String(res.zIndex);
           el.style.opacity = '1';
         }
@@ -1088,8 +1121,8 @@ export function HangoutCanvas({
         const ownerIso = gridToIso(owner.renderGx, owner.renderGy, 0);
         const worldX = ownerIso.x + e.offsetX + Math.sin(progress * Math.PI * 2) * 3;
         const worldY = ownerIso.y - SPRITE_HEIGHT - 6 - progress * 22;
-        const leftPct = ((worldX - snapCamX) / cam.w) * 100;
-        const topPct = ((worldY - snapCamY) / cam.h) * 100;
+        const leftPct = ((worldX - cam.x) / cam.w) * 100;
+        const topPct = ((worldY - cam.y) / cam.h) * 100;
         const fade = progress > 0.7 ? Math.max(0, 1 - (progress - 0.7) / 0.3) : 1;
 
         el.style.left = `${leftPct.toFixed(3)}%`;
@@ -1105,8 +1138,8 @@ export function HangoutCanvas({
             : BED_SPOTS[promptTarget.id].promptAnchor;
         const anchor = gridToIso(anchorPt.gx, anchorPt.gy, anchorPt.gz);
         const bob = Math.sin(now / 260) * 2;
-        const leftPct = ((anchor.x - snapCamX) / cam.w) * 100;
-        const topPct = ((anchor.y + bob - snapCamY) / cam.h) * 100;
+        const leftPct = ((anchor.x - cam.x) / cam.w) * 100;
+        const topPct = ((anchor.y + bob - cam.y) / cam.h) * 100;
         const inView = leftPct >= 0 && leftPct <= 100 && topPct >= 0 && topPct <= 100;
         promptEl.style.left = `${leftPct.toFixed(3)}%`;
         promptEl.style.top = `${topPct.toFixed(3)}%`;
@@ -1125,8 +1158,8 @@ export function HangoutCanvas({
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     const cam = cameraRef.current;
-    const wx = Math.round(cam.x) + ((e.clientX - rect.left) / rect.width) * cam.w;
-    const wy = Math.round(cam.y) + ((e.clientY - rect.top) / rect.height) * cam.h;
+    const wx = cam.x + ((e.clientX - rect.left) / rect.width) * cam.w;
+    const wy = cam.y + ((e.clientY - rect.top) / rect.height) * cam.h;
     return { wx, wy };
   };
 
@@ -1297,8 +1330,6 @@ export function HangoutCanvas({
         >
           <canvas
             ref={displayCanvasRef}
-            width={viewDims.w}
-            height={viewDims.h}
             className="hangout-canvas pixel-canvas"
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
