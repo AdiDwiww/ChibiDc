@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client';
+import { io } from 'socket.io-client';
 import type {
   AppRunMode,
   AvatarConfig,
@@ -94,14 +94,194 @@ export async function fetchRoomSlots(
   }
 }
 
-export function createHangoutSocket(runMode: AppRunMode): Socket {
+export interface HangoutSocket {
+  readonly id?: string;
+  readonly connected: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  on: (event: string, cb: (...args: any[]) => void) => unknown;
+  emit: (event: string, payload?: unknown) => unknown;
+  disconnect: () => unknown;
+}
+
+/**
+ * Adapter WebSocket native ringan untuk Cloudflare Workers + Durable Objects (`/.proxy/ws` / `/ws`),
+ * dengan antarmuka identik dengan Socket.io agar App.tsx dan Local Dev Mode tetap 100% kompatibel.
+ */
+class CloudflareWsSocket implements HangoutSocket {
+  public id?: string;
+  public connected = false;
+
+  private runMode: AppRunMode;
+  private ws: WebSocket | null = null;
+  private closed = false;
+  private lastJoinPayload: Record<string, unknown> | null = null;
+  private reconnectTimer: number | null = null;
+  private heartbeatTimer: number | null = null;
+  private reconnectAttempt = 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private listeners = new Map<string, Set<(...args: any[]) => void>>();
+
+  constructor(runMode: AppRunMode) {
+    this.runMode = runMode;
+    // Trigger handler 'connect' segera agar App.tsx langsung mengirim payload 'room:join' (berisi roomId)
+    queueMicrotask(() => {
+      if (!this.closed) {
+        this.connected = true;
+        this.dispatch('connect');
+      }
+    });
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  on(event: string, cb: (...args: any[]) => void): this {
+    let set = this.listeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
+    set.add(cb);
+    return this;
+  }
+
+  emit(event: string, payload?: unknown): this {
+    if (this.closed) return this;
+
+    if (event === 'room:join' && payload && typeof payload === 'object') {
+      this.lastJoinPayload = payload as Record<string, unknown>;
+      const roomId =
+        typeof this.lastJoinPayload.roomId === 'string' && this.lastJoinPayload.roomId.trim()
+          ? this.lastJoinPayload.roomId.trim()
+          : 'room-1';
+      this.openSocket(roomId);
+      return this;
+    }
+
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: event, payload }));
+    }
+    return this;
+  }
+
+  disconnect(): void {
+    this.closed = true;
+    this.connected = false;
+    this.clearTimers();
+    if (this.ws) {
+      try {
+        this.ws.close(1000, 'Client disconnect');
+      } catch {
+        // Abaikan
+      }
+      this.ws = null;
+    }
+    this.listeners.clear();
+  }
+
+  private clearTimers(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.heartbeatTimer !== null) {
+      window.clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private openSocket(roomId: string): void {
+    this.clearTimers();
+    if (this.ws) {
+      try {
+        this.ws.onclose = null;
+        this.ws.close();
+      } catch {
+        // Abaikan
+      }
+      this.ws = null;
+    }
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsPath = this.runMode === 'discord' ? '/.proxy/ws' : '/ws';
+    const url = `${proto}//${window.location.host}${wsPath}?roomId=${encodeURIComponent(roomId)}`;
+
+    const ws = new WebSocket(url);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      if (this.closed || this.ws !== ws) return;
+      this.connected = true;
+      this.reconnectAttempt = 0;
+      if (this.lastJoinPayload) {
+        ws.send(JSON.stringify({ type: 'room:join', payload: this.lastJoinPayload }));
+      }
+      this.heartbeatTimer = window.setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        }
+      }, 25000);
+    };
+
+    ws.onmessage = (ev) => {
+      if (this.closed || typeof ev.data !== 'string') return;
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string; data?: unknown };
+        if (!msg.type || msg.type === 'pong') return;
+        if (msg.type === 'room:state' && msg.data && typeof msg.data === 'object') {
+          const selfId = (msg.data as { selfId?: string }).selfId;
+          if (selfId) this.id = selfId;
+        }
+        this.dispatch(msg.type, msg.data);
+      } catch {
+        // Abaikan payload non-JSON
+      }
+    };
+
+    ws.onclose = () => {
+      if (this.closed || this.ws !== ws) return;
+      this.connected = false;
+      this.clearTimers();
+      this.dispatch('disconnect');
+
+      if (this.lastJoinPayload && this.reconnectAttempt < 20) {
+        this.reconnectAttempt++;
+        const delay = Math.min(5000, 1000 * this.reconnectAttempt);
+        this.reconnectTimer = window.setTimeout(() => {
+          if (this.closed || !this.lastJoinPayload) return;
+          const rid =
+            typeof this.lastJoinPayload.roomId === 'string'
+              ? this.lastJoinPayload.roomId
+              : 'room-1';
+          this.openSocket(rid);
+        }, delay);
+      }
+    };
+
+    ws.onerror = () => {
+      // onclose akan otomatis menangani reconnect
+    };
+  }
+
+  private dispatch(event: string, ...args: unknown[]): void {
+    const set = this.listeners.get(event);
+    if (!set) return;
+    for (const cb of set) {
+      cb(...args);
+    }
+  }
+}
+
+export function createHangoutSocket(runMode: AppRunMode): HangoutSocket {
+  if (import.meta.env.VITE_REALTIME_MODE === 'cf_ws') {
+    return new CloudflareWsSocket(runMode);
+  }
+
   if (runMode === 'discord') {
     return io({
       path: '/.proxy/socket.io',
       transports: ['websocket'],
       reconnectionAttempts: 20,
       reconnectionDelay: 1500,
-    });
+    }) as unknown as HangoutSocket;
   }
 
   return io({
@@ -109,5 +289,5 @@ export function createHangoutSocket(runMode: AppRunMode): Socket {
     transports: ['websocket', 'polling'],
     reconnectionAttempts: 15,
     reconnectionDelay: 1000,
-  });
+  }) as unknown as HangoutSocket;
 }

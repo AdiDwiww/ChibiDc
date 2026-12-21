@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Socket } from 'socket.io-client';
 import { AvatarCustomizer } from './components/AvatarCustomizer';
 import { HangoutCanvas, type QuickModeCommand } from './components/HangoutCanvas';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
@@ -14,6 +13,7 @@ import {
 } from './services/discord';
 import {
   createHangoutSocket,
+  type HangoutSocket,
   type JoinErrorEvent,
   type PlayerAvatarUpdatedEvent,
   type PlayerChatEvent,
@@ -90,7 +90,7 @@ export default function App() {
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [quickModeCommand, setQuickModeCommand] = useState<QuickModeCommand | null>(null);
 
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<HangoutSocket | null>(null);
   const discordSessionRef = useRef<DiscordSession | null>(null);
   const avatarRef = useRef<AvatarConfig>(avatar);
   avatarRef.current = avatar;
@@ -185,6 +185,7 @@ export default function App() {
     });
 
     socket.on('room:state', (data: RoomStateEvent) => {
+      setConnected(true);
       setJoinError(null);
       setSlotError(null);
       setSelfId(data.selfId);
