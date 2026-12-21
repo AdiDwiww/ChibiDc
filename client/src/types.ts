@@ -47,6 +47,8 @@ export type HeadAccessory = 'none' | 'headphones' | 'cap' | 'beanie' | 'cat_ears
 
 export type CameraZoomMode = 'normal' | 'closeup';
 
+export type TouchControlsMode = 'auto' | 'on' | 'off';
+
 export type TimePhase = 'pagi' | 'siang' | 'sore' | 'malam';
 export type TimeOverrideMode = 'auto' | TimePhase;
 

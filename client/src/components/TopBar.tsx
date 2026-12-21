@@ -6,6 +6,7 @@ import type {
   CameraZoomMode,
   PlayerState,
   TimeOverrideMode,
+  TouchControlsMode,
 } from '../types';
 
 interface TopBarProps {
@@ -15,11 +16,17 @@ interface TopBarProps {
   players: PlayerState[];
   selfId: string | null;
   zoomMode: CameraZoomMode;
+  touchMode: boolean;
+  touchControlsMode: TouchControlsMode;
+  showSettings: boolean;
   atmosphere: DayNightAtmosphere;
   timeOverride: TimeOverrideMode;
   isMicSimulated: boolean;
   selfSpeaking: boolean;
   onChangeTimeOverride: (mode: TimeOverrideMode) => void;
+  onChangeTouchControlsMode: (mode: TouchControlsMode) => void;
+  onToggleSettings: () => void;
+  onCloseSettings: () => void;
   onToggleZoom: () => void;
   onToggleSimMic: () => void;
   onToggleCustomizer: () => void;
@@ -52,6 +59,12 @@ const TIME_OPTIONS: { id: TimeOverrideMode; label: string; icon: string }[] = [
   { id: 'malam', label: 'Malam (18:30–06)', icon: '🌙' },
 ];
 
+const TOUCH_OPTIONS: { id: TouchControlsMode; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'on', label: 'ON' },
+  { id: 'off', label: 'OFF' },
+];
+
 export function TopBar({
   runMode,
   roomId,
@@ -59,11 +72,17 @@ export function TopBar({
   players,
   selfId,
   zoomMode,
+  touchMode,
+  touchControlsMode,
+  showSettings,
   atmosphere,
   timeOverride,
   isMicSimulated,
   selfSpeaking,
   onChangeTimeOverride,
+  onChangeTouchControlsMode,
+  onToggleSettings,
+  onCloseSettings,
   onToggleZoom,
   onToggleSimMic,
   onToggleCustomizer,
@@ -73,14 +92,16 @@ export function TopBar({
   const [showTimeMenu, setShowTimeMenu] = useState(false);
 
   return (
-    <header className="top-bar">
+    <header className={`top-bar ${touchMode ? 'mobile-compact' : ''}`}>
       <div className="top-bar-left">
-        <div className={`mode-pill ${runMode === 'discord' ? 'discord' : 'local'}`}>
-          {runMode === 'discord' ? 'DISCORD ACTIVITY' : 'LOCAL DEV'}
-        </div>
+        {!touchMode && (
+          <div className={`mode-pill ${runMode === 'discord' ? 'discord' : 'local'}`}>
+            {runMode === 'discord' ? 'DISCORD ACTIVITY' : 'LOCAL DEV'}
+          </div>
+        )}
         <div className="room-pill" title={`Room ID: ${roomId}`}>
           <span className={`status-dot ${connected ? 'online' : 'offline'}`} />
-          <span className="room-label">ROOM:</span>
+          {!touchMode && <span className="room-label">ROOM:</span>}
           <strong className="room-code">{roomId}</strong>
         </div>
 
@@ -91,9 +112,10 @@ export function TopBar({
             onClick={() => {
               setShowRoster((prev) => !prev);
               setShowTimeMenu(false);
+              onCloseSettings();
             }}
           >
-            👥 {players.length}/8 Penghuni
+            👥 {players.length}/8{!touchMode && ' Penghuni'}
           </button>
 
           {showRoster && (
@@ -136,12 +158,13 @@ export function TopBar({
             onClick={() => {
               setShowTimeMenu((prev) => !prev);
               setShowRoster(false);
+              onCloseSettings();
             }}
             title="Waktu lokal & penguji siklus Siang-Malam"
           >
             <span>{atmosphere.icon}</span>
             <strong>{atmosphere.timeText}</strong>
-            <span className="clock-phase-tag">{atmosphere.label}</span>
+            {!touchMode && <span className="clock-phase-tag">{atmosphere.label}</span>}
           </button>
 
           {showTimeMenu && (
@@ -169,14 +192,16 @@ export function TopBar({
       </div>
 
       <div className="top-bar-right">
-        <button
-          type="button"
-          className={`pixel-btn compact ${zoomMode === 'closeup' ? 'zoom-active' : 'secondary'}`}
-          onClick={onToggleZoom}
-          title="Ganti skala kamera: Normal (480x270) atau Close-Up (288x162) [Shortcut: Z]"
-        >
-          {zoomMode === 'closeup' ? '🔎 Close-Up' : '🔍 Normal'}
-        </button>
+        {!touchMode && (
+          <button
+            type="button"
+            className={`pixel-btn compact ${zoomMode === 'closeup' ? 'zoom-active' : 'secondary'}`}
+            onClick={onToggleZoom}
+            title="Ganti skala kamera: Normal (480x270) atau Close-Up (288x162) [Shortcut: Z]"
+          >
+            {zoomMode === 'closeup' ? '🔎 Close-Up' : '🔍 Normal'}
+          </button>
+        )}
 
         {runMode === 'local' ? (
           <button
@@ -185,19 +210,120 @@ export function TopBar({
             onClick={onToggleSimMic}
             title="Toggle simulasi suara untuk mengetes animasi bicara secara real-time"
           >
-            {isMicSimulated ? '🎙️ Mic ON' : '🎤 Simulasi Mic'}
+            {touchMode
+              ? isMicSimulated
+                ? '🎙️ ON'
+                : '🎤 Mic'
+              : isMicSimulated
+                ? '🎙️ Mic ON'
+                : '🎤 Simulasi Mic'}
           </button>
         ) : (
           <div className={`mic-status-badge ${selfSpeaking ? 'speaking' : ''}`}>
-            {selfSpeaking ? '🎙️ Bicara' : '🎤 Voice Aktif'}
+            {touchMode
+              ? selfSpeaking
+                ? '🎙️'
+                : '🎤'
+              : selfSpeaking
+                ? '🎙️ Bicara'
+                : '🎤 Voice Aktif'}
           </div>
         )}
 
-        <button type="button" className="pixel-btn secondary compact" onClick={onToggleCustomizer}>
-          🎓 Avatar &amp; Slot
-        </button>
+        {!touchMode && (
+          <button type="button" className="pixel-btn secondary compact" onClick={onToggleCustomizer}>
+            🎓 Avatar &amp; Slot
+          </button>
+        )}
 
-        {runMode === 'local' && onLeaveRoom && (
+        {/* Tombol Pengaturan (termasuk toggle manual Kontrol Sentuh ON/OFF untuk tes di PC/HP) */}
+        <div className="roster-anchor">
+          <button
+            type="button"
+            className={`pixel-btn compact ${showSettings ? 'zoom-active' : 'secondary'}`}
+            onClick={() => {
+              setShowRoster(false);
+              setShowTimeMenu(false);
+              onToggleSettings();
+            }}
+            title="Pengaturan (Kontrol Sentuh, Kamera, Waktu)"
+            aria-label="Pengaturan"
+          >
+            ⚙️{!touchMode && ' Atur'}
+          </button>
+
+          {showSettings && (
+            <div className="settings-popover pixel-card" onClick={(e) => e.stopPropagation()}>
+              <div className="roster-header">PENGATURAN</div>
+
+              <div className="settings-section">
+                <div className="settings-label">
+                  <span>🎮 Kontrol Sentuh</span>
+                  <span className={`settings-status-pill ${touchMode ? 'on' : 'off'}`}>
+                    {touchMode ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                </div>
+                <div className="settings-segment" role="group" aria-label="Mode Kontrol Sentuh">
+                  {TOUCH_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`pixel-btn compact settings-seg-btn ${touchControlsMode === opt.id ? 'active' : 'ghost'}`}
+                      onClick={() => onChangeTouchControlsMode(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-label">
+                  <span>📷 Skala Kamera</span>
+                </div>
+                <button
+                  type="button"
+                  className={`pixel-btn compact full-width ${zoomMode === 'closeup' ? 'zoom-active' : 'secondary'}`}
+                  onClick={onToggleZoom}
+                >
+                  {zoomMode === 'closeup' ? '🔎 Mode Close-Up (Aktif)' : '🔍 Mode Normal (Aktif)'}
+                </button>
+              </div>
+
+              {touchMode && (
+                <div className="settings-section">
+                  <button
+                    type="button"
+                    className="pixel-btn secondary compact full-width"
+                    onClick={() => {
+                      onCloseSettings();
+                      onToggleCustomizer();
+                    }}
+                  >
+                    🎓 Avatar &amp; Slot Kamar
+                  </button>
+                </div>
+              )}
+
+              {runMode === 'local' && onLeaveRoom && (
+                <div className="settings-section">
+                  <button
+                    type="button"
+                    className="pixel-btn ghost compact full-width"
+                    onClick={() => {
+                      onCloseSettings();
+                      onLeaveRoom();
+                    }}
+                  >
+                    🚪 Keluar Room
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {!touchMode && runMode === 'local' && onLeaveRoom && (
           <button
             type="button"
             className="pixel-btn ghost compact"

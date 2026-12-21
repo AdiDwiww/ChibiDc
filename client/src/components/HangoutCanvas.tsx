@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import {
   BED_LIST,
   BED_SPOTS,
@@ -53,6 +53,7 @@ import type {
   SlotId,
 } from '../types';
 import { MinimapRadar } from './MinimapRadar';
+import { MobileTouchControls, type JoystickVector } from './MobileTouchControls';
 
 export interface QuickModeCommand {
   id: number;
@@ -71,6 +72,7 @@ interface HangoutCanvasProps {
   activeInteractions: ActiveInteraction[];
   atmosphere: DayNightAtmosphere;
   zoomMode: CameraZoomMode;
+  touchMode: boolean;
   teleportNonce: number;
   quickModeCommand: QuickModeCommand | null;
   onLocalMove: (
@@ -82,6 +84,7 @@ interface HangoutCanvasProps {
   ) => void;
   onLocalStateChange: (state: CharacterState) => void;
   onTriggerInteract: (stationId: SlotId, gx: number, gy: number, direction: Direction) => void;
+  onSendEmote: (emote: string) => void;
 }
 
 interface WalkPlan {
@@ -124,11 +127,13 @@ export function HangoutCanvas({
   activeInteractions,
   atmosphere,
   zoomMode,
+  touchMode,
   teleportNonce,
   quickModeCommand,
   onLocalMove,
   onLocalStateChange,
   onTriggerInteract,
+  onSendEmote,
 }: HangoutCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -139,6 +144,15 @@ export function HangoutCanvas({
   const smoothOverlayOffsetYRef = useRef<Map<string, number>>(new Map());
   const emoteOverlayRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const promptOverlayRef = useRef<HTMLDivElement | null>(null);
+
+  const joystickVectorRef = useRef<JoystickVector>({ sx: 0, sy: 0 });
+  const canvasPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const suppressNextCanvasClickRef = useRef<boolean>(false);
+  const lastStageWidthRef = useRef<number>(0);
+  const viewDimsRef = useRef<{ w: number; h: number }>({
+    w: CAMERA_VIEW_NORMAL.w,
+    h: CAMERA_VIEW_NORMAL.h,
+  });
 
   const renderPlayersRef = useRef<Map<string, RenderablePlayer>>(new Map());
   const selfIdRef = useRef<string | null>(selfId);
@@ -186,7 +200,13 @@ export function HangoutCanvas({
   onLocalStateChangeRef.current = onLocalStateChange;
   onTriggerInteractRef.current = onTriggerInteract;
 
-  const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
+  const [stageLayout, setStageLayout] = useState<{
+    width: number;
+    height: number;
+    isPortrait: boolean;
+    camW: number;
+    camH: number;
+  } | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<ContextActionTarget | null>(null);
   const [nearbyTarget, setNearbyTarget] = useState<ContextActionTarget | null>(null);
   const [currentZoneId, setCurrentZoneId] = useState<MapZoneId | null>(null);
@@ -201,31 +221,78 @@ export function HangoutCanvas({
   atmosphereRef.current = atmosphere;
   zoomModeRef.current = zoomMode;
 
-  const viewDims = zoomMode === 'closeup' ? CAMERA_VIEW_CLOSEUP : CAMERA_VIEW_NORMAL;
+  const baseLandscapeDims = zoomMode === 'closeup' ? CAMERA_VIEW_CLOSEUP : CAMERA_VIEW_NORMAL;
+  const viewDims = stageLayout
+    ? { w: stageLayout.camW, h: stageLayout.camH }
+    : baseLandscapeDims;
+  viewDimsRef.current = viewDims;
   const activePrompt = hoveredTarget ?? nearbyTarget;
 
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
 
-    const updateSize = () => {
+    const updateSize = (allowDuringInput = false) => {
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const ratio = ROOM_WIDTH / ROOM_HEIGHT;
-      let w = rect.width;
-      let h = w / ratio;
-      if (h > rect.height) {
-        h = rect.height;
-        w = h * ratio;
+
+      // Kunci rasio/skala canvas saat keyboard virtual HP terbuka (tinggi menyusut tapi lebar sama)
+      const activeEl = document.activeElement;
+      const isTextInputFocused =
+        activeEl instanceof HTMLElement &&
+        (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
+      if (
+        !allowDuringInput &&
+        isTextInputFocused &&
+        lastStageWidthRef.current > 0 &&
+        Math.abs(rect.width - lastStageWidthRef.current) < 4
+      ) {
+        return;
       }
-      setStageSize({ width: Math.floor(w), height: Math.floor(h) });
+
+      lastStageWidthRef.current = rect.width;
+      const isPortrait = rect.height > rect.width * 1.04;
+
+      if (isPortrait) {
+        // Mode Portrait: isi penuh viewport dan perbesar sedikit skala kamera agar karakter tetap besar & jelas
+        const w = Math.floor(rect.width);
+        const h = Math.floor(rect.height);
+        const camH = zoomModeRef.current === 'closeup' ? 228 : 312;
+        const camW = Math.max(148, Math.min(340, Math.round(camH * (w / h))));
+        setStageLayout({ width: w, height: h, isPortrait: true, camW, camH });
+      } else {
+        // Mode Landscape (PC & HP Landscape): rasio 16:9 tajam 480x270 (atau 288x162 Close-Up)
+        const ratio = ROOM_WIDTH / ROOM_HEIGHT;
+        let w = rect.width;
+        let h = w / ratio;
+        if (h > rect.height) {
+          h = rect.height;
+          w = h * ratio;
+        }
+        const dims = zoomModeRef.current === 'closeup' ? CAMERA_VIEW_CLOSEUP : CAMERA_VIEW_NORMAL;
+        setStageLayout({
+          width: Math.floor(w),
+          height: Math.floor(h),
+          isPortrait: false,
+          camW: dims.w,
+          camH: dims.h,
+        });
+      }
     };
 
-    updateSize();
-    const ro = new ResizeObserver(updateSize);
+    updateSize(true);
+    const ro = new ResizeObserver(() => updateSize(false));
     ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+
+    const handleFocusOut = () => {
+      window.setTimeout(() => updateSize(true), 120);
+    };
+    window.addEventListener('focusout', handleFocusOut);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('focusout', handleFocusOut);
+    };
+  }, [zoomMode]);
 
   useEffect(() => {
     return () => {
@@ -551,6 +618,22 @@ export function HangoutCanvas({
           if (keys.has('a') || keys.has('arrowleft')) sxInput -= 1;
           if (keys.has('d') || keys.has('arrowright')) sxInput += 1;
 
+          // Gabungkan input analog sentuh 360° (bila keyboard tidak sedang ditekan)
+          let analogScale = 1;
+          if (sxInput === 0 && syInput === 0) {
+            const joy = joystickVectorRef.current;
+            const joyMag = Math.hypot(joy.sx, joy.sy);
+            if (joyMag > 0.01) {
+              sxInput = joy.sx;
+              syInput = joy.sy;
+              analogScale = Math.min(1, joyMag);
+              walkPlanRef.current = null;
+              if (selfPlayer.state === 'sleep') {
+                wakeFromBed(selfPlayer);
+              }
+            }
+          }
+
           const prevGx = selfPlayer.renderGx;
           const prevGy = selfPlayer.renderGy;
           const prevState = selfPlayer.state;
@@ -564,8 +647,8 @@ export function HangoutCanvas({
 
           if (sxInput !== 0 || syInput !== 0) {
             const len = Math.hypot(sxInput, syInput);
-            const vx = (sxInput / len) * effectiveSpeed * dt;
-            const vy = (syInput / len) * effectiveSpeed * dt;
+            const vx = (sxInput / len) * effectiveSpeed * analogScale * dt;
+            const vy = (syInput / len) * effectiveSpeed * analogScale * dt;
 
             const halfW = TILE_W / 2;
             const halfH = TILE_H / 2;
@@ -813,10 +896,9 @@ export function HangoutCanvas({
 
       particles.update(dt);
 
-      // 3. Smooth Follow Camera + Clamp
+      // 3. Smooth Follow Camera + Clamp Dinamis (aman untuk Landscape 16:9 & Portrait)
       const cam = cameraRef.current;
-      const targetDims =
-        zoomModeRef.current === 'closeup' ? CAMERA_VIEW_CLOSEUP : CAMERA_VIEW_NORMAL;
+      const targetDims = viewDimsRef.current;
       cam.w = targetDims.w;
       cam.h = targetDims.h;
 
@@ -824,8 +906,10 @@ export function HangoutCanvas({
         ? gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 12)
         : gridToIso(20, 15, 12);
 
+      const minCamY = Math.max(CAM_CENTER_BOUNDS.minY, cam.h / 2 + 14);
+      const maxCamY = Math.min(CAM_CENTER_BOUNDS.maxY, 622 - cam.h / 2);
       const clampedX = Math.max(CAM_CENTER_BOUNDS.minX, Math.min(CAM_CENTER_BOUNDS.maxX, focusPos.x));
-      const clampedY = Math.max(CAM_CENTER_BOUNDS.minY, Math.min(CAM_CENTER_BOUNDS.maxY, focusPos.y));
+      const clampedY = Math.max(minCamY, Math.min(maxCamY, focusPos.y));
       const desiredX = clampedX - cam.w / 2;
       const desiredY = clampedY - cam.h / 2;
 
@@ -1099,7 +1183,34 @@ export function HangoutCanvas({
     return null;
   };
 
+  const handleCanvasPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    canvasPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (canvasPointersRef.current.size > 1) {
+      suppressNextCanvasClickRef.current = true;
+    }
+  };
+
+  const handleCanvasPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    const start = canvasPointersRef.current.get(e.pointerId);
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) {
+      suppressNextCanvasClickRef.current = true;
+    }
+  };
+
+  const handleCanvasPointerUpOrCancel = (e: PointerEvent<HTMLCanvasElement>) => {
+    canvasPointersRef.current.delete(e.pointerId);
+    if (canvasPointersRef.current.size === 0 && suppressNextCanvasClickRef.current) {
+      window.setTimeout(() => {
+        suppressNextCanvasClickRef.current = false;
+      }, 60);
+    }
+  };
+
   const handleCanvasClick = (e: MouseEvent<HTMLCanvasElement>) => {
+    if (suppressNextCanvasClickRef.current) {
+      suppressNextCanvasClickRef.current = false;
+      return;
+    }
     const pt = clientToWorldIso(e);
     if (!pt || !selfIdRef.current) return;
 
@@ -1174,13 +1285,13 @@ export function HangoutCanvas({
   void BED_LIST;
 
   return (
-    <main className="stage-wrapper">
+    <main className={`stage-wrapper ${touchMode ? 'touch-stage' : ''} ${stageLayout?.isPortrait ? 'portrait' : ''}`}>
       <div ref={viewportRef} className="letterbox-viewport">
         <div
-          className="canvas-stage-16x9"
+          className={`canvas-stage-16x9 ${stageLayout?.isPortrait ? 'portrait-stage' : ''}`}
           style={
-            stageSize
-              ? { width: `${stageSize.width}px`, height: `${stageSize.height}px` }
+            stageLayout
+              ? { width: `${stageLayout.width}px`, height: `${stageLayout.height}px` }
               : undefined
           }
         >
@@ -1189,6 +1300,10 @@ export function HangoutCanvas({
             width={viewDims.w}
             height={viewDims.h}
             className="hangout-canvas pixel-canvas"
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUpOrCancel}
+            onPointerCancel={handleCanvasPointerUpOrCancel}
             onClick={handleCanvasClick}
             onMouseMove={handleCanvasMouseMove}
             onMouseLeave={handleCanvasMouseLeave}
@@ -1208,11 +1323,12 @@ export function HangoutCanvas({
             </div>
           )}
 
-          {/* Minimap 8 Kamar + Lounge + Taman + Kolam Renang */}
+          {/* Minimap 8 Kamar + Lounge + Taman + Kolam Renang (default collapse di mobile) */}
           <MinimapRadar
             players={players}
             selfId={selfId}
             currentZoneId={currentZoneId}
+            touchMode={touchMode}
             onNavigateZone={handleNavigateZoneFromMinimap}
           />
 
@@ -1297,8 +1413,23 @@ export function HangoutCanvas({
         </div>
       </div>
 
-      {/* Kotak aksi fixed rapi di tengah-bawah layar (tepat di atas bar HUD bawah) */}
-      {activePrompt && (
+      {/* Mode Mobile / Touch: Virtual Analog Joystick + Tombol Aksi Dinamis Multi-Touch */}
+      {touchMode && (
+        <MobileTouchControls
+          joystickVectorRef={joystickVectorRef}
+          activePrompt={activePrompt}
+          onJoystickStart={() => {
+            walkPlanRef.current = null;
+          }}
+          onTriggerAction={() => {
+            if (activePrompt) executeContextTarget(activePrompt);
+          }}
+          onSendEmote={onSendEmote}
+        />
+      )}
+
+      {/* Mode PC: Kotak aksi fixed rapi di tengah-bawah layar (tepat di atas bar HUD bawah) */}
+      {!touchMode && activePrompt && (
         <button
           type="button"
           className="fixed-action-prompt"
@@ -1312,17 +1443,19 @@ export function HangoutCanvas({
         </button>
       )}
 
-      <div className="canvas-hint-bar">
-        <span>
-          WASD / Panah / Klik lantai, kasur, kolam, atau Minimap (A*) • <kbd>E</kbd> Interaksi / Tidur •{' '}
-          <kbd>Z</kbd> Zoom
-        </span>
-        {currentZoneId ? (
-          <span className="zone-hover-pill" style={{ color: MAP_ZONES[currentZoneId].color }}>
-            📍 {MAP_ZONES[currentZoneId].label}
+      {!touchMode && (
+        <div className="canvas-hint-bar">
+          <span>
+            WASD / Panah / Klik lantai, kasur, kolam, atau Minimap (A*) • <kbd>E</kbd> Interaksi / Tidur •{' '}
+            <kbd>Z</kbd> Zoom
           </span>
-        ) : null}
-      </div>
+          {currentZoneId ? (
+            <span className="zone-hover-pill" style={{ color: MAP_ZONES[currentZoneId].color }}>
+              📍 {MAP_ZONES[currentZoneId].label}
+            </span>
+          ) : null}
+        </div>
+      )}
     </main>
   );
 }

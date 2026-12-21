@@ -1,12 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { QUICK_EMOTES } from '../config/roomLayout';
 import type { CharacterState, QuickMode } from '../types';
 
 interface QuickModeBarProps {
   currentState: CharacterState;
+  touchMode: boolean;
   onSelectMode: (mode: QuickMode) => void;
   onSendEmote: (emote: string) => void;
   onSendChat: (message: string) => void;
+  onOpenCustomizer: () => void;
+  onOpenSettings: () => void;
 }
 
 // Mode AFK dihapus -> diganti interaksi Tidur di Kasur ([E] Tidur) pada 8 kamar
@@ -17,11 +20,31 @@ const MODE_BUTTONS: { mode: QuickMode; label: string; icon: string; zoneHint: st
 
 export function QuickModeBar({
   currentState,
+  touchMode,
   onSelectMode,
   onSendEmote,
   onSendChat,
+  onOpenCustomizer,
+  onOpenSettings,
 }: QuickModeBarProps) {
   const [chatText, setChatText] = useState('');
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [mobileEmotesOpen, setMobileEmotesOpen] = useState(false);
+  const mobileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!touchMode) {
+      setMobileChatOpen(false);
+      setMobileEmotesOpen(false);
+    }
+  }, [touchMode]);
+
+  useEffect(() => {
+    if (mobileChatOpen) {
+      // Fokus otomatis agar keyboard HP langsung terbuka sementara bar input tetap di atas layar
+      window.setTimeout(() => mobileInputRef.current?.focus(), 40);
+    }
+  }, [mobileChatOpen]);
 
   const handleChatSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -29,7 +52,167 @@ export function QuickModeBar({
     if (!trimmed) return;
     onSendChat(trimmed);
     setChatText('');
+    if (touchMode) {
+      mobileInputRef.current?.blur();
+      setMobileChatOpen(false);
+    }
   };
+
+  if (touchMode) {
+    return (
+      <>
+        {/* Input Mini Chat Mobile muncul di ATAS layar agar tidak tertutup keyboard virtual HP */}
+        {mobileChatOpen && (
+          <div
+            className="mobile-top-chat-backdrop"
+            onClick={() => {
+              mobileInputRef.current?.blur();
+              setMobileChatOpen(false);
+            }}
+          >
+            <form
+              className="mobile-top-chat-bar pixel-card"
+              onSubmit={handleChatSubmit}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <input
+                ref={mobileInputRef}
+                type="text"
+                className="pixel-input mobile-chat-input"
+                value={chatText}
+                maxLength={90}
+                enterKeyHint="send"
+                autoComplete="off"
+                onChange={(e) => setChatText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    mobileInputRef.current?.blur();
+                    setMobileChatOpen(false);
+                  }
+                }}
+                placeholder="Ketik pesan singkat..."
+                aria-label="Kirim pesan balon chat"
+              />
+              <button type="submit" className="pixel-btn primary compact">
+                Kirim
+              </button>
+              <button
+                type="button"
+                className="pixel-btn ghost compact"
+                onClick={() => {
+                  mobileInputRef.current?.blur();
+                  setMobileChatOpen(false);
+                }}
+                aria-label="Tutup chat"
+              >
+                ✕
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* Dock Bawah Tengah Ringkas — Aman di antara Analog Kiri & Tombol Aksi Kanan */}
+        <footer
+          className="bottom-hud mobile-dock"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {mobileEmotesOpen && (
+            <div className="mobile-dock-emote-popup pixel-card" role="group" aria-label="Quick Emote">
+              {QUICK_EMOTES.map((emote) => (
+                <button
+                  key={emote}
+                  type="button"
+                  className="pixel-btn emote-btn"
+                  onClick={() => {
+                    onSendEmote(emote);
+                    setMobileEmotesOpen(false);
+                  }}
+                >
+                  {emote}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="mobile-dock-bar">
+            {MODE_BUTTONS.map((btn) => {
+              const active = currentState === btn.mode;
+              return (
+                <button
+                  key={btn.mode}
+                  type="button"
+                  className={`pixel-btn mobile-dock-btn ${active ? 'active' : ''}`}
+                  onClick={() => {
+                    setMobileEmotesOpen(false);
+                    onSelectMode(btn.mode);
+                  }}
+                  title={btn.label}
+                  aria-label={btn.label}
+                >
+                  <span className="dock-icon">{btn.icon}</span>
+                  <span className="dock-label">{btn.label}</span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              className={`pixel-btn mobile-dock-btn ${mobileEmotesOpen ? 'active' : ''}`}
+              onClick={() => setMobileEmotesOpen((prev) => !prev)}
+              title="Quick Emote"
+              aria-label="Quick Emote"
+            >
+              <span className="dock-icon">😊</span>
+              <span className="dock-label">Emote</span>
+            </button>
+
+            <button
+              type="button"
+              className={`pixel-btn mobile-dock-btn ${mobileChatOpen ? 'active' : ''}`}
+              onClick={() => {
+                setMobileEmotesOpen(false);
+                setMobileChatOpen(true);
+              }}
+              title="Chat Singkat"
+              aria-label="Chat Singkat"
+            >
+              <span className="dock-icon">💬</span>
+              <span className="dock-label">Chat</span>
+            </button>
+
+            <button
+              type="button"
+              className="pixel-btn mobile-dock-btn"
+              onClick={() => {
+                setMobileEmotesOpen(false);
+                onOpenCustomizer();
+              }}
+              title="Avatar & Slot"
+              aria-label="Avatar & Slot"
+            >
+              <span className="dock-icon">🎓</span>
+              <span className="dock-label">Avatar</span>
+            </button>
+
+            <button
+              type="button"
+              className="pixel-btn mobile-dock-btn"
+              onClick={() => {
+                setMobileEmotesOpen(false);
+                onOpenSettings();
+              }}
+              title="Pengaturan"
+              aria-label="Pengaturan"
+            >
+              <span className="dock-icon">⚙️</span>
+              <span className="dock-label">Atur</span>
+            </button>
+          </div>
+        </footer>
+      </>
+    );
+  }
 
   return (
     <footer className="bottom-hud">
@@ -71,6 +254,7 @@ export function QuickModeBar({
           className="pixel-input mini-chat-input"
           value={chatText}
           maxLength={90}
+          enterKeyHint="send"
           onChange={(e) => setChatText(e.target.value)}
           placeholder="Ketik chat singkat... (Enter)"
           aria-label="Kirim pesan balon chat"

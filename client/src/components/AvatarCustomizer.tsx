@@ -91,54 +91,58 @@ export function AvatarCustomizer({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
-        className="pixel-card customizer-panel wide"
+        className="pixel-card customizer-panel wide modal-sheet"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Kustomisasi Avatar & Slot Kamar"
       >
-        <div className="customizer-header">
+        <div className="customizer-header modal-header-sticky">
           <h2 className="pixel-subtitle">AVATAR &amp; SLOT KAMAR EKSKLUSIF</h2>
           <button type="button" className="pixel-btn ghost compact" onClick={onClose}>
             ✕
           </button>
         </div>
 
-        {slotError && <div className="login-warning">{slotError}</div>}
+        <div className="modal-body-scroll modal-landscape-split">
+          <div className="modal-col-left">
+            {slotError && <div className="login-warning">{slotError}</div>}
 
-        <div className="customizer-preview-bar">
-          <div className="chibi-preview-box large">
-            <canvas
-              ref={previewCanvasRef}
-              width={128}
-              height={144}
-              className="pixel-canvas"
-              aria-label="Preview karakter chibi"
-            />
-          </div>
-          <div className="customizer-preview-actions">
-            <div className="preview-major-line">
-              <span
-                className="major-badge"
-                style={{
-                  color: currentSlot.color,
-                  backgroundColor: currentSlot.bg,
-                  borderColor: currentSlot.color,
-                }}
-              >
-                [{currentSlot.badge}]
-              </span>
-              <strong>{currentSlot.roomName}</strong>
+            <div className="customizer-preview-bar">
+              <div className="chibi-preview-box large">
+                <canvas
+                  ref={previewCanvasRef}
+                  width={128}
+                  height={144}
+                  className="pixel-canvas"
+                  aria-label="Preview karakter chibi"
+                />
+              </div>
+              <div className="customizer-preview-actions">
+                <div className="preview-major-line">
+                  <span
+                    className="major-badge"
+                    style={{
+                      color: currentSlot.color,
+                      backgroundColor: currentSlot.bg,
+                      borderColor: currentSlot.color,
+                    }}
+                  >
+                    [{currentSlot.badge}]
+                  </span>
+                  <strong>{currentSlot.roomName}</strong>
+                </div>
+                <p className="meta-hint">
+                  {currentSlot.themeDesc}. Ganti slot kamar langsung memindahkan kamu ke kamar baru!
+                </p>
+                <button type="button" className="pixel-btn secondary compact" onClick={cycleDir}>
+                  ↻ Putar ({DIR_LABELS[previewDir]})
+                </button>
+              </div>
             </div>
-            <p className="meta-hint">
-              {currentSlot.themeDesc}. Ganti slot kamar langsung memindahkan kamu ke kamar baru!
-            </p>
-            <button type="button" className="pixel-btn secondary compact" onClick={cycleDir}>
-              ↻ Putar ({DIR_LABELS[previewDir]})
-            </button>
           </div>
-        </div>
 
-        {/* Pilihan 8 Slot Eksklusif */}
+          <div className="modal-col-right">
+            {/* Pilihan 8 Slot Eksklusif */}
         <div className="customizer-group">
           <div className="customizer-label-row">
             <span>Pilih Role &amp; Kamar Pribadi (Eksklusif 1 Pemain / Slot)</span>
@@ -309,10 +313,14 @@ export function AvatarCustomizer({
             ))}
           </div>
         </div>
+          </div>
+        </div>
 
-        <button type="button" className="pixel-btn primary full-width" onClick={onClose}>
-          ✓ Selesai
-        </button>
+        <div className="modal-footer-sticky">
+          <button type="button" className="pixel-btn primary full-width" onClick={onClose}>
+            ✓ Selesai &amp; Simpan
+          </button>
+        </div>
       </div>
     </div>
   );

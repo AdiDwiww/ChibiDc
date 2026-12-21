@@ -1,8 +1,9 @@
 import { DEFAULT_AVATAR, SLOTS } from '../config/roomLayout';
-import type { AvatarConfig, HairStyle, OutfitStyle, SlotId } from '../types';
+import type { AvatarConfig, HairStyle, OutfitStyle, SlotId, TouchControlsMode } from '../types';
 
 const AVATAR_KEY = 'chibi_tongkrongan_avatar_v3';
 const PROFILE_KEY = 'chibi_tongkrongan_local_profile_v1';
+const TOUCH_MODE_KEY = 'chibi_tongkrongan_touch_mode_v1';
 
 const VALID_HAIRS = new Set<HairStyle>([
   'short_neat',
@@ -77,5 +78,32 @@ export function saveLocalProfile(profile: LocalProfile): void {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   } catch {
     // Abaikan jika storage tidak tersedia
+  }
+}
+
+export function detectTouchEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints ?? 0) > 0 ||
+    window.innerWidth <= 900
+  );
+}
+
+export function loadTouchControlsMode(): TouchControlsMode {
+  try {
+    const raw = localStorage.getItem(TOUCH_MODE_KEY);
+    if (raw === 'auto' || raw === 'on' || raw === 'off') return raw;
+  } catch {
+    // Abaikan
+  }
+  return 'auto';
+}
+
+export function saveTouchControlsMode(mode: TouchControlsMode): void {
+  try {
+    localStorage.setItem(TOUCH_MODE_KEY, mode);
+  } catch {
+    // Abaikan
   }
 }

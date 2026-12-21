@@ -26,10 +26,13 @@ import {
   type SlotsUpdatedEvent,
 } from './services/socket';
 import {
+  detectTouchEnvironment,
   loadLocalProfile,
   loadSavedAvatar,
+  loadTouchControlsMode,
   saveAvatar,
   saveLocalProfile,
+  saveTouchControlsMode,
 } from './services/storage';
 import type {
   ActiveInteraction,
@@ -45,6 +48,7 @@ import type {
   QuickMode,
   SlotId,
   TimeOverrideMode,
+  TouchControlsMode,
 } from './types';
 
 interface ActiveSession {
@@ -72,9 +76,19 @@ export default function App() {
   const [occupiedSlots, setOccupiedSlots] = useState<OccupiedSlotsMap>({});
   const [currentState, setCurrentState] = useState<CharacterState>('idle');
   const [zoomMode, setZoomMode] = useState<CameraZoomMode>('normal');
+  const [touchControlsMode, setTouchControlsMode] = useState<TouchControlsMode>(() =>
+    loadTouchControlsMode()
+  );
+  const [autoTouchDetected, setAutoTouchDetected] = useState<boolean>(() =>
+    detectTouchEnvironment()
+  );
+  const [showSettings, setShowSettings] = useState(false);
   const [teleportNonce, setTeleportNonce] = useState(0);
   const [isMicSimulated, setIsMicSimulated] = useState(false);
   const [selfSpeaking, setSelfSpeaking] = useState(false);
+
+  const touchMode =
+    touchControlsMode === 'auto' ? autoTouchDetected : touchControlsMode === 'on';
 
   // Siklus Siang & Malam Real-Time (diperbarui berkala mengikuti jam perangkat lokal)
   const [clockNow, setClockNow] = useState<Date>(() => new Date());
@@ -94,6 +108,20 @@ export default function App() {
   const discordSessionRef = useRef<DiscordSession | null>(null);
   const avatarRef = useRef<AvatarConfig>(avatar);
   avatarRef.current = avatar;
+
+  // Deteksi dinamis perangkat sentuh / ukuran layar mobile (termasuk rotasi)
+  useEffect(() => {
+    const syncTouch = () => setAutoTouchDetected(detectTouchEnvironment());
+    const mq = window.matchMedia('(pointer: coarse)');
+    window.addEventListener('resize', syncTouch);
+    window.addEventListener('orientationchange', syncTouch);
+    mq.addEventListener?.('change', syncTouch);
+    return () => {
+      window.removeEventListener('resize', syncTouch);
+      window.removeEventListener('orientationchange', syncTouch);
+      mq.removeEventListener?.('change', syncTouch);
+    };
+  }, []);
 
   // Perbarui jam lokal real-time setiap 15 detik agar perpindahan menit/fase tepat waktu
   useEffect(() => {
@@ -487,6 +515,11 @@ export default function App() {
     setZoomMode((prev) => (prev === 'normal' ? 'closeup' : 'normal'));
   };
 
+  const handleChangeTouchControlsMode = (mode: TouchControlsMode) => {
+    setTouchControlsMode(mode);
+    saveTouchControlsMode(mode);
+  };
+
   const handleToggleSimMic = () => {
     setIsMicSimulated((prev) => {
       const next = !prev;
@@ -563,7 +596,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${touchMode ? 'touch-mode' : ''}`}>
       <TopBar
         runMode={session.runMode}
         roomId={session.roomId}
@@ -571,14 +604,21 @@ export default function App() {
         players={players}
         selfId={selfId}
         zoomMode={zoomMode}
+        touchMode={touchMode}
+        touchControlsMode={touchControlsMode}
+        showSettings={showSettings}
         atmosphere={atmosphere}
         timeOverride={timeOverride}
         isMicSimulated={isMicSimulated}
         selfSpeaking={selfSpeaking}
         onChangeTimeOverride={setTimeOverride}
+        onChangeTouchControlsMode={handleChangeTouchControlsMode}
+        onToggleSettings={() => setShowSettings((prev) => !prev)}
+        onCloseSettings={() => setShowSettings(false)}
         onToggleZoom={handleToggleZoom}
         onToggleSimMic={handleToggleSimMic}
         onToggleCustomizer={() => {
+          setShowSettings(false);
           setSlotError(null);
           setShowCustomizer(true);
         }}
@@ -593,18 +633,27 @@ export default function App() {
         activeInteractions={activeInteractions}
         atmosphere={atmosphere}
         zoomMode={zoomMode}
+        touchMode={touchMode}
         teleportNonce={teleportNonce}
         quickModeCommand={quickModeCommand}
         onLocalMove={handleLocalMove}
         onLocalStateChange={handleLocalStateChange}
         onTriggerInteract={handleTriggerInteract}
+        onSendEmote={handleSendEmote}
       />
 
       <QuickModeBar
         currentState={currentState}
+        touchMode={touchMode}
         onSelectMode={handleSelectQuickMode}
         onSendEmote={handleSendEmote}
         onSendChat={handleSendChat}
+        onOpenCustomizer={() => {
+          setShowSettings(false);
+          setSlotError(null);
+          setShowCustomizer(true);
+        }}
+        onOpenSettings={() => setShowSettings((prev) => !prev)}
       />
 
       {showCustomizer && (
