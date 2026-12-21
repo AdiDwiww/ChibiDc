@@ -6,16 +6,19 @@ import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import { isValidSlot, RoomManager, sanitizeRoomId } from './rooms.js';
+import { isValidSlot, RoomManager, sanitizeRoomId, VALID_SOCIAL_KINDS } from './rooms.js';
 import type {
   AvatarUpdatePayload,
+  CatPetPayload,
   CharacterState,
   ChatPayload,
   EmotePayload,
   InteractPayload,
   JoinRoomPayload,
   MovePayload,
+  SocialPayload,
   SpeakingPayload,
+  WeatherPayload,
 } from './types.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -175,6 +178,8 @@ io.on('connection', (socket) => {
       roomId: player.roomId,
       players,
       occupiedSlots,
+      weather: roomManager.getRoomWeather(player.roomId),
+      cats: roomManager.getRoomCats(player.roomId),
     });
 
     socket.to(player.roomId).emit('player:joined', { player });
@@ -302,9 +307,13 @@ io.on('connection', (socket) => {
     );
     if (!updated) return;
 
+    // Setelah interaksi sudut jurusan, karakter membawa item jurusan yang bisa diberikan ke teman!
+    roomManager.setHeldItem(socket.id, payload.stationId);
+
     io.to(updated.roomId).emit('player:interaction_triggered', {
       playerId: updated.id,
       stationId: payload.stationId,
+      heldItemId: payload.stationId,
       message,
       x: updated.x,
       y: updated.y,
@@ -312,6 +321,71 @@ io.on('connection', (socket) => {
       state: updated.state,
       durationMs: 4600,
       timestamp: Date.now(),
+    });
+  });
+
+  socket.on('player:jump', () => {
+    const player = roomManager.getPlayer(socket.id);
+    if (!player || player.state === 'sleep') return;
+    socket.to(player.roomId).emit('player:jumped', {
+      playerId: player.id,
+      timestamp: Date.now(),
+    });
+  });
+
+  socket.on('player:social', (payload: SocialPayload) => {
+    const from = roomManager.getPlayer(socket.id);
+    if (!from || !payload || !VALID_SOCIAL_KINDS.has(payload.kind)) return;
+    const target = roomManager.getRoomPlayer(from.roomId, payload.targetPlayerId);
+    if (!target || target.id === from.id) return;
+
+    let itemId = undefined;
+    if (payload.kind === 'gift') {
+      if (!from.heldItemId) return;
+      itemId = from.heldItemId;
+      roomManager.setHeldItem(from.id, null);
+    }
+
+    io.to(from.roomId).emit('player:social_triggered', {
+      kind: payload.kind,
+      fromPlayerId: from.id,
+      toPlayerId: target.id,
+      fromNickname: from.nickname,
+      toNickname: target.nickname,
+      itemId,
+      timestamp: Date.now(),
+    });
+  });
+
+  socket.on('cat:pet', (payload: CatPetPayload) => {
+    const player = roomManager.getPlayer(socket.id);
+    if (!player || !payload || (payload.catId !== 'mochi' && payload.catId !== 'oreo')) return;
+    const cat = roomManager.petCat(player.roomId, payload.catId);
+    if (!cat) return;
+
+    io.to(player.roomId).emit('cat:petted', {
+      catId: cat.id,
+      playerId: player.id,
+      nickname: player.nickname,
+      x: cat.x,
+      y: cat.y,
+      timestamp: Date.now(),
+    });
+    io.to(player.roomId).emit('cats:updated', {
+      cats: roomManager.getRoomCats(player.roomId),
+    });
+  });
+
+  socket.on('room:weather', (payload: WeatherPayload) => {
+    const player = roomManager.getPlayer(socket.id);
+    if (!player || !payload) return;
+    const nextWeather = roomManager.setRoomWeather(
+      player.roomId,
+      payload.weather === 'rain' ? 'rain' : 'clear'
+    );
+    io.to(player.roomId).emit('room:weather_updated', {
+      weather: nextWeather,
+      byNickname: player.nickname,
     });
   });
 
@@ -323,6 +397,14 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+// Loop AI Kucing Apartemen (Mochi & Oreo) tersinkronisasi server setiap 4.5 detik
+setInterval(() => {
+  const updates = roomManager.tickAllRoomCats();
+  for (const u of updates) {
+    io.to(u.roomId).emit('cats:updated', { cats: u.cats });
+  }
+}, 4500);
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`[Basecamp Server] Berjalan di http://0.0.0.0:${PORT}`);

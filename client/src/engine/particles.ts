@@ -1,4 +1,4 @@
-import { CAMPFIRE_POS, ROOM_STATIONS } from '../config/roomLayout';
+import { CAMPFIRE_POS, RADIO_PROP, ROOM_STATIONS } from '../config/roomLayout';
 import type { RoomStation } from '../types';
 import { gridToIso } from './isoPrimitives';
 
@@ -7,12 +7,26 @@ export interface PixelParticle {
   y: number;
   vx: number;
   vy: number;
+  gravity?: number;
   age: number;
   maxAge: number;
-  kind: 'zzz' | 'bubble' | 'leaf' | 'heart' | 'smoke' | 'code' | 'letter' | 'star';
+  kind: 'zzz' | 'bubble' | 'leaf' | 'heart' | 'smoke' | 'code' | 'letter' | 'star' | 'feather';
   color: string;
   glyph?: string;
   size: number;
+}
+
+export interface FlyingProjectile {
+  id: string;
+  kind: 'pillow' | 'splash';
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  age: number;
+  duration: number;
+  arcHeight: number;
+  onImpact?: () => void;
 }
 
 const PIXEL_GLYPHS: Record<string, string[]> = {
@@ -23,6 +37,8 @@ const PIXEL_GLYPHS: Record<string, string[]> = {
   W: ['101', '101', '111', '111', '101'],
   '0': ['111', '101', '101', '101', '111'],
   '1': ['010', '110', '010', '010', '111'],
+  BANG: ['010', '010', '010', '000', '010'],
+  NOTE: ['0011', '0010', '0010', '1110', '1100'],
   HEART: ['01010', '11111', '11111', '01110', '00100'],
   LEAF: ['0011', '0111', '1110', '1100'],
   STAR: ['010', '111', '010'],
@@ -59,6 +75,7 @@ function drawGlyph(
 
 export class ParticleSystem {
   private particles: PixelParticle[] = [];
+  private projectiles: FlyingProjectile[] = [];
   private timers = new Map<string, number>();
 
   private tickTimer(key: string, dt: number, interval: number): boolean {
@@ -104,6 +121,27 @@ export class ParticleSystem {
     });
   }
 
+  emitRadioNote(dt: number): void {
+    if (!this.tickTimer('ambient_radio_note', dt, 1.35 + Math.random() * 0.6)) return;
+    const pos = gridToIso(
+      RADIO_PROP.promptAnchor.gx,
+      RADIO_PROP.promptAnchor.gy,
+      RADIO_PROP.promptAnchor.gz - 6
+    );
+    this.particles.push({
+      x: pos.x + (Math.random() - 0.5) * 8,
+      y: pos.y,
+      vx: 3 + (Math.random() - 0.5) * 4,
+      vy: -11 - Math.random() * 4,
+      age: 0,
+      maxAge: 1.7,
+      kind: 'letter',
+      color: Math.random() > 0.5 ? '#fde047' : '#fda4af',
+      glyph: 'NOTE',
+      size: 1,
+    });
+  }
+
   emitSwimSplash(playerId: string, worldX: number, worldY: number, dt: number): void {
     if (!this.tickTimer(`swim_${playerId}`, dt, 0.42 + Math.random() * 0.25)) return;
     this.particles.push({
@@ -119,12 +157,156 @@ export class ParticleSystem {
     });
   }
 
-  /** Partikel Zzz melayang dari karakter yang sedang tidur di kasur */
-  emitSleepZzz(playerId: string, worldX: number, worldY: number, dt: number): void {
-    if (!this.tickTimer(`sleep_zzz_${playerId}`, dt, 0.72 + Math.random() * 0.35)) return;
+  /** Cipratan air besar saat melompat masuk ke kolam renang! */
+  emitBigPoolSplash(worldX: number, worldY: number): void {
+    for (let i = 0; i < 14; i++) {
+      const ang = -Math.PI + (i / 13) * Math.PI + (Math.random() - 0.5) * 0.25;
+      const spd = 24 + Math.random() * 28;
+      this.particles.push({
+        x: worldX + (Math.random() - 0.5) * 10,
+        y: worldY - 3,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 12,
+        gravity: 95,
+        age: 0,
+        maxAge: 0.55 + Math.random() * 0.25,
+        kind: 'bubble',
+        color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#7dd3fc' : '#38bdf8',
+        size: i % 4 === 0 ? 2 : 1,
+      });
+    }
+  }
+
+  emitLandingDust(worldX: number, worldY: number): void {
+    for (let i = 0; i < 5; i++) {
+      this.particles.push({
+        x: worldX + (Math.random() - 0.5) * 10,
+        y: worldY,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -5 - Math.random() * 7,
+        age: 0,
+        maxAge: 0.35,
+        kind: 'bubble',
+        color: '#e7dfd3',
+        size: 1,
+      });
+    }
+  }
+
+  emitHighFiveStars(worldX: number, worldY: number): void {
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const spd = 16 + Math.random() * 14;
+      this.particles.push({
+        x: worldX,
+        y: worldY - 18,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 8,
+        age: 0,
+        maxAge: 0.85,
+        kind: 'star',
+        color: i % 2 === 0 ? '#fef08a' : '#fbbf24',
+        glyph: 'STAR',
+        size: 1,
+      });
+    }
+  }
+
+  emitPokeBang(worldX: number, worldY: number): void {
+    this.particles.push({
+      x: worldX - 2,
+      y: worldY - 36,
+      vx: 0,
+      vy: -12,
+      age: 0,
+      maxAge: 0.9,
+      kind: 'letter',
+      color: '#facc15',
+      glyph: 'BANG',
+      size: 2,
+    });
+  }
+
+  emitHeartBurst(worldX: number, worldY: number, count = 5): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: worldX + (Math.random() - 0.5) * 16,
+        y: worldY - 22 - Math.random() * 6,
+        vx: (Math.random() - 0.5) * 12,
+        vy: -14 - Math.random() * 10,
+        age: 0,
+        maxAge: 1.15 + Math.random() * 0.3,
+        kind: 'heart',
+        color: i % 2 === 0 ? '#fb7185' : '#f43f5e',
+        glyph: 'HEART',
+        size: 1,
+      });
+    }
+  }
+
+  emitPillowFeathers(worldX: number, worldY: number): void {
+    for (let i = 0; i < 12; i++) {
+      this.particles.push({
+        x: worldX + (Math.random() - 0.5) * 10,
+        y: worldY - 16 + (Math.random() - 0.5) * 8,
+        vx: (Math.random() - 0.5) * 34,
+        vy: -14 - Math.random() * 16,
+        gravity: 22,
+        age: 0,
+        maxAge: 1.1 + Math.random() * 0.45,
+        kind: 'feather',
+        color: i % 3 === 0 ? '#fef3c7' : '#ffffff',
+        size: i % 2 === 0 ? 2 : 1,
+      });
+    }
+  }
+
+  emitGiftSparkles(worldX: number, worldY: number, accentColor: string): void {
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2;
+      this.particles.push({
+        x: worldX + Math.cos(ang) * 4,
+        y: worldY - 20 + Math.sin(ang) * 3,
+        vx: Math.cos(ang) * 18,
+        vy: Math.sin(ang) * 10 - 14,
+        age: 0,
+        maxAge: 1.1,
+        kind: 'star',
+        color: i % 2 === 0 ? accentColor : '#fef08a',
+        glyph: 'STAR',
+        size: 1,
+      });
+    }
+  }
+
+  launchProjectile(
+    kind: 'pillow' | 'splash',
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    onImpact?: () => void
+  ): void {
+    this.projectiles.push({
+      id: `${kind}_${Date.now()}_${Math.random()}`,
+      kind,
+      fromX,
+      fromY: fromY - 14,
+      toX,
+      toY: toY - 14,
+      age: 0,
+      duration: kind === 'pillow' ? 0.42 : 0.3,
+      arcHeight: kind === 'pillow' ? 24 : 14,
+      onImpact,
+    });
+  }
+
+  /** Partikel Zzz melayang dari karakter atau kucing yang sedang tidur */
+  emitSleepZzz(entityId: string, worldX: number, worldY: number, dt: number): void {
+    if (!this.tickTimer(`sleep_zzz_${entityId}`, dt, 0.72 + Math.random() * 0.35)) return;
     this.particles.push({
       x: worldX + 6 + (Math.random() - 0.5) * 4,
-      y: worldY - 24,
+      y: worldY - 22,
       vx: 4 + Math.random() * 3,
       vy: -10 - Math.random() * 4,
       age: 0,
@@ -250,16 +432,63 @@ export class ParticleSystem {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.age += dt;
-      p.x += p.vx * dt + Math.sin(p.age * 4 + i) * 3 * dt;
+      if (p.gravity) p.vy += p.gravity * dt;
+      const sway = p.kind === 'feather' ? Math.sin(p.age * 7 + i) * 12 : Math.sin(p.age * 4 + i) * 3;
+      p.x += (p.vx + sway) * dt;
       p.y += p.vy * dt;
       if (p.age >= p.maxAge) {
         this.particles.splice(i, 1);
+      }
+    }
+
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.age += dt;
+      if (pr.age >= pr.duration) {
+        this.projectiles.splice(i, 1);
+        pr.onImpact?.();
       }
     }
   }
 
   renderParticles(ctx: CanvasRenderingContext2D): void {
     ctx.save();
+
+    // Render proyektil aktif (Bantal Pixel melayang / Semburan Air Kolam)
+    for (const pr of this.projectiles) {
+      const t = Math.min(1, pr.age / pr.duration);
+      const x = pr.fromX + (pr.toX - pr.fromX) * t;
+      const y = pr.fromY + (pr.toY - pr.fromY) * t - Math.sin(t * Math.PI) * pr.arcHeight;
+
+      if (pr.kind === 'pillow') {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(t * Math.PI * 2.5);
+        // Sprite bantal pixel putih-krem dengan outline gelap 1px
+        ctx.fillStyle = '#1b1624';
+        ctx.fillRect(-6, -4, 12, 8);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(-5, -3, 10, 6);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-5, 1, 10, 2);
+        ctx.fillStyle = '#fda4af';
+        ctx.fillRect(-2, -1, 4, 2);
+        ctx.restore();
+      } else {
+        // Semburan tetesan air biru menuju target
+        for (let k = 0; k < 4; k++) {
+          const dtT = Math.max(0, t - k * 0.06);
+          const dx = pr.fromX + (pr.toX - pr.fromX) * dtT + (k - 1.5) * 2;
+          const dy =
+            pr.fromY + (pr.toY - pr.fromY) * dtT - Math.sin(dtT * Math.PI) * pr.arcHeight + (k % 2) * 2;
+          ctx.fillStyle = '#1b1624';
+          ctx.fillRect(Math.round(dx) - 1, Math.round(dy) - 1, 4, 4);
+          ctx.fillStyle = k % 2 === 0 ? '#7dd3fc' : '#ffffff';
+          ctx.fillRect(Math.round(dx), Math.round(dy), 2, 2);
+        }
+      }
+    }
+
     for (const p of this.particles) {
       const progress = p.age / p.maxAge;
       const alpha = progress < 0.18 ? progress / 0.18 : Math.max(0, 1 - (progress - 0.35) / 0.65);
@@ -276,6 +505,13 @@ export class ParticleSystem {
         ctx.fillRect(bx, by - 1, s, s + 2);
         ctx.fillStyle = p.color;
         ctx.fillRect(bx, by, s, s);
+      } else if (p.kind === 'feather') {
+        const bx = Math.round(p.x);
+        const by = Math.round(p.y);
+        ctx.fillStyle = '#1b1624';
+        ctx.fillRect(bx - 1, by - 1, p.size + 3, p.size + 2);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(bx, by, p.size + 1, p.size);
       } else {
         const bx = Math.round(p.x);
         const by = Math.round(p.y);

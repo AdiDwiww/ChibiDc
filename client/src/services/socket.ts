@@ -2,11 +2,14 @@ import { io } from 'socket.io-client';
 import type {
   AppRunMode,
   AvatarConfig,
+  CatState,
   CharacterState,
   Direction,
   OccupiedSlotsMap,
   PlayerState,
   SlotId,
+  SocialActionKind,
+  WeatherMode,
 } from '../types';
 
 export interface RoomStateEvent {
@@ -14,6 +17,8 @@ export interface RoomStateEvent {
   roomId: string;
   players: PlayerState[];
   occupiedSlots: OccupiedSlotsMap;
+  weather?: WeatherMode;
+  cats?: CatState[];
 }
 
 export interface JoinErrorEvent {
@@ -69,6 +74,7 @@ export interface PlayerEmoteEvent {
 export interface PlayerInteractionEvent {
   playerId: string;
   stationId: SlotId;
+  heldItemId?: SlotId;
   message: string;
   x: number;
   y: number;
@@ -76,6 +82,39 @@ export interface PlayerInteractionEvent {
   state: CharacterState;
   durationMs: number;
   timestamp: number;
+}
+
+export interface PlayerJumpedEvent {
+  playerId: string;
+  timestamp: number;
+}
+
+export interface PlayerSocialEvent {
+  kind: SocialActionKind;
+  fromPlayerId: string;
+  toPlayerId: string;
+  fromNickname: string;
+  toNickname: string;
+  itemId?: SlotId;
+  timestamp: number;
+}
+
+export interface CatsUpdatedEvent {
+  cats: CatState[];
+}
+
+export interface CatPettedEvent {
+  catId: 'mochi' | 'oreo';
+  playerId: string;
+  nickname: string;
+  x: number;
+  y: number;
+  timestamp: number;
+}
+
+export interface RoomWeatherUpdatedEvent {
+  weather: WeatherMode;
+  byNickname: string;
 }
 
 export async function fetchRoomSlots(

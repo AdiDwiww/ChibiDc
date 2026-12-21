@@ -3,10 +3,12 @@ import { SLOTS } from '../config/roomLayout';
 import type { DayNightAtmosphere } from '../engine/dayNight';
 import type {
   AppRunMode,
+  AudioSettings,
   CameraZoomMode,
   PlayerState,
   TimeOverrideMode,
   TouchControlsMode,
+  WeatherMode,
 } from '../types';
 
 interface TopBarProps {
@@ -21,10 +23,14 @@ interface TopBarProps {
   showSettings: boolean;
   atmosphere: DayNightAtmosphere;
   timeOverride: TimeOverrideMode;
+  weather: WeatherMode;
+  audioSettings: AudioSettings;
   isMicSimulated: boolean;
   selfSpeaking: boolean;
   onChangeTimeOverride: (mode: TimeOverrideMode) => void;
   onChangeTouchControlsMode: (mode: TouchControlsMode) => void;
+  onChangeAudioSettings: (patch: Partial<AudioSettings>) => void;
+  onToggleWeather: () => void;
   onToggleSettings: () => void;
   onCloseSettings: () => void;
   onToggleZoom: () => void;
@@ -77,10 +83,14 @@ export function TopBar({
   showSettings,
   atmosphere,
   timeOverride,
+  weather,
+  audioSettings,
   isMicSimulated,
   selfSpeaking,
   onChangeTimeOverride,
   onChangeTouchControlsMode,
+  onChangeAudioSettings,
+  onToggleWeather,
   onToggleSettings,
   onCloseSettings,
   onToggleZoom,
@@ -162,9 +172,13 @@ export function TopBar({
             }}
             title="Waktu lokal & penguji siklus Siang-Malam"
           >
-            <span>{atmosphere.icon}</span>
+            <span>{weather === 'rain' ? '🌧️' : atmosphere.icon}</span>
             <strong>{atmosphere.timeText}</strong>
-            {!touchMode && <span className="clock-phase-tag">{atmosphere.label}</span>}
+            {!touchMode && (
+              <span className="clock-phase-tag">
+                {weather === 'rain' ? `${atmosphere.label} • Hujan` : atmosphere.label}
+              </span>
+            )}
           </button>
 
           {showTimeMenu && (
@@ -192,6 +206,17 @@ export function TopBar({
       </div>
 
       <div className="top-bar-right">
+        {/* Tombol Cepat Mute / Unmute Audio */}
+        <button
+          type="button"
+          className={`pixel-btn compact ${audioSettings.muted ? 'ghost' : 'secondary'}`}
+          onClick={() => onChangeAudioSettings({ muted: !audioSettings.muted })}
+          title={audioSettings.muted ? 'Nyalakan Audio (Unmute)' : 'Bisukan Audio (Mute)'}
+          aria-label={audioSettings.muted ? 'Unmute Audio' : 'Mute Audio'}
+        >
+          {audioSettings.muted ? '🔇' : '🔊'}
+        </button>
+
         {!touchMode && (
           <button
             type="button"
@@ -275,6 +300,69 @@ export function TopBar({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-label">
+                  <span>🔊 Audio &amp; Musik Lo-Fi</span>
+                  <button
+                    type="button"
+                    className={`pixel-btn compact settings-mini-toggle ${audioSettings.bgmEnabled && !audioSettings.muted ? 'active' : 'ghost'}`}
+                    onClick={() =>
+                      onChangeAudioSettings({
+                        bgmEnabled: !audioSettings.bgmEnabled,
+                        muted: false,
+                      })
+                    }
+                  >
+                    {audioSettings.bgmEnabled ? '🎵 BGM ON' : '🎵 BGM OFF'}
+                  </button>
+                </div>
+                <label className="audio-slider-row">
+                  <span>BGM &amp; Ambience</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(audioSettings.bgmVolume * 100)}
+                    onChange={(e) =>
+                      onChangeAudioSettings({
+                        bgmVolume: Number(e.target.value) / 100,
+                        muted: false,
+                      })
+                    }
+                  />
+                  <span className="audio-pct">{Math.round(audioSettings.bgmVolume * 100)}%</span>
+                </label>
+                <label className="audio-slider-row">
+                  <span>SFX Efek</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(audioSettings.sfxVolume * 100)}
+                    onChange={(e) =>
+                      onChangeAudioSettings({
+                        sfxVolume: Number(e.target.value) / 100,
+                        muted: false,
+                      })
+                    }
+                  />
+                  <span className="audio-pct">{Math.round(audioSettings.sfxVolume * 100)}%</span>
+                </label>
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-label">
+                  <span>🌦️ Cuaca Apartemen</span>
+                </div>
+                <button
+                  type="button"
+                  className={`pixel-btn compact full-width ${weather === 'rain' ? 'zoom-active' : 'secondary'}`}
+                  onClick={onToggleWeather}
+                >
+                  {weather === 'rain' ? '🌧️ Hujan (Klik → Cerah)' : '☀️ Cerah (Klik → Hujan)'}
+                </button>
               </div>
 
               <div className="settings-section">

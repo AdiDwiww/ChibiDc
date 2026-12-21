@@ -1,9 +1,24 @@
 import { DEFAULT_AVATAR, SLOTS } from '../config/roomLayout';
-import type { AvatarConfig, HairStyle, OutfitStyle, SlotId, TouchControlsMode } from '../types';
+import type {
+  AudioSettings,
+  AvatarConfig,
+  HairStyle,
+  OutfitStyle,
+  SlotId,
+  TouchControlsMode,
+} from '../types';
 
 const AVATAR_KEY = 'chibi_tongkrongan_avatar_v3';
 const PROFILE_KEY = 'chibi_tongkrongan_local_profile_v1';
 const TOUCH_MODE_KEY = 'chibi_tongkrongan_touch_mode_v1';
+const AUDIO_SETTINGS_KEY = 'chibi_tongkrongan_audio_v1';
+
+export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
+  muted: false,
+  bgmVolume: 0.25,
+  sfxVolume: 0.45,
+  bgmEnabled: true,
+};
 
 const VALID_HAIRS = new Set<HairStyle>([
   'short_neat',
@@ -103,6 +118,36 @@ export function loadTouchControlsMode(): TouchControlsMode {
 export function saveTouchControlsMode(mode: TouchControlsMode): void {
   try {
     localStorage.setItem(TOUCH_MODE_KEY, mode);
+  } catch {
+    // Abaikan
+  }
+}
+
+export function loadAudioSettings(): AudioSettings {
+  try {
+    const raw = localStorage.getItem(AUDIO_SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_AUDIO_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<AudioSettings>;
+    return {
+      muted: Boolean(parsed.muted),
+      bgmVolume:
+        typeof parsed.bgmVolume === 'number' && Number.isFinite(parsed.bgmVolume)
+          ? Math.max(0, Math.min(1, parsed.bgmVolume))
+          : DEFAULT_AUDIO_SETTINGS.bgmVolume,
+      sfxVolume:
+        typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+          ? Math.max(0, Math.min(1, parsed.sfxVolume))
+          : DEFAULT_AUDIO_SETTINGS.sfxVolume,
+      bgmEnabled: typeof parsed.bgmEnabled === 'boolean' ? parsed.bgmEnabled : true,
+    };
+  } catch {
+    return { ...DEFAULT_AUDIO_SETTINGS };
+  }
+}
+
+export function saveAudioSettings(settings: AudioSettings): void {
+  try {
+    localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify(settings));
   } catch {
     // Abaikan
   }

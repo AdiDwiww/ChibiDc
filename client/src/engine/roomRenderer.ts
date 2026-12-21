@@ -4,7 +4,9 @@ import {
   CAMPFIRE_POS,
   INDOOR_ROOM_IDS,
   isInPoolWater,
+  MAJOR_GIFT_ITEMS,
   MAP_ZONES,
+  RADIO_PROP,
   SLOTS,
   SPRITE_HEIGHT,
   SPRITE_WIDTH,
@@ -15,11 +17,14 @@ import {
 import type {
   ActiveInteraction,
   BedSpot,
+  CatState,
   GridBox,
   MapZoneId,
   PlayerState,
   SlotId,
+  WeatherMode,
 } from '../types';
+import { CAT_SPRITE_SIZE, getCatSpriteFrame } from './catSprite';
 import { getChibiSpriteProvider } from './chibiSprite';
 import type { DayNightAtmosphere } from './dayNight';
 import {
@@ -39,8 +44,20 @@ import type { ParticleSystem } from './particles';
 export interface RenderablePlayer extends PlayerState {
   renderGx: number;
   renderGy: number;
+  z: number;
+  vz: number;
+  wasInPool: boolean;
+  pokeShakeUntil: number;
   animTime: number;
   speakBouncePx: number;
+}
+
+export interface RenderableCat extends CatState {
+  renderGx: number;
+  renderGy: number;
+  animTime: number;
+  petHopZ: number;
+  petHopVz: number;
 }
 
 export interface ClickMarker {
@@ -649,7 +666,9 @@ function buildLayer3StandingObjects(
   viewH: number,
   timeSec: number,
   activeStationIds: Set<SlotId>,
-  atm: DayNightAtmosphere
+  atm: DayNightAtmosphere,
+  weather: WeatherMode,
+  bgmPlaying: boolean
 ): IsoSortableItem[] {
   const items: IsoSortableItem[] = [];
   const marginX = 95;
@@ -1459,6 +1478,49 @@ function buildLayer3StandingObjects(
     });
   });
 
+  // Meja & Radio / Speaker Retro di Ruang Tengah (ganti cuaca Cerah <-> Hujan & Lo-Fi BGM)
+  push('lounge_radio', RADIO_PROP.footprint, (ctx) => {
+    const f = RADIO_PROP.footprint;
+    // Meja kayu kecil vintage
+    drawIsoBox(ctx, {
+      gx: f.minX + 0.04,
+      gy: f.minY + 0.04,
+      gz: 0,
+      dw: 0.82,
+      dd: 0.72,
+      dh: 9,
+      topColor: '#9c6644',
+      leftColor: '#75492e',
+      rightColor: '#54321e',
+      shadowAlpha: 0.24,
+    });
+    // Bodi Radio / Speaker Retro di atas meja
+    drawIsoBox(ctx, {
+      gx: f.minX + 0.12,
+      gy: f.minY + 0.14,
+      gz: 9,
+      dw: 0.66,
+      dd: 0.48,
+      dh: 7,
+      topColor: '#b45309',
+      leftColor: '#78350f',
+      rightColor: '#451a03',
+      highlightColor: '#f59e0b',
+    });
+    // Grille speaker & dial tuning menyala hangat
+    const dialPt = gridToIso(f.minX + 0.46, f.minY + 0.62, 13);
+    ctx.fillStyle = bgmPlaying ? '#fde047' : '#64748b';
+    ctx.fillRect(Math.round(dialPt.x) - 3, Math.round(dialPt.y) - 1, 5, 2);
+    // Indikator LED Cuaca (biru hujan / kuning cerah)
+    const ledPt = gridToIso(f.minX + 0.24, f.minY + 0.62, 14);
+    ctx.fillStyle = weather === 'rain' ? '#38bdf8' : '#4ade80';
+    ctx.fillRect(Math.round(ledPt.x), Math.round(ledPt.y), 2, 2);
+    // Antena perak retro miring ke atas
+    const ant0 = gridToIso(f.minX + 0.68, f.minY + 0.22, 16);
+    const ant1 = gridToIso(f.minX + 0.85, f.minY + 0.05, 25);
+    drawPixelLine(ctx, ant0.x, ant0.y, ant1.x, ant1.y, '#cbd5e1');
+  });
+
   // --- 5. OUTDOOR STANDING OBJECTS (Meja Teras, Tiang Lampu, Pelampung, Api Unggun, Pohon, Pagar) ---
   for (const [mx, my, id] of [
     [14.9, 22.0, 't_tbl_1'],
@@ -1728,10 +1790,13 @@ export function renderApartmentWorldFrame(
   viewW: number,
   viewH: number,
   players: RenderablePlayer[],
+  cats: RenderableCat[],
   selfId: string | null,
   activeInteractions: ActiveInteraction[],
   roomDimLevels: Record<MapZoneId, number>,
   atmosphere: DayNightAtmosphere,
+  weather: WeatherMode,
+  bgmPlaying: boolean,
   particles: ParticleSystem,
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
@@ -1930,9 +1995,59 @@ export function renderApartmentWorldFrame(
     viewH,
     timeSec,
     activeStationIds,
-    atmosphere
+    atmosphere,
+    weather,
+    bgmPlaying
   );
   const spriteProvider = getChibiSpriteProvider();
+
+  // Masukkan 2 Kucing AI Apartemen (Mochi & Oreo) ke Layer 3 Y-Sorted!
+  for (const cat of cats) {
+    const onSeatOrBed = cat.state === 'sleep';
+    const elevation = onSeatOrBed ? 7 : 0;
+    const catIso = gridToIso(cat.renderGx, cat.renderGy, elevation);
+    if (
+      catIso.x < camX - 36 ||
+      catIso.x > camX + viewW + 36 ||
+      catIso.y < camY - 36 ||
+      catIso.y > camY + viewH + 36
+    ) {
+      continue;
+    }
+    const cx = catIso.x;
+    const cy = catIso.y;
+    const hopZ = cat.petHopZ || 0;
+    const halfCat = 0.18;
+    drawables.push({
+      id: `cat_${cat.id}`,
+      box: {
+        minX: cat.renderGx - halfCat,
+        maxX: cat.renderGx + halfCat,
+        minY: cat.renderGy - halfCat,
+        maxY: cat.renderGy + halfCat,
+      },
+      depthKey: cat.renderGx + cat.renderGy + (onSeatOrBed ? 0.2 : 0.04),
+      draw: (c) => {
+        if (!onSeatOrBed) {
+          const shScale = Math.max(0.6, 1 - hopZ / 26);
+          c.fillStyle = 'rgba(18, 10, 24, 0.36)';
+          c.fillRect(cx - 5 * shScale, cy - 1.5 * shScale, 10 * shScale, 3 * shScale);
+        }
+        const frameRate = cat.state === 'walk' ? 6 : cat.state === 'sleep' ? 1.4 : 2.2;
+        const sprite = getCatSpriteFrame(
+          cat.colorTheme,
+          cat.state,
+          cat.direction,
+          Math.floor(cat.animTime * frameRate)
+        );
+        c.drawImage(
+          sprite,
+          cx - CAT_SPRITE_SIZE / 2,
+          cy - CAT_SPRITE_SIZE + 4 - hopZ
+        );
+      },
+    });
+  }
 
   for (const p of players) {
     const sleeping = p.state === 'sleep';
@@ -1952,12 +2067,14 @@ export function renderApartmentWorldFrame(
     // Koordinat float halus (berjalan di canvas supersampled integer subScale -> 0% getar & 100% tajam!)
     const sx = isoPos.x;
     const sy = isoPos.y;
+    const jumpZ = sleeping ? 0 : Math.max(0, p.z || 0);
+    const pokeShakeX = p.pokeShakeUntil > nowMs ? Math.sin(nowMs * 0.06) * 2.2 : 0;
     const isSelf = p.id === selfId;
     const isSeatedOrSleeping =
       sleeping || p.state === 'mode_chat' || p.state === 'mode_phone' || p.state === 'mode_relax';
 
     const speakBounce = p.isSpeaking ? -Math.abs(Math.sin(timeSec * 15) * 2.4) : 0;
-    p.speakBouncePx = speakBounce;
+    p.speakBouncePx = speakBounce - jumpZ;
 
     const halfFoot = 0.22;
     drawables.push({
@@ -1972,10 +2089,12 @@ export function renderApartmentWorldFrame(
       depthKey: p.renderGx + p.renderGy + (isSeatedOrSleeping ? 0.18 : 0),
       draw: (c) => {
         if (!swimming && !sleeping) {
-          c.fillStyle = 'rgba(18, 10, 24, 0.42)';
-          c.fillRect(sx - 7, sy - 2, 14, 4);
-          c.fillRect(sx - 5, sy - 3, 10, 6);
-          c.fillRect(sx - 8, sy - 1, 16, 2);
+          // Bayangan tetap di lantai dan sedikit mengecil saat karakter melompat!
+          const sh = Math.max(0.55, 1 - jumpZ / 30);
+          c.fillStyle = `rgba(18, 10, 24, ${(0.42 * sh).toFixed(2)})`;
+          c.fillRect(sx - 7 * sh, sy - 2 * sh, 14 * sh, 4 * sh);
+          c.fillRect(sx - 5 * sh, sy - 3 * sh, 10 * sh, 6 * sh);
+          c.fillRect(sx - 8 * sh, sy - 1 * sh, 16 * sh, 2 * sh);
         }
 
         if (p.isSpeaking) {
@@ -2003,9 +2122,27 @@ export function renderApartmentWorldFrame(
         const animFrame = Math.floor(p.animTime * frameSpeed);
         const sprite = spriteProvider.getFrame(p.avatar, renderState, p.direction, animFrame);
 
-        const drawX = sx - SPRITE_WIDTH / 2;
-        const drawY = sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : 3) + speakBounce;
+        const drawX = sx - SPRITE_WIDTH / 2 + pokeShakeX;
+        const drawY = sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : 3) + speakBounce - jumpZ;
         c.drawImage(sprite, drawX, drawY);
+
+        // Jika karakter sedang membawa item jurusan, tampilkan ikon orb pixel kecil di samping tangan!
+        if (p.heldItemId && !sleeping) {
+          const itemMeta = MAJOR_GIFT_ITEMS[p.heldItemId];
+          if (itemMeta) {
+            const handSide =
+              p.direction === 'down_left' || p.direction === 'up_left' ? -10 : 10;
+            const itemBob = Math.sin(timeSec * 5) * 1.2;
+            const ix = sx + handSide + pokeShakeX;
+            const iy = sy - 12 - jumpZ + itemBob;
+            c.fillStyle = '#1b1624';
+            c.fillRect(ix - 3, iy - 3, 6, 6);
+            c.fillStyle = itemMeta.color;
+            c.fillRect(ix - 2, iy - 2, 4, 4);
+            c.fillStyle = '#ffffff';
+            c.fillRect(ix - 1, iy - 1, 1, 1);
+          }
+        }
       },
     });
   }
@@ -2353,7 +2490,61 @@ export function renderApartmentWorldFrame(
   }
   ctx.restore();
 
-  // 4E. Seluruh Partikel (Zzz tidur, 8 stasiun jurusan, gelembung farmasi, bara api malam, percikan renang)
+  // 4E. Efek Cuaca Hujan (rintik diagonal pixel outdoor, riak kolam, & rintik kaca jendela kamar!)
+  if (weather === 'rain') {
+    ctx.save();
+    // 1) Rintik hujan tipis di kaca jendela belakang 4 kamar (gy = 5.05)
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.52)';
+    ctx.lineWidth = 1;
+    for (const wx of [11.5, 16.5, 21.5, 26.5]) {
+      for (let d = 0; d < 4; d++) {
+        const phase = (timeSec * 1.8 + d * 0.37 + wx * 0.13) % 1;
+        const wp = gridToIso(wx + d * 0.35, 5.08, 30 - phase * 11);
+        if (wp.x < camX - 20 || wp.x > camX + viewW + 20) continue;
+        ctx.beginPath();
+        ctx.moveTo(wp.x, wp.y);
+        ctx.lineTo(wp.x - 1.5, wp.y + 3);
+        ctx.stroke();
+      }
+    }
+
+    // 2) Riak rintik kecil di permukaan air kolam renang
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+    for (let i = 0; i < 11; i++) {
+      const cycle = (timeSec * 1.9 + i * 0.29) % 1;
+      const rx = 21.6 + ((i * 2.73) % 8.8);
+      const ry = 25.6 + ((i * 1.91) % 5.8);
+      const rp = gridToIso(rx, ry, -4);
+      if (rp.x < camX - 16 || rp.x > camX + viewW + 16 || rp.y < camY - 16 || rp.y > camY + viewH + 16) {
+        continue;
+      }
+      const rad = 1 + cycle * 4.5;
+      ctx.globalAlpha = Math.max(0, 1 - cycle);
+      ctx.beginPath();
+      ctx.ellipse(rp.x, rp.y, rad, rad * 0.48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 3) Rintik hujan diagonal pixel di area outdoor (dilewati di dalam batas interior gx: 5..35, gy: 5..20)
+    ctx.globalAlpha = 0.62;
+    ctx.strokeStyle = '#bae6fd';
+    const dropCount = 72;
+    for (let i = 0; i < dropCount; i++) {
+      const seed = i * 97.31;
+      const sx = camX + (((seed * 13.7 - timeSec * 72) % (viewW + 40)) + (viewW + 40)) % (viewW + 40) - 20;
+      const sy = camY + (((seed * 7.3 + timeSec * 195) % (viewH + 40)) + (viewH + 40)) % (viewH + 40) - 20;
+      const g = isoToGrid(sx, sy);
+      // Jangan jatuhkan hujan di atas lantai dalam ruangan apartemen
+      if (g.gx >= 5.1 && g.gx <= 34.9 && g.gy >= 5.1 && g.gy <= 19.9) continue;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - 3, sy + 7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 4F. Seluruh Partikel & Proyektil (Zzz tidur, 8 stasiun, sosial, bantal, bara api, cipratan renang)
   particles.renderParticles(ctx);
 
   ctx.restore();

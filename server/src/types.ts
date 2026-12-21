@@ -41,6 +41,25 @@ export type CharacterState =
 
 export type HeadAccessory = 'none' | 'headphones' | 'cap' | 'beanie' | 'cat_ears';
 
+export type WeatherMode = 'clear' | 'rain';
+export type SocialActionKind = 'highfive' | 'poke' | 'headpat' | 'pillow' | 'splash' | 'gift';
+export type CatId = 'mochi' | 'oreo';
+export type CatBehavior = 'walk' | 'sit' | 'sleep';
+
+export interface CatState {
+  id: CatId;
+  name: string;
+  colorTheme: 'orange_white' | 'black_white';
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  direction: Direction;
+  state: CatBehavior;
+  sleepBedId?: SlotId | null;
+  lastPetAt?: number;
+}
+
 export interface AvatarConfig {
   slot: SlotId;
   hairStyle: HairStyle;
@@ -68,6 +87,7 @@ export interface PlayerState {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  heldItemId?: SlotId | null;
   isSpeaking: boolean;
   avatar: AvatarConfig;
   lastUpdated: number;
@@ -111,4 +131,17 @@ export interface InteractPayload {
   x?: number;
   y?: number;
   direction?: Direction;
+}
+
+export interface SocialPayload {
+  kind: SocialActionKind;
+  targetPlayerId: string;
+}
+
+export interface CatPetPayload {
+  catId: CatId;
+}
+
+export interface WeatherPayload {
+  weather: WeatherMode;
 }

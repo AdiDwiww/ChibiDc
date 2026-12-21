@@ -11,7 +11,9 @@ export interface JoystickVector {
 interface MobileTouchControlsProps {
   joystickVectorRef: MutableRefObject<JoystickVector>;
   activePrompt: ContextActionTarget | null;
+  canJump: boolean;
   onJoystickStart?: () => void;
+  onJump: () => void;
   onTriggerAction: () => void;
   onSendEmote: (emote: string) => void;
 }
@@ -35,6 +37,15 @@ function getActionMeta(prompt: ContextActionTarget): { icon: string; label: stri
       ? { icon: '🚶', label: 'Bangun', color: '#fde68a' }
       : { icon: '🛏️', label: 'Tidur', color: '#bae6fd' };
   }
+  if (prompt.kind === 'cat') {
+    return { icon: '🐱', label: `Elus ${prompt.name}`, color: '#fda4af' };
+  }
+  if (prompt.kind === 'radio') {
+    return { icon: '📻', label: 'Radio', color: '#fde047' };
+  }
+  if (prompt.kind === 'player') {
+    return { icon: '🤝', label: prompt.nickname.slice(0, 9), color: '#a5f3fc' };
+  }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
     icon: short?.icon ?? prompt.icon,
@@ -46,7 +57,9 @@ function getActionMeta(prompt: ContextActionTarget): { icon: string; label: stri
 export function MobileTouchControls({
   joystickVectorRef,
   activePrompt,
+  canJump,
   onJoystickStart,
+  onJump,
   onTriggerAction,
   onSendEmote,
 }: MobileTouchControlsProps) {
@@ -198,7 +211,7 @@ export function MobileTouchControls({
         <div ref={knobRef} className="touch-joystick-knob" />
       </div>
 
-      {/* POJOK KANAN BAWAH: Tombol Aksi Dinamis Kontekstual (atau Emote Cepat saat idle) */}
+      {/* POJOK KANAN BAWAH: Tombol Lompat (kompak) + Tombol Aksi Dinamis Kontekstual */}
       <div className="touch-action-cluster">
         {!activePrompt && emoteTrayOpen && (
           <div
@@ -220,21 +233,39 @@ export function MobileTouchControls({
           </div>
         )}
 
-        <button
-          type="button"
-          className={`touch-action-btn ${actionMeta ? 'active-context' : 'idle-emote'}`}
-          style={
-            actionMeta
-              ? { ['--action-accent' as string]: actionMeta.color }
-              : undefined
-          }
-          onPointerDown={handleActionPointerDown}
-          onContextMenu={(e) => e.preventDefault()}
-          aria-label={actionMeta ? actionMeta.label : 'Kirim Emote Cepat'}
-        >
-          <span className="touch-action-icon">{actionMeta ? actionMeta.icon : '😊'}</span>
-          <span className="touch-action-label">{actionMeta ? actionMeta.label : 'Emote'}</span>
-        </button>
+        <div className="touch-right-btn-row">
+          <button
+            type="button"
+            disabled={!canJump}
+            className={`touch-jump-btn ${!canJump ? 'disabled' : ''}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (canJump) onJump();
+            }}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label="Lompat"
+            title="Lompat"
+          >
+            <span className="touch-jump-icon">⬆️</span>
+            <span className="touch-jump-label">Lompat</span>
+          </button>
+
+          <button
+            type="button"
+            className={`touch-action-btn ${actionMeta ? 'active-context' : 'idle-emote'}`}
+            style={
+              actionMeta
+                ? { ['--action-accent' as string]: actionMeta.color }
+                : undefined
+            }
+            onPointerDown={handleActionPointerDown}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label={actionMeta ? actionMeta.label : 'Kirim Emote Cepat'}
+          >
+            <span className="touch-action-icon">{actionMeta ? actionMeta.icon : '😊'}</span>
+            <span className="touch-action-label">{actionMeta ? actionMeta.label : 'Emote'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

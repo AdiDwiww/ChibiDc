@@ -1,5 +1,8 @@
 import type {
   AvatarConfig,
+  CatBehavior,
+  CatId,
+  CatState,
   CharacterState,
   Direction,
   HairStyle,
@@ -8,6 +11,8 @@ import type {
   OutfitStyle,
   PlayerState,
   SlotId,
+  SocialActionKind,
+  WeatherMode,
 } from './types.js';
 
 export const ALL_SLOTS: SlotId[] = [
@@ -177,10 +182,223 @@ export type AvatarUpdateResult =
       occupiedSlots: OccupiedSlotsMap;
     };
 
+export const VALID_SOCIAL_KINDS = new Set<SocialActionKind>([
+  'highfive',
+  'poke',
+  'headpat',
+  'pillow',
+  'splash',
+  'gift',
+]);
+
+const CAT_WANDER_SPOTS: Array<{ x: number; y: number }> = [
+  { x: 16.5, y: 17.6 },
+  { x: 20.0, y: 17.8 },
+  { x: 22.8, y: 18.2 },
+  { x: 13.2, y: 15.2 },
+  { x: 26.2, y: 16.5 },
+  { x: 18.5, y: 11.8 },
+  { x: 24.5, y: 11.8 },
+  { x: 18.5, y: 22.4 },
+  { x: 21.5, y: 22.4 },
+  { x: 28.0, y: 22.0 },
+  { x: 8.6, y: 28.0 },
+  { x: 16.6, y: 29.0 },
+  { x: 12.4, y: 8.3 },
+  { x: 17.4, y: 8.3 },
+  { x: 22.4, y: 8.3 },
+  { x: 27.4, y: 8.3 },
+  { x: 8.2, y: 12.6 },
+  { x: 8.2, y: 17.6 },
+  { x: 31.8, y: 12.6 },
+  { x: 31.3, y: 18.2 },
+];
+
+const CAT_SIT_SPOTS: Array<{ x: number; y: number }> = [
+  { x: 11.0, y: 26.2 }, // Dekat api unggun taman
+  { x: 14.3, y: 26.6 }, // Dekat api unggun taman
+  { x: 18.0, y: 16.9 }, // Karpet ruang tengah
+  { x: 20.2, y: 22.3 }, // Teras dek kayu
+  { x: 12.5, y: 14.9 }, // Dekat radio ruang tengah
+];
+
+const CAT_SLEEP_SPOTS: Array<{ x: number; y: number; bedId: SlotId | null }> = [
+  { x: 15.8, y: 14.1, bedId: null }, // Sofa ruang tengah
+  { x: 20.5, y: 14.1, bedId: null }, // Sofa ruang tengah
+  { x: 14.0, y: 6.75, bedId: 'ilkom_1' },
+  { x: 19.0, y: 6.75, bedId: 'ilkom_2' },
+  { x: 24.0, y: 6.75, bedId: 'ilkom_3' },
+  { x: 29.0, y: 6.75, bedId: 'kedokteran' },
+  { x: 6.35, y: 13.9, bedId: 'biologi' },
+  { x: 6.35, y: 19.0, bedId: 'farmasi' },
+  { x: 33.45, y: 13.9, bedId: 'geografi' },
+  { x: 33.45, y: 19.0, bedId: 'bahasa_inggris' },
+];
+
+interface CatRuntime extends CatState {
+  holdTicks: number;
+}
+
+function createInitialCats(): CatRuntime[] {
+  return [
+    {
+      id: 'mochi',
+      name: 'Mochi',
+      colorTheme: 'orange_white',
+      x: 18.2,
+      y: 17.4,
+      targetX: 18.2,
+      targetY: 17.4,
+      direction: 'down_right',
+      state: 'sit',
+      sleepBedId: null,
+      holdTicks: 1,
+    },
+    {
+      id: 'oreo',
+      name: 'Oreo',
+      colorTheme: 'black_white',
+      x: 14.2,
+      y: 26.4,
+      targetX: 14.2,
+      targetY: 26.4,
+      direction: 'down_left',
+      state: 'sit',
+      sleepBedId: null,
+      holdTicks: 1,
+    },
+  ];
+}
+
+function directionFromDelta(dx: number, dy: number, prev: Direction): Direction {
+  if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return prev;
+  const isoDx = dx - dy;
+  const isoDy = dx + dy;
+  if (isoDy >= 0) return isoDx >= 0 ? 'down_right' : 'down_left';
+  return isoDx >= 0 ? 'up_right' : 'up_left';
+}
+
 export class RoomManager {
   private rooms = new Map<string, Map<string, PlayerState>>();
   private roomSlots = new Map<string, Map<SlotId, string>>();
+  private roomWeather = new Map<string, WeatherMode>();
+  private roomCats = new Map<string, CatRuntime[]>();
   private socketToRoom = new Map<string, string>();
+
+  getRoomWeather(roomId: string): WeatherMode {
+    return this.roomWeather.get(roomId) ?? 'clear';
+  }
+
+  setRoomWeather(roomId: string, weather: WeatherMode): WeatherMode {
+    const safe: WeatherMode = weather === 'rain' ? 'rain' : 'clear';
+    this.roomWeather.set(roomId, safe);
+    return safe;
+  }
+
+  getRoomCats(roomId: string): CatState[] {
+    let cats = this.roomCats.get(roomId);
+    if (!cats) {
+      cats = createInitialCats();
+      this.roomCats.set(roomId, cats);
+    }
+    return cats.map(({ holdTicks: _h, ...pub }) => ({ ...pub }));
+  }
+
+  petCat(roomId: string, catId: CatId): CatState | null {
+    const cats = this.roomCats.get(roomId);
+    if (!cats) return null;
+    const cat = cats.find((c) => c.id === catId);
+    if (!cat) return null;
+    cat.x = cat.targetX;
+    cat.y = cat.targetY;
+    cat.state = 'sit';
+    cat.sleepBedId = null;
+    cat.lastPetAt = Date.now();
+    cat.holdTicks = 2;
+    const { holdTicks: _h, ...pub } = cat;
+    return { ...pub };
+  }
+
+  tickAllRoomCats(): Array<{ roomId: string; cats: CatState[] }> {
+    const updates: Array<{ roomId: string; cats: CatState[] }> = [];
+    for (const [roomId, room] of this.rooms.entries()) {
+      if (room.size === 0) continue;
+      let cats = this.roomCats.get(roomId);
+      if (!cats) {
+        cats = createInitialCats();
+        this.roomCats.set(roomId, cats);
+      }
+
+      const occupiedBeds = new Set<SlotId>();
+      for (const p of room.values()) {
+        if (p.state === 'sleep' && p.sleepBedId) occupiedBeds.add(p.sleepBedId);
+      }
+
+      for (const cat of cats) {
+        cat.x = cat.targetX;
+        cat.y = cat.targetY;
+
+        if (cat.holdTicks > 0) {
+          cat.holdTicks--;
+          continue;
+        }
+
+        const roll = Math.random();
+        let nextState: CatBehavior = 'walk';
+        let nextX = cat.x;
+        let nextY = cat.y;
+        let nextBed: SlotId | null = null;
+        let hold = 1;
+
+        if (roll < 0.55) {
+          const spot = CAT_WANDER_SPOTS[Math.floor(Math.random() * CAT_WANDER_SPOTS.length)];
+          nextState = 'walk';
+          nextX = spot.x;
+          nextY = spot.y;
+          hold = 1;
+        } else if (roll < 0.8) {
+          const spot = CAT_SIT_SPOTS[Math.floor(Math.random() * CAT_SIT_SPOTS.length)];
+          nextState = 'sit';
+          nextX = spot.x;
+          nextY = spot.y;
+          hold = 2;
+        } else {
+          const freeSleep = CAT_SLEEP_SPOTS.filter((s) => !s.bedId || !occupiedBeds.has(s.bedId));
+          const spot = freeSleep[Math.floor(Math.random() * freeSleep.length)] ?? CAT_SLEEP_SPOTS[0];
+          nextState = 'sleep';
+          nextX = spot.x;
+          nextY = spot.y;
+          nextBed = spot.bedId;
+          hold = 3;
+        }
+
+        cat.direction = directionFromDelta(nextX - cat.x, nextY - cat.y, cat.direction);
+        cat.targetX = nextX;
+        cat.targetY = nextY;
+        cat.state = nextState;
+        cat.sleepBedId = nextBed;
+        cat.holdTicks = hold;
+      }
+
+      updates.push({
+        roomId,
+        cats: cats.map(({ holdTicks: _h, ...pub }) => ({ ...pub })),
+      });
+    }
+    return updates;
+  }
+
+  setHeldItem(socketId: string, itemId: SlotId | null): PlayerState | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    player.heldItemId = itemId;
+    player.lastUpdated = Date.now();
+    return player;
+  }
+
+  getRoomPlayer(roomId: string, playerId: string): PlayerState | undefined {
+    return this.rooms.get(roomId)?.get(playerId);
+  }
 
   getOccupiedSlots(rawRoomId: string): OccupiedSlotsMap {
     const roomId = sanitizeRoomId(rawRoomId);
@@ -252,6 +470,13 @@ export class RoomManager {
     avatar.slot = assignedSlot;
     slotMap.set(assignedSlot, socketId);
 
+    if (!this.roomWeather.has(roomId)) {
+      this.roomWeather.set(roomId, 'clear');
+    }
+    if (!this.roomCats.has(roomId)) {
+      this.roomCats.set(roomId, createInitialCats());
+    }
+
     const spawn = SLOT_SPAWN_SPOTS[assignedSlot];
     const player: PlayerState = {
       id: socketId,
@@ -263,6 +488,7 @@ export class RoomManager {
       direction: spawn.dir,
       state: 'idle',
       sleepBedId: null,
+      heldItemId: null,
       isSpeaking: false,
       avatar,
       lastUpdated: Date.now(),
@@ -298,6 +524,8 @@ export class RoomManager {
       if (room.size === 0) {
         this.rooms.delete(roomId);
         this.roomSlots.delete(roomId);
+        this.roomWeather.delete(roomId);
+        this.roomCats.delete(roomId);
       }
     }
 

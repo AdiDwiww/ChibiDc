@@ -21,6 +21,28 @@ type HairStyle =
   | 'hijab';
 type OutfitStyle = 'hoodie' | 'shirt' | 'cardigan' | 'lab_coat' | 'jacket';
 type HeadAccessory = 'none' | 'headphones' | 'cap' | 'beanie' | 'cat_ears';
+type WeatherMode = 'clear' | 'rain';
+type SocialActionKind = 'highfive' | 'poke' | 'headpat' | 'pillow' | 'splash' | 'gift';
+type CatId = 'mochi' | 'oreo';
+type CatBehavior = 'walk' | 'sit' | 'sleep';
+
+interface CatState {
+  id: CatId;
+  name: string;
+  colorTheme: 'orange_white' | 'black_white';
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  direction: Direction;
+  state: CatBehavior;
+  sleepBedId?: SlotId | null;
+  lastPetAt?: number;
+}
+
+interface CatRuntime extends CatState {
+  holdTicks: number;
+}
 type CharacterState =
   | 'idle'
   | 'walk'
@@ -58,6 +80,7 @@ interface PlayerState {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  heldItemId?: SlotId | null;
   isSpeaking: boolean;
   avatar: AvatarConfig;
 }
@@ -136,6 +159,97 @@ const VALID_STATES = new Set<CharacterState>([
   'interact_bahasa_inggris',
 ]);
 const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
+const VALID_SOCIAL_KINDS = new Set<SocialActionKind>([
+  'highfive',
+  'poke',
+  'headpat',
+  'pillow',
+  'splash',
+  'gift',
+]);
+
+const CAT_WANDER_SPOTS: Array<{ x: number; y: number }> = [
+  { x: 16.5, y: 17.6 },
+  { x: 20.0, y: 17.8 },
+  { x: 22.8, y: 18.2 },
+  { x: 13.2, y: 15.2 },
+  { x: 26.2, y: 16.5 },
+  { x: 18.5, y: 11.8 },
+  { x: 24.5, y: 11.8 },
+  { x: 18.5, y: 22.4 },
+  { x: 21.5, y: 22.4 },
+  { x: 28.0, y: 22.0 },
+  { x: 8.6, y: 28.0 },
+  { x: 16.6, y: 29.0 },
+  { x: 12.4, y: 8.3 },
+  { x: 17.4, y: 8.3 },
+  { x: 22.4, y: 8.3 },
+  { x: 27.4, y: 8.3 },
+  { x: 8.2, y: 12.6 },
+  { x: 8.2, y: 17.6 },
+  { x: 31.8, y: 12.6 },
+  { x: 31.3, y: 18.2 },
+];
+
+const CAT_SIT_SPOTS: Array<{ x: number; y: number }> = [
+  { x: 11.0, y: 26.2 },
+  { x: 14.3, y: 26.6 },
+  { x: 18.0, y: 16.9 },
+  { x: 20.2, y: 22.3 },
+  { x: 12.5, y: 14.9 },
+];
+
+const CAT_SLEEP_SPOTS: Array<{ x: number; y: number; bedId: SlotId | null }> = [
+  { x: 15.8, y: 14.1, bedId: null },
+  { x: 20.5, y: 14.1, bedId: null },
+  { x: 14.0, y: 6.75, bedId: 'ilkom_1' },
+  { x: 19.0, y: 6.75, bedId: 'ilkom_2' },
+  { x: 24.0, y: 6.75, bedId: 'ilkom_3' },
+  { x: 29.0, y: 6.75, bedId: 'kedokteran' },
+  { x: 6.35, y: 13.9, bedId: 'biologi' },
+  { x: 6.35, y: 19.0, bedId: 'farmasi' },
+  { x: 33.45, y: 13.9, bedId: 'geografi' },
+  { x: 33.45, y: 19.0, bedId: 'bahasa_inggris' },
+];
+
+function createInitialCats(): CatRuntime[] {
+  return [
+    {
+      id: 'mochi',
+      name: 'Mochi',
+      colorTheme: 'orange_white',
+      x: 18.2,
+      y: 17.4,
+      targetX: 18.2,
+      targetY: 17.4,
+      direction: 'down_right',
+      state: 'sit',
+      sleepBedId: null,
+      holdTicks: 1,
+    },
+    {
+      id: 'oreo',
+      name: 'Oreo',
+      colorTheme: 'black_white',
+      x: 14.2,
+      y: 26.4,
+      targetX: 14.2,
+      targetY: 26.4,
+      direction: 'down_left',
+      state: 'sit',
+      sleepBedId: null,
+      holdTicks: 1,
+    },
+  ];
+}
+
+function directionFromDelta(dx: number, dy: number, prev: Direction): Direction {
+  if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return prev;
+  const isoDx = dx - dy;
+  const isoDy = dx + dy;
+  if (isoDy >= 0) return isoDx >= 0 ? 'down_right' : 'down_left';
+  return isoDx >= 0 ? 'up_right' : 'up_left';
+}
 
 const SLOT_DISPLAY_NAMES: Record<SlotId, string> = {
   ilkom_1: 'Ilkom 1',
@@ -245,6 +359,93 @@ function jsonResponse(body: unknown, status = 200): Response {
 // DURABLE OBJECT: 1 Instance per Room ID (WebSocket Hibernation + 8 Slot Lock)
 // =========================================================================
 export class HangoutRoom extends DurableObject<Env> {
+  private weatherCache: WeatherMode | null = null;
+  private catsCache: CatRuntime[] | null = null;
+
+  private async ensureRoomMeta(): Promise<{ weather: WeatherMode; cats: CatRuntime[] }> {
+    if (this.weatherCache === null) {
+      const savedW = await this.ctx.storage.get<WeatherMode>('weather');
+      this.weatherCache = savedW === 'rain' ? 'rain' : 'clear';
+    }
+    if (this.catsCache === null) {
+      const savedC = await this.ctx.storage.get<CatRuntime[]>('cats');
+      this.catsCache = Array.isArray(savedC) && savedC.length === 2 ? savedC : createInitialCats();
+    }
+    return { weather: this.weatherCache, cats: this.catsCache };
+  }
+
+  private toPublicCats(cats: CatRuntime[]): CatState[] {
+    return cats.map(({ holdTicks: _h, ...pub }) => ({ ...pub }));
+  }
+
+  private async scheduleCatAlarmIfActive(): Promise<void> {
+    if (this.getActivePlayers().length === 0) return;
+    const current = await this.ctx.storage.getAlarm();
+    if (!current || current < Date.now()) {
+      await this.ctx.storage.setAlarm(Date.now() + 4500);
+    }
+  }
+
+  async alarm(): Promise<void> {
+    const players = this.getActivePlayers();
+    if (players.length === 0) return;
+
+    const { cats } = await this.ensureRoomMeta();
+    const occupiedBeds = new Set<SlotId>();
+    for (const p of players) {
+      if (p.state === 'sleep' && p.sleepBedId) occupiedBeds.add(p.sleepBedId);
+    }
+
+    for (const cat of cats) {
+      cat.x = cat.targetX;
+      cat.y = cat.targetY;
+      if (cat.holdTicks > 0) {
+        cat.holdTicks--;
+        continue;
+      }
+
+      const roll = Math.random();
+      let nextState: CatBehavior = 'walk';
+      let nextX = cat.x;
+      let nextY = cat.y;
+      let nextBed: SlotId | null = null;
+      let hold = 1;
+
+      if (roll < 0.55) {
+        const spot = CAT_WANDER_SPOTS[Math.floor(Math.random() * CAT_WANDER_SPOTS.length)];
+        nextState = 'walk';
+        nextX = spot.x;
+        nextY = spot.y;
+        hold = 1;
+      } else if (roll < 0.8) {
+        const spot = CAT_SIT_SPOTS[Math.floor(Math.random() * CAT_SIT_SPOTS.length)];
+        nextState = 'sit';
+        nextX = spot.x;
+        nextY = spot.y;
+        hold = 2;
+      } else {
+        const freeSleep = CAT_SLEEP_SPOTS.filter((s) => !s.bedId || !occupiedBeds.has(s.bedId));
+        const spot = freeSleep[Math.floor(Math.random() * freeSleep.length)] ?? CAT_SLEEP_SPOTS[0];
+        nextState = 'sleep';
+        nextX = spot.x;
+        nextY = spot.y;
+        nextBed = spot.bedId;
+        hold = 3;
+      }
+
+      cat.direction = directionFromDelta(nextX - cat.x, nextY - cat.y, cat.direction);
+      cat.targetX = nextX;
+      cat.targetY = nextY;
+      cat.state = nextState;
+      cat.sleepBedId = nextBed;
+      cat.holdTicks = hold;
+    }
+
+    await this.ctx.storage.put('cats', cats);
+    this.broadcast('cats:updated', { cats: this.toPublicCats(cats) });
+    await this.ctx.storage.setAlarm(Date.now() + 4500);
+  }
+
   private getAttachment(ws: WebSocket): SocketAttachment | null {
     try {
       const att = ws.deserializeAttachment() as SocketAttachment | null;
@@ -385,6 +586,7 @@ export class HangoutRoom extends DurableObject<Env> {
         direction: spawn.dir,
         state: 'idle',
         sleepBedId: null,
+        heldItemId: null,
         isSpeaking: false,
         avatar: finalAvatar,
       };
@@ -392,6 +594,7 @@ export class HangoutRoom extends DurableObject<Env> {
       att.player = player;
       this.setAttachment(ws, att);
 
+      const { weather, cats } = await this.ensureRoomMeta();
       const players = this.getActivePlayers();
       const occupiedSlots = this.getOccupiedSlots();
 
@@ -400,9 +603,12 @@ export class HangoutRoom extends DurableObject<Env> {
         roomId,
         players,
         occupiedSlots,
+        weather,
+        cats: this.toPublicCats(cats),
       });
       this.broadcast('player:joined', { player }, ws);
       this.broadcast('room:slots_updated', { occupiedSlots });
+      await this.scheduleCatAlarmIfActive();
       return;
     }
 
@@ -540,11 +746,13 @@ export class HangoutRoom extends DurableObject<Env> {
       }
       player.state = `interact_${stationId}` as CharacterState;
       player.sleepBedId = null;
+      player.heldItemId = stationId;
       this.setAttachment(ws, att);
 
       this.broadcast('player:interaction_triggered', {
         playerId: player.id,
         stationId,
+        heldItemId: stationId,
         message,
         x: player.x,
         y: player.y,
@@ -553,6 +761,78 @@ export class HangoutRoom extends DurableObject<Env> {
         durationMs: 4600,
         timestamp: Date.now(),
       });
+      return;
+    }
+
+    if (type === 'player:jump') {
+      if (player.state === 'sleep') return;
+      this.broadcast('player:jumped', { playerId: player.id, timestamp: Date.now() }, ws);
+      return;
+    }
+
+    if (type === 'player:social') {
+      const kind = payload.kind as SocialActionKind;
+      const targetPlayerId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!VALID_SOCIAL_KINDS.has(kind) || !targetPlayerId || targetPlayerId === player.id) return;
+
+      const target = this.getActivePlayers().find((p) => p.id === targetPlayerId);
+      if (!target) return;
+
+      let itemId: SlotId | undefined = undefined;
+      if (kind === 'gift') {
+        if (!player.heldItemId) return;
+        itemId = player.heldItemId;
+        player.heldItemId = null;
+        this.setAttachment(ws, att);
+      }
+
+      this.broadcast('player:social_triggered', {
+        kind,
+        fromPlayerId: player.id,
+        toPlayerId: target.id,
+        fromNickname: player.nickname,
+        toNickname: target.nickname,
+        itemId,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
+    if (type === 'cat:pet') {
+      const catId = payload.catId;
+      if (catId !== 'mochi' && catId !== 'oreo') return;
+      const { cats } = await this.ensureRoomMeta();
+      const cat = cats.find((c) => c.id === catId);
+      if (!cat) return;
+      cat.x = cat.targetX;
+      cat.y = cat.targetY;
+      cat.state = 'sit';
+      cat.sleepBedId = null;
+      cat.lastPetAt = Date.now();
+      cat.holdTicks = 2;
+      await this.ctx.storage.put('cats', cats);
+
+      this.broadcast('cat:petted', {
+        catId: cat.id,
+        playerId: player.id,
+        nickname: player.nickname,
+        x: cat.x,
+        y: cat.y,
+        timestamp: Date.now(),
+      });
+      this.broadcast('cats:updated', { cats: this.toPublicCats(cats) });
+      return;
+    }
+
+    if (type === 'room:weather') {
+      const nextWeather: WeatherMode = payload.weather === 'rain' ? 'rain' : 'clear';
+      this.weatherCache = nextWeather;
+      await this.ctx.storage.put('weather', nextWeather);
+      this.broadcast('room:weather_updated', {
+        weather: nextWeather,
+        byNickname: player.nickname,
+      });
+      return;
     }
   }
 

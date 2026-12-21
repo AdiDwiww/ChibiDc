@@ -419,6 +419,92 @@ a,
   color: var(--accent-gold);
 }
 
+.settings-mini-toggle {
+  padding: 3px 7px;
+  font-size: 10px;
+}
+
+.settings-mini-toggle.active {
+  background: #4e3969;
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+
+.audio-slider-row {
+  display: grid;
+  grid-template-columns: 88px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.audio-slider-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent-amber);
+  cursor: pointer;
+}
+
+.audio-pct {
+  text-align: right;
+  font-weight: 700;
+  color: var(--text-main);
+  font-size: 10.5px;
+}
+
+/* ================= SOCIAL & RADIO POPUP CARD ================= */
+.context-action-card {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 44;
+  padding: 9px 11px;
+  background: rgba(20, 15, 32, 0.96);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: min(460px, calc(100vw - 24px));
+  pointer-events: auto;
+  animation: fixedPromptIn 0.14s ease-out;
+}
+
+.context-action-card.mobile-raised {
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+}
+
+.context-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent-gold);
+}
+
+.context-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.nametag-held-item {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.gift-status-pill {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.gift-from {
+  opacity: 0.78;
+  font-weight: 600;
+}
+
 .top-bar-left,
 .top-bar-right {
   display: flex;
@@ -1164,7 +1250,7 @@ a,
   bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   width: auto;
-  max-width: calc(100vw - 210px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  max-width: calc(100vw - 272px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   padding: 4px 6px;
   background: rgba(20, 15, 30, 0.88);
   border: 2px solid var(--border-highlight);
@@ -1353,6 +1439,54 @@ a,
   pointer-events: none;
 }
 
+.touch-right-btn-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.touch-jump-btn {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px;
+  border: 2px solid rgba(103, 232, 249, 0.55);
+  background: rgba(24, 28, 46, 0.8);
+  color: #e0f2fe;
+  font-family: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  box-shadow: 0 3px 0 #120d18, 0 6px 14px rgba(0, 0, 0, 0.45);
+  transition: transform 0.08s ease, opacity 0.12s ease;
+}
+
+.touch-jump-btn:active {
+  transform: scale(0.92) translateY(2px);
+  box-shadow: 0 1px 0 #120d18;
+}
+
+.touch-jump-btn.disabled {
+  opacity: 0.35;
+}
+
+.touch-jump-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.touch-jump-label {
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .touch-action-btn {
   width: 72px;
   height: 72px;
@@ -1479,6 +1613,12 @@ a,
     border-radius: 16px;
   }
 
+  .touch-jump-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
   .touch-action-icon {
     font-size: 21px;
   }
@@ -1491,7 +1631,7 @@ a,
 
   .bottom-hud.mobile-dock {
     bottom: calc(6px + env(safe-area-inset-bottom, 0px));
-    max-width: calc(100vw - 188px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-width: calc(100vw - 242px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   }
 }
 

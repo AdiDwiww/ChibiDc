@@ -52,6 +52,53 @@ export type TouchControlsMode = 'auto' | 'on' | 'off';
 export type TimePhase = 'pagi' | 'siang' | 'sore' | 'malam';
 export type TimeOverrideMode = 'auto' | TimePhase;
 
+export type WeatherMode = 'clear' | 'rain';
+
+export type SocialActionKind = 'highfive' | 'poke' | 'headpat' | 'pillow' | 'splash' | 'gift';
+
+export type CatId = 'mochi' | 'oreo';
+export type CatBehavior = 'walk' | 'sit' | 'sleep';
+
+export interface CatState {
+  id: CatId;
+  name: string;
+  colorTheme: 'orange_white' | 'black_white';
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  direction: Direction;
+  state: CatBehavior;
+  sleepBedId?: SlotId | null;
+  lastPetAt?: number;
+}
+
+export interface MajorGiftItem {
+  id: SlotId;
+  icon: string;
+  label: string;
+  color: string;
+  statusText: string;
+}
+
+export interface GiftedStatus {
+  playerId: string;
+  itemId: SlotId;
+  icon: string;
+  label: string;
+  statusText: string;
+  color: string;
+  fromNickname: string;
+  expiresAt: number;
+}
+
+export interface AudioSettings {
+  muted: boolean;
+  bgmVolume: number; // 0..1 (default 0.25)
+  sfxVolume: number; // 0..1 (default 0.45)
+  bgmEnabled: boolean;
+}
+
 export interface AvatarConfig {
   slot: SlotId;
   hairStyle: HairStyle;
@@ -79,6 +126,7 @@ export interface PlayerState {
   direction: Direction;
   state: CharacterState;
   sleepBedId?: SlotId | null;
+  heldItemId?: SlotId | null;
   isSpeaking: boolean;
   avatar: AvatarConfig;
   lastUpdated?: number;

@@ -2,10 +2,12 @@ import type {
   AvatarConfig,
   BedSpot,
   ClickableSpot,
+  Direction,
   GridBox,
   HairStyle,
   HeadAccessory,
   IsoSeat,
+  MajorGiftItem,
   MapZoneDef,
   MapZoneId,
   OutfitStyle,
@@ -44,6 +46,74 @@ export const POOL_WATER_BOUNDS: GridBox = {
 };
 
 export const CAMPFIRE_POS = { gx: 12.5, gy: 28.0 };
+
+// Properti Radio / Speaker Retro di Ruang Tengah (ganti cuaca Cerah <-> Hujan + toggle Lo-Fi BGM)
+export const RADIO_PROP = {
+  footprint: { minX: 11.45, maxX: 12.35, minY: 13.25, maxY: 14.05 } as GridBox,
+  interactSpot: { gx: 12.15, gy: 14.65, direction: 'up_right' as Direction },
+  promptAnchor: { gx: 11.9, gy: 13.65, gz: 26 },
+  interactRadius: 1.75,
+};
+
+// Item khas jurusan yang bisa dipegang setelah berinteraksi & diberikan ke teman (status unik 10 detik)
+export const MAJOR_GIFT_ITEMS: Record<SlotId, MajorGiftItem> = {
+  ilkom_1: {
+    id: 'ilkom_1',
+    icon: '💾',
+    label: 'Flashdisk Debug',
+    color: '#38bdf8',
+    statusText: 'Buff Coding +100% 💾',
+  },
+  ilkom_2: {
+    id: 'ilkom_2',
+    icon: '🕹️',
+    label: 'Cartridge Retro',
+    color: '#fb923c',
+    statusText: 'Mode Retro Aktif 🕹️',
+  },
+  ilkom_3: {
+    id: 'ilkom_3',
+    icon: '🧋',
+    label: 'Boba Lavender',
+    color: '#c084fc',
+    statusText: 'Mood Estetik ✨🧋',
+  },
+  kedokteran: {
+    id: 'kedokteran',
+    icon: '💊',
+    label: 'Vitamin Imun',
+    color: '#f87171',
+    statusText: 'HP Penuh 100% ❤️💊',
+  },
+  biologi: {
+    id: 'biologi',
+    icon: '🌿',
+    label: 'Bibit Klorofil',
+    color: '#4ade80',
+    statusText: 'Aura Segar Alam 🌿',
+  },
+  farmasi: {
+    id: 'farmasi',
+    icon: '🧪',
+    label: 'Ramuan Fokus',
+    color: '#2dd4bf',
+    statusText: 'Anti-Ngantuk Aktif ✨🧪',
+  },
+  geografi: {
+    id: 'geografi',
+    icon: '🧭',
+    label: 'Kompas Dunia',
+    color: '#f59e0b',
+    statusText: 'Siap Eksplorasi 🧭',
+  },
+  bahasa_inggris: {
+    id: 'bahasa_inggris',
+    icon: '☕',
+    label: 'Kopi Podcast',
+    color: '#fda4af',
+    statusText: 'Vibe Cozy +100% ☕',
+  },
+};
 
 // =========================================================================
 // 8 ROLE SLOT EKSKLUSIF (3 Cowok + 5 Cewek)
@@ -401,7 +471,8 @@ export const FURNITURE_OBSTACLES: GridBox[] = [
   { minX: 31.35, maxX: 32.75, minY: 16.55, maxY: 17.45 }, // b. inggris meja podcast, buku & kopi terbuka
   { minX: 33.95, maxX: 34.55, minY: 15.25, maxY: 15.85 }, // b. inggris lampu berdiri hangat
 
-  // Ruang Tengah (hanya sandaran belakang L-sofa + 2 meja kopi + meja TV!)
+  // Ruang Tengah (hanya sandaran belakang L-sofa + 2 meja kopi + meja TV + meja Radio Retro!)
+  { minX: 11.45, maxX: 12.35, minY: 13.25, maxY: 14.05 }, // Meja Radio / Speaker Retro
   { minX: 14.3, maxX: 14.78, minY: 13.1, maxY: 17.4 },
   { minX: 14.6, maxX: 21.5, minY: 13.1, maxY: 13.58 },
   { minX: 16.5, maxX: 18.4, minY: 15.2, maxY: 16.3 },
@@ -915,6 +986,30 @@ export function isInPoolWater(gx: number, gy: number): boolean {
     gy >= POOL_WATER_BOUNDS.minY &&
     gy <= POOL_WATER_BOUNDS.maxY
   );
+}
+
+export function getFloorSurfaceAtGrid(gx: number, gy: number): 'wood' | 'grass' | 'water' {
+  if (isInPoolWater(gx, gy)) return 'water';
+  const zone = getZoneAtGrid(gx, gy);
+  if (zone && (zone.isIndoor || zone.id === 'terrace')) return 'wood';
+  return 'grass';
+}
+
+export function getDistanceToPool(gx: number, gy: number): number {
+  const dx = Math.max(POOL_WATER_BOUNDS.minX - gx, 0, gx - POOL_WATER_BOUNDS.maxX);
+  const dy = Math.max(POOL_WATER_BOUNDS.minY - gy, 0, gy - POOL_WATER_BOUNDS.maxY);
+  return Math.hypot(dx, dy);
+}
+
+export function isPointNearRadio(gx: number, gy: number): boolean {
+  const cx = (RADIO_PROP.footprint.minX + RADIO_PROP.footprint.maxX) / 2;
+  const cy = (RADIO_PROP.footprint.minY + RADIO_PROP.footprint.maxY) / 2;
+  return Math.hypot(gx - cx, gy - cy) <= RADIO_PROP.interactRadius;
+}
+
+export function isRadioAtGrid(gx: number, gy: number): boolean {
+  const f = RADIO_PROP.footprint;
+  return gx >= f.minX - 0.25 && gx <= f.maxX + 0.25 && gy >= f.minY - 0.25 && gy <= f.maxY + 0.25;
 }
 
 export function getZoneAtGrid(gx: number, gy: number): MapZoneDef | null {

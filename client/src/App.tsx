@@ -4,8 +4,9 @@ import { HangoutCanvas, type QuickModeCommand } from './components/HangoutCanvas
 import { LocalLoginScreen } from './components/LocalLoginScreen';
 import { QuickModeBar } from './components/QuickModeBar';
 import { TopBar } from './components/TopBar';
-import { pickRandomStationMessage, ROOM_STATIONS } from './config/roomLayout';
+import { MAJOR_GIFT_ITEMS, pickRandomStationMessage, ROOM_STATIONS } from './config/roomLayout';
 import { getDayNightAtmosphere } from './engine/dayNight';
+import { soundManager } from './engine/soundManager';
 import {
   initDiscordActivity,
   isRunningInsideDiscord,
@@ -13,23 +14,30 @@ import {
 } from './services/discord';
 import {
   createHangoutSocket,
+  type CatPettedEvent,
+  type CatsUpdatedEvent,
   type HangoutSocket,
   type JoinErrorEvent,
   type PlayerAvatarUpdatedEvent,
   type PlayerChatEvent,
   type PlayerEmoteEvent,
   type PlayerInteractionEvent,
+  type PlayerJumpedEvent,
+  type PlayerSocialEvent,
   type PlayerSpeakingUpdatedEvent,
   type PlayerUpdatedEvent,
   type RoomStateEvent,
+  type RoomWeatherUpdatedEvent,
   type SlotRejectedEvent,
   type SlotsUpdatedEvent,
 } from './services/socket';
 import {
   detectTouchEnvironment,
+  loadAudioSettings,
   loadLocalProfile,
   loadSavedAvatar,
   loadTouchControlsMode,
+  saveAudioSettings,
   saveAvatar,
   saveLocalProfile,
   saveTouchControlsMode,
@@ -37,18 +45,24 @@ import {
 import type {
   ActiveInteraction,
   AppRunMode,
+  AudioSettings,
   AvatarConfig,
   CameraZoomMode,
+  CatId,
+  CatState,
   CharacterState,
   ChatBubble,
   Direction,
   FloatingEmote,
+  GiftedStatus,
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
   SlotId,
+  SocialActionKind,
   TimeOverrideMode,
   TouchControlsMode,
+  WeatherMode,
 } from './types';
 
 interface ActiveSession {
@@ -98,6 +112,20 @@ export default function App() {
     [clockNow, timeOverride]
   );
 
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
+  const [weather, setWeather] = useState<WeatherMode>('clear');
+  const [cats, setCats] = useState<CatState[]>([]);
+  const [giftedStatuses, setGiftedStatuses] = useState<Map<string, GiftedStatus>>(() => new Map());
+  const [lastJumpEvent, setLastJumpEvent] = useState<{ nonce: number; playerId: string } | null>(
+    null
+  );
+  const [lastSocialEvent, setLastSocialEvent] = useState<
+    (PlayerSocialEvent & { nonce: number }) | null
+  >(null);
+  const [lastCatPetEvent, setLastCatPetEvent] = useState<
+    (CatPettedEvent & { nonce: number }) | null
+  >(null);
+
   const [chatBubbles, setChatBubbles] = useState<Map<string, ChatBubble>>(() => new Map());
   const [emotes, setEmotes] = useState<FloatingEmote[]>([]);
   const [activeInteractions, setActiveInteractions] = useState<ActiveInteraction[]>([]);
@@ -108,6 +136,12 @@ export default function App() {
   const discordSessionRef = useRef<DiscordSession | null>(null);
   const avatarRef = useRef<AvatarConfig>(avatar);
   avatarRef.current = avatar;
+
+  // Sinkronkan pengaturan audio (Mute, volume BGM & SFX, BGM ON/OFF) ke Web Audio SoundManager
+  useEffect(() => {
+    soundManager.setSettings(audioSettings);
+    saveAudioSettings(audioSettings);
+  }, [audioSettings]);
 
   // Deteksi dinamis perangkat sentuh / ukuran layar mobile (termasuk rotasi)
   useEffect(() => {
@@ -219,6 +253,8 @@ export default function App() {
       setSelfId(data.selfId);
       setPlayers(data.players);
       setOccupiedSlots(data.occupiedSlots || {});
+      if (data.weather) setWeather(data.weather);
+      if (Array.isArray(data.cats)) setCats(data.cats);
       const me = data.players.find((p) => p.id === data.selfId);
       if (me) {
         setAvatar(me.avatar);
@@ -244,6 +280,7 @@ export default function App() {
     });
 
     socket.on('player:joined', ({ player }: { player: PlayerState }) => {
+      soundManager.playPlayerJoin();
       setPlayers((prev) => {
         if (prev.some((p) => p.id === player.id)) {
           return prev.map((p) => (p.id === player.id ? player : p));
@@ -293,6 +330,7 @@ export default function App() {
     });
 
     socket.on('player:chat_message', (data: PlayerChatEvent) => {
+      soundManager.playUiPop();
       const expiresAt = performance.now() + CHAT_BUBBLE_DURATION_MS;
       setChatBubbles((prev) => {
         const next = new Map(prev);
@@ -323,6 +361,7 @@ export default function App() {
       const now = performance.now();
       const duration = data.durationMs || 4600;
       const station = ROOM_STATIONS[data.stationId];
+      soundManager.playStationInteract(data.stationId);
 
       setPlayers((prev) =>
         prev.map((p) =>
@@ -334,6 +373,7 @@ export default function App() {
                 direction: data.direction,
                 state: data.state,
                 sleepBedId: null,
+                heldItemId: data.heldItemId ?? data.stationId,
               }
             : p
         )
@@ -363,6 +403,52 @@ export default function App() {
           },
         ];
       });
+    });
+
+    socket.on('player:jumped', (data: PlayerJumpedEvent) => {
+      setLastJumpEvent({ nonce: Date.now() + Math.random(), playerId: data.playerId });
+    });
+
+    socket.on('player:social_triggered', (data: PlayerSocialEvent) => {
+      setLastSocialEvent({ ...data, nonce: Date.now() + Math.random() });
+
+      if (data.kind === 'gift' && data.itemId) {
+        const item = MAJOR_GIFT_ITEMS[data.itemId];
+        setPlayers((prev) =>
+          prev.map((p) => (p.id === data.fromPlayerId ? { ...p, heldItemId: null } : p))
+        );
+        if (item) {
+          setGiftedStatuses((prev) => {
+            const next = new Map(prev);
+            next.set(data.toPlayerId, {
+              playerId: data.toPlayerId,
+              itemId: item.id,
+              icon: item.icon,
+              label: item.label,
+              statusText: item.statusText,
+              color: item.color,
+              fromNickname: data.fromNickname,
+              expiresAt: performance.now() + 10000,
+            });
+            return next;
+          });
+        }
+      }
+    });
+
+    socket.on('cats:updated', (data: CatsUpdatedEvent) => {
+      if (Array.isArray(data.cats)) {
+        setCats(data.cats);
+      }
+    });
+
+    socket.on('cat:petted', (data: CatPettedEvent) => {
+      setLastCatPetEvent({ ...data, nonce: Date.now() + Math.random() });
+    });
+
+    socket.on('room:weather_updated', (data: RoomWeatherUpdatedEvent) => {
+      setWeather(data.weather);
+      soundManager.playRadioClick();
     });
 
     socket.on('player:left', ({ playerId }: { playerId: string }) => {
@@ -431,6 +517,18 @@ export default function App() {
       setActiveInteractions((prev) => {
         const alive = prev.filter((a) => a.expiresAt > now);
         return alive.length === prev.length ? prev : alive;
+      });
+
+      setGiftedStatuses((prev) => {
+        let changed = false;
+        const next = new Map(prev);
+        for (const [key, st] of next.entries()) {
+          if (st.expiresAt <= now) {
+            next.delete(key);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
       });
     }, 400);
 
@@ -519,6 +617,44 @@ export default function App() {
     setTouchControlsMode(mode);
     saveTouchControlsMode(mode);
   };
+
+  const handleChangeAudioSettings = useCallback((patch: Partial<AudioSettings>) => {
+    setAudioSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleLocalJump = useCallback(() => {
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('player:jump', {});
+    }
+  }, []);
+
+  const handleTriggerSocial = useCallback((kind: SocialActionKind, targetPlayerId: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('player:social', { kind, targetPlayerId });
+  }, []);
+
+  const handlePetCat = useCallback((catId: CatId) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('cat:pet', { catId });
+  }, []);
+
+  const handleToggleWeather = useCallback(() => {
+    const next: WeatherMode = weather === 'rain' ? 'clear' : 'rain';
+    setWeather(next);
+    soundManager.playRadioClick();
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('room:weather', { weather: next });
+    }
+  }, [weather]);
+
+  const handleToggleBgm = useCallback(() => {
+    soundManager.playRadioClick();
+    setAudioSettings((prev) => ({
+      ...prev,
+      bgmEnabled: !prev.bgmEnabled,
+      muted: false,
+    }));
+  }, []);
 
   const handleToggleSimMic = () => {
     setIsMicSimulated((prev) => {
@@ -609,10 +745,14 @@ export default function App() {
         showSettings={showSettings}
         atmosphere={atmosphere}
         timeOverride={timeOverride}
+        weather={weather}
+        audioSettings={audioSettings}
         isMicSimulated={isMicSimulated}
         selfSpeaking={selfSpeaking}
         onChangeTimeOverride={setTimeOverride}
         onChangeTouchControlsMode={handleChangeTouchControlsMode}
+        onChangeAudioSettings={handleChangeAudioSettings}
+        onToggleWeather={handleToggleWeather}
         onToggleSettings={() => setShowSettings((prev) => !prev)}
         onCloseSettings={() => setShowSettings(false)}
         onToggleZoom={handleToggleZoom}
@@ -627,18 +767,30 @@ export default function App() {
 
       <HangoutCanvas
         players={players}
+        cats={cats}
         selfId={selfId}
         chatBubbles={chatBubbles}
+        giftedStatuses={giftedStatuses}
         emotes={emotes}
         activeInteractions={activeInteractions}
         atmosphere={atmosphere}
+        weather={weather}
+        bgmPlaying={audioSettings.bgmEnabled && !audioSettings.muted}
         zoomMode={zoomMode}
         touchMode={touchMode}
         teleportNonce={teleportNonce}
         quickModeCommand={quickModeCommand}
+        lastJumpEvent={lastJumpEvent}
+        lastSocialEvent={lastSocialEvent}
+        lastCatPetEvent={lastCatPetEvent}
         onLocalMove={handleLocalMove}
         onLocalStateChange={handleLocalStateChange}
+        onLocalJump={handleLocalJump}
         onTriggerInteract={handleTriggerInteract}
+        onTriggerSocial={handleTriggerSocial}
+        onPetCat={handlePetCat}
+        onToggleWeather={handleToggleWeather}
+        onToggleBgm={handleToggleBgm}
         onSendEmote={handleSendEmote}
       />
 

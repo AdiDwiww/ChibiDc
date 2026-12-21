@@ -4,16 +4,23 @@ import {
   BED_SPOTS,
   CAMERA_VIEW_CLOSEUP,
   CAMERA_VIEW_NORMAL,
+  CAMPFIRE_POS,
   findBedAtGrid,
   findClickableSpotAtGrid,
   findNearestInteractable,
   findStationAtGrid,
+  getDistanceToPool,
+  getFloorSurfaceAtGrid,
   getZoneAtGrid,
   INDOOR_ROOM_IDS,
   isBlockedGrid,
   isInPoolWater,
+  isPointNearRadio,
+  isRadioAtGrid,
+  MAJOR_GIFT_ITEMS,
   MAP_ZONES,
   pickBestSeat,
+  RADIO_PROP,
   ROOM_HEIGHT,
   ROOM_STATIONS,
   ROOM_WIDTH,
@@ -37,20 +44,28 @@ import { findAStarPath } from '../engine/pathfinding';
 import {
   renderApartmentWorldFrame,
   type ClickMarker,
+  type RenderableCat,
   type RenderablePlayer,
 } from '../engine/roomRenderer';
+import { soundManager } from '../engine/soundManager';
+import type { CatPettedEvent, PlayerSocialEvent } from '../services/socket';
 import type {
   ActiveInteraction,
   CameraZoomMode,
+  CatId,
+  CatState,
   CharacterState,
   ChatBubble,
   Direction,
   FloatingEmote,
+  GiftedStatus,
   GridBox,
   MapZoneId,
   PlayerState,
   QuickMode,
   SlotId,
+  SocialActionKind,
+  WeatherMode,
 } from '../types';
 import { MinimapRadar } from './MinimapRadar';
 import { MobileTouchControls, type JoystickVector } from './MobileTouchControls';
@@ -62,19 +77,29 @@ export interface QuickModeCommand {
 
 export type ContextActionTarget =
   | { kind: 'station'; id: SlotId; label: string; icon: string; color: string }
-  | { kind: 'bed'; id: SlotId; label: string; icon: string; color: string; isWake: boolean };
+  | { kind: 'bed'; id: SlotId; label: string; icon: string; color: string; isWake: boolean }
+  | { kind: 'cat'; id: CatId; name: string; label: string; icon: string; color: string }
+  | { kind: 'radio'; id: 'radio'; label: string; icon: string; color: string }
+  | { kind: 'player'; id: string; nickname: string; label: string; icon: string; color: string };
 
 interface HangoutCanvasProps {
   players: PlayerState[];
+  cats: CatState[];
   selfId: string | null;
   chatBubbles: Map<string, ChatBubble>;
+  giftedStatuses: Map<string, GiftedStatus>;
   emotes: FloatingEmote[];
   activeInteractions: ActiveInteraction[];
   atmosphere: DayNightAtmosphere;
+  weather: WeatherMode;
+  bgmPlaying: boolean;
   zoomMode: CameraZoomMode;
   touchMode: boolean;
   teleportNonce: number;
   quickModeCommand: QuickModeCommand | null;
+  lastJumpEvent: { nonce: number; playerId: string } | null;
+  lastSocialEvent: (PlayerSocialEvent & { nonce: number }) | null;
+  lastCatPetEvent: (CatPettedEvent & { nonce: number }) | null;
   onLocalMove: (
     gx: number,
     gy: number,
@@ -83,7 +108,12 @@ interface HangoutCanvasProps {
     sleepBedId?: SlotId | null
   ) => void;
   onLocalStateChange: (state: CharacterState) => void;
+  onLocalJump: () => void;
   onTriggerInteract: (stationId: SlotId, gx: number, gy: number, direction: Direction) => void;
+  onTriggerSocial: (kind: SocialActionKind, targetPlayerId: string) => void;
+  onPetCat: (catId: CatId) => void;
+  onToggleWeather: () => void;
+  onToggleBgm: () => void;
   onSendEmote: (emote: string) => void;
 }
 
@@ -93,6 +123,8 @@ interface WalkPlan {
   arrivalDirection?: Direction;
   arrivalInteractStation?: SlotId;
   arrivalSleepBed?: SlotId;
+  arrivalOpenRadio?: boolean;
+  arrivalPetCat?: CatId;
 }
 
 interface CameraState {
@@ -104,6 +136,9 @@ interface CameraState {
 }
 
 const NETWORK_SYNC_INTERVAL_MS = 55;
+const JUMP_VELOCITY = 114;
+const JUMP_GRAVITY = 385;
+const CAT_MOVE_SPEED = 44;
 const CAM_CENTER_BOUNDS = {
   minX: -410,
   maxX: 410,
@@ -121,18 +156,30 @@ function screenDeltaToIsoDir(sx: number, sy: number, prev: Direction): Direction
 
 export function HangoutCanvas({
   players,
+  cats,
   selfId,
   chatBubbles,
+  giftedStatuses,
   emotes,
   activeInteractions,
   atmosphere,
+  weather,
+  bgmPlaying,
   zoomMode,
   touchMode,
   teleportNonce,
   quickModeCommand,
+  lastJumpEvent,
+  lastSocialEvent,
+  lastCatPetEvent,
   onLocalMove,
   onLocalStateChange,
+  onLocalJump,
   onTriggerInteract,
+  onTriggerSocial,
+  onPetCat,
+  onToggleWeather,
+  onToggleBgm,
   onSendEmote,
 }: HangoutCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -149,16 +196,21 @@ export function HangoutCanvas({
   const canvasPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const suppressNextCanvasClickRef = useRef<boolean>(false);
   const lastStageWidthRef = useRef<number>(0);
+  const footstepTimerRef = useRef<number>(0);
   const viewDimsRef = useRef<{ w: number; h: number }>({
     w: CAMERA_VIEW_NORMAL.w,
     h: CAMERA_VIEW_NORMAL.h,
   });
 
   const renderPlayersRef = useRef<Map<string, RenderablePlayer>>(new Map());
+  const renderCatsRef = useRef<Map<CatId, RenderableCat>>(new Map());
+  const catPathsRef = useRef<Map<CatId, Array<{ gx: number; gy: number }>>>(new Map());
   const selfIdRef = useRef<string | null>(selfId);
   const emotesRef = useRef<FloatingEmote[]>(emotes);
   const activeInteractionsRef = useRef<ActiveInteraction[]>(activeInteractions);
   const atmosphereRef = useRef<DayNightAtmosphere>(atmosphere);
+  const weatherRef = useRef<WeatherMode>(weather);
+  const bgmPlayingRef = useRef<boolean>(bgmPlaying);
   const zoomModeRef = useRef<CameraZoomMode>(zoomMode);
 
   const cameraRef = useRef<CameraState>({
@@ -195,10 +247,14 @@ export function HangoutCanvas({
 
   const onLocalMoveRef = useRef(onLocalMove);
   const onLocalStateChangeRef = useRef(onLocalStateChange);
+  const onLocalJumpRef = useRef(onLocalJump);
   const onTriggerInteractRef = useRef(onTriggerInteract);
+  const onPetCatRef = useRef(onPetCat);
   onLocalMoveRef.current = onLocalMove;
   onLocalStateChangeRef.current = onLocalStateChange;
+  onLocalJumpRef.current = onLocalJump;
   onTriggerInteractRef.current = onTriggerInteract;
+  onPetCatRef.current = onPetCat;
 
   const [stageLayout, setStageLayout] = useState<{
     width: number;
@@ -209,6 +265,8 @@ export function HangoutCanvas({
   } | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<ContextActionTarget | null>(null);
   const [nearbyTarget, setNearbyTarget] = useState<ContextActionTarget | null>(null);
+  const [selectedSocialPlayerId, setSelectedSocialPlayerId] = useState<string | null>(null);
+  const [showRadioPanel, setShowRadioPanel] = useState(false);
   const [currentZoneId, setCurrentZoneId] = useState<MapZoneId | null>(null);
   const [zoneBanner, setZoneBanner] = useState<{ label: string; icon: string; color: string } | null>(
     null
@@ -219,6 +277,8 @@ export function HangoutCanvas({
   emotesRef.current = emotes;
   activeInteractionsRef.current = activeInteractions;
   atmosphereRef.current = atmosphere;
+  weatherRef.current = weather;
+  bgmPlayingRef.current = bgmPlaying;
   zoomModeRef.current = zoomMode;
 
   const baseLandscapeDims = zoomMode === 'closeup' ? CAMERA_VIEW_CLOSEUP : CAMERA_VIEW_NORMAL;
@@ -313,6 +373,10 @@ export function HangoutCanvas({
           ...p,
           renderGx: p.x,
           renderGy: p.y,
+          z: 0,
+          vz: 0,
+          wasInPool: isInPoolWater(p.x, p.y),
+          pokeShakeUntil: 0,
           animTime: Math.random() * 5,
           speakBouncePx: 0,
         });
@@ -322,6 +386,7 @@ export function HangoutCanvas({
         existing.avatar = p.avatar;
         existing.isSpeaking = p.isSpeaking;
         existing.discordUserId = p.discordUserId;
+        existing.heldItemId = p.heldItemId ?? null;
 
         if (!isSelf) {
           existing.x = p.x;
@@ -340,6 +405,113 @@ export function HangoutCanvas({
       if (!incomingIds.has(id)) map.delete(id);
     }
   }, [players, selfId]);
+
+  // Sinkronkan 2 Kucing AI Apartemen (Mochi & Oreo) dari server & rencanakan jalur A* halus
+  useEffect(() => {
+    const cMap = renderCatsRef.current;
+    for (const c of cats) {
+      const existing = cMap.get(c.id);
+      if (!existing) {
+        cMap.set(c.id, {
+          ...c,
+          renderGx: c.x,
+          renderGy: c.y,
+          animTime: Math.random() * 4,
+          petHopZ: 0,
+          petHopVz: 0,
+        });
+        catPathsRef.current.set(c.id, []);
+      } else {
+        const targetMoved =
+          Math.hypot(existing.targetX - c.targetX, existing.targetY - c.targetY) > 0.2;
+        existing.x = c.x;
+        existing.y = c.y;
+        existing.targetX = c.targetX;
+        existing.targetY = c.targetY;
+        existing.state = c.state;
+        existing.sleepBedId = c.sleepBedId ?? null;
+        existing.direction = c.direction;
+        existing.lastPetAt = c.lastPetAt;
+
+        if (targetMoved) {
+          const path = findAStarPath(existing.renderGx, existing.renderGy, c.targetX, c.targetY);
+          catPathsRef.current.set(c.id, path);
+        }
+      }
+    }
+  }, [cats]);
+
+  // Event lompatan teman lain dari server
+  useEffect(() => {
+    if (!lastJumpEvent) return;
+    const p = renderPlayersRef.current.get(lastJumpEvent.playerId);
+    if (!p || p.state === 'sleep') return;
+    p.vz = JUMP_VELOCITY;
+    if (p.z <= 0) p.z = 0.5;
+  }, [lastJumpEvent]);
+
+  // Event interaksi antar-pemain tersinkronisasi (Tos, Colek, Headpat, Lempar Bantal, Ciprat Air, Beri Item)
+  useEffect(() => {
+    if (!lastSocialEvent) return;
+    const particles = particlesRef.current;
+    const fromP = renderPlayersRef.current.get(lastSocialEvent.fromPlayerId);
+    const toP = renderPlayersRef.current.get(lastSocialEvent.toPlayerId);
+    if (!particles || !fromP || !toP) return;
+
+    const fromIso = gridToIso(fromP.renderGx, fromP.renderGy, fromP.z);
+    const toIso = gridToIso(toP.renderGx, toP.renderGy, toP.z);
+    const now = performance.now();
+
+    if (lastSocialEvent.kind === 'highfive') {
+      if (fromP.state !== 'sleep' && fromP.z <= 1) fromP.vz = 86;
+      if (toP.state !== 'sleep' && toP.z <= 1) toP.vz = 86;
+      particles.emitHighFiveStars((fromIso.x + toIso.x) / 2, (fromIso.y + toIso.y) / 2);
+      soundManager.playHighFive();
+    } else if (lastSocialEvent.kind === 'poke') {
+      toP.pokeShakeUntil = now + 520;
+      particles.emitPokeBang(toIso.x, toIso.y);
+      soundManager.playPoke();
+    } else if (lastSocialEvent.kind === 'headpat') {
+      particles.emitHeartBurst(toIso.x, toIso.y, 6);
+      soundManager.playHeadpat();
+    } else if (lastSocialEvent.kind === 'pillow') {
+      soundManager.playPillowThrow();
+      particles.launchProjectile('pillow', fromIso.x, fromIso.y, toIso.x, toIso.y, () => {
+        const curTarget = renderPlayersRef.current.get(lastSocialEvent.toPlayerId);
+        const curIso = curTarget ? gridToIso(curTarget.renderGx, curTarget.renderGy, 0) : toIso;
+        particles.emitPillowFeathers(curIso.x, curIso.y);
+        if (curTarget) curTarget.pokeShakeUntil = performance.now() + 380;
+        soundManager.playPillowHit();
+      });
+    } else if (lastSocialEvent.kind === 'splash') {
+      soundManager.playWaterSplashSmall();
+      particles.launchProjectile('splash', fromIso.x, fromIso.y, toIso.x, toIso.y, () => {
+        const curTarget = renderPlayersRef.current.get(lastSocialEvent.toPlayerId);
+        const curIso = curTarget ? gridToIso(curTarget.renderGx, curTarget.renderGy, 0) : toIso;
+        particles.emitBigPoolSplash(curIso.x, curIso.y);
+        if (curTarget) curTarget.pokeShakeUntil = performance.now() + 320;
+        soundManager.playWaterSplash(false);
+      });
+    } else if (lastSocialEvent.kind === 'gift') {
+      const item = lastSocialEvent.itemId ? MAJOR_GIFT_ITEMS[lastSocialEvent.itemId] : null;
+      particles.emitGiftSparkles(toIso.x, toIso.y, item?.color ?? '#fde047');
+      soundManager.playGiftSparkle();
+    }
+  }, [lastSocialEvent]);
+
+  // Event mengelus kucing (hati ❤️ + hop senang + meow!)
+  useEffect(() => {
+    if (!lastCatPetEvent) return;
+    const cat = renderCatsRef.current.get(lastCatPetEvent.catId);
+    const particles = particlesRef.current;
+    if (cat && particles) {
+      cat.petHopVz = 68;
+      cat.petHopZ = Math.max(cat.petHopZ, 0.5);
+      const iso = gridToIso(cat.renderGx, cat.renderGy, 0);
+      particles.emitHeartBurst(iso.x, iso.y + 8, 5);
+    }
+    soundManager.playMeow(lastCatPetEvent.catId);
+  }, [lastCatPetEvent]);
 
   // Snap kamera & posisi karakter lokal ke kamar baru saat ganti slot eksklusif
   useEffect(() => {
@@ -441,7 +613,10 @@ export function HangoutCanvas({
       self.direction = bed.sleepSpot.direction;
       self.state = 'sleep';
       self.sleepBedId = bedId;
+      self.z = 0;
+      self.vz = 0;
       walkPlanRef.current = null;
+      soundManager.playBedSleep();
       onLocalMoveRef.current(
         bed.sleepSpot.gx,
         bed.sleepSpot.gy,
@@ -466,11 +641,94 @@ export function HangoutCanvas({
     };
   };
 
+  const triggerLocalJump = () => {
+    if (!selfIdRef.current) return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self || self.state === 'sleep' || self.z > 0.25) return;
+    self.vz = JUMP_VELOCITY;
+    self.z = 0.5;
+    soundManager.playJump();
+    onLocalJumpRef.current();
+  };
+
+  const navigateAndOpenRadio = () => {
+    if (!selfIdRef.current) return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self) return;
+    if (self.state === 'sleep') wakeFromBed(self);
+
+    if (isPointNearRadio(self.renderGx, self.renderGy)) {
+      soundManager.playUiPop();
+      setSelectedSocialPlayerId(null);
+      setShowRadioPanel(true);
+      return;
+    }
+
+    const path = findAStarPath(
+      self.renderGx,
+      self.renderGy,
+      RADIO_PROP.interactSpot.gx,
+      RADIO_PROP.interactSpot.gy
+    );
+    if (path.length === 0) return;
+    walkPlanRef.current = {
+      waypoints: path,
+      arrivalDirection: RADIO_PROP.interactSpot.direction,
+      arrivalOpenRadio: true,
+    };
+    clickMarkerRef.current = {
+      gx: RADIO_PROP.interactSpot.gx,
+      gy: RADIO_PROP.interactSpot.gy,
+      createdAt: performance.now(),
+    };
+  };
+
+  const navigateAndPetCat = (catId: CatId) => {
+    if (!selfIdRef.current) return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    const cat = renderCatsRef.current.get(catId);
+    if (!self || !cat) return;
+    if (self.state === 'sleep') wakeFromBed(self);
+
+    const dist = Math.hypot(self.renderGx - cat.renderGx, self.renderGy - cat.renderGy);
+    if (dist <= 1.95) {
+      onPetCatRef.current(catId);
+      return;
+    }
+
+    const path = findAStarPath(self.renderGx, self.renderGy, cat.renderGx, cat.renderGy);
+    if (path.length === 0) return;
+    walkPlanRef.current = {
+      waypoints: path,
+      arrivalPetCat: catId,
+    };
+    clickMarkerRef.current = {
+      gx: cat.renderGx,
+      gy: cat.renderGy,
+      createdAt: performance.now(),
+    };
+  };
+
   const executeContextTarget = (target: ContextActionTarget) => {
     if (target.kind === 'station') {
+      setShowRadioPanel(false);
+      setSelectedSocialPlayerId(null);
       navigateAndInteract(target.id);
-    } else {
+    } else if (target.kind === 'bed') {
+      setShowRadioPanel(false);
+      setSelectedSocialPlayerId(null);
       navigateAndSleep(target.id);
+    } else if (target.kind === 'cat') {
+      setShowRadioPanel(false);
+      setSelectedSocialPlayerId(null);
+      navigateAndPetCat(target.id);
+    } else if (target.kind === 'radio') {
+      setSelectedSocialPlayerId(null);
+      navigateAndOpenRadio();
+    } else if (target.kind === 'player') {
+      soundManager.playUiPop();
+      setShowRadioPanel(false);
+      setSelectedSocialPlayerId((prev) => (prev === target.id ? null : target.id));
     }
   };
 
@@ -536,6 +794,18 @@ export function HangoutCanvas({
       if (isTypingInInput(e.target)) return;
       const key = e.key.toLowerCase();
 
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        triggerLocalJump();
+        return;
+      }
+
+      if (key === 'escape') {
+        setShowRadioPanel(false);
+        setSelectedSocialPlayerId(null);
+        return;
+      }
+
       if (key === 'e' && !e.repeat) {
         const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
         if (self?.state === 'sleep') {
@@ -553,6 +823,8 @@ export function HangoutCanvas({
 
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
         e.preventDefault();
+        setShowRadioPanel(false);
+        setSelectedSocialPlayerId(null);
         const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
         if (self?.state === 'sleep') {
           wakeFromBed(self);
@@ -694,6 +966,16 @@ export function HangoutCanvas({
                   selfPlayer.direction = bed.sleepSpot.direction;
                   selfPlayer.state = 'sleep';
                   selfPlayer.sleepBedId = bed.id;
+                  selfPlayer.z = 0;
+                  selfPlayer.vz = 0;
+                  soundManager.playBedSleep();
+                } else if (plan.arrivalOpenRadio) {
+                  selfPlayer.state = 'idle';
+                  soundManager.playUiPop();
+                  setShowRadioPanel(true);
+                } else if (plan.arrivalPetCat) {
+                  selfPlayer.state = 'idle';
+                  onPetCatRef.current(plan.arrivalPetCat);
                 } else if (plan.arrivalInteractStation) {
                   const sid = plan.arrivalInteractStation;
                   selfPlayer.state = `interact_${sid}`;
@@ -752,7 +1034,22 @@ export function HangoutCanvas({
             }
           }
 
-          // Cek objek interaktif terdekat (stasiun jurusan atau kasur tidur!)
+          // SFX langkah kaki bervariasi sesuai permukaan (kayu / rumput / air kolam)
+          if (
+            (selfPlayer.state === 'walk' || selfPlayer.state === 'swim') &&
+            selfPlayer.z <= 0.3
+          ) {
+            footstepTimerRef.current -= dt;
+            if (footstepTimerRef.current <= 0) {
+              const surf = getFloorSurfaceAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
+              soundManager.playFootstep(surf);
+              footstepTimerRef.current = surf === 'water' ? 0.36 : 0.28;
+            }
+          } else {
+            footstepTimerRef.current = 0.08;
+          }
+
+          // Cek objek interaktif terdekat: bangun tidur -> stasiun / kasur -> Radio -> Kucing -> Teman dekat!
           let nextContext: ContextActionTarget | null = null;
           if (selfPlayer.state === 'sleep' && selfPlayer.sleepBedId) {
             const b = BED_SPOTS[selfPlayer.sleepBedId];
@@ -783,6 +1080,60 @@ export function HangoutCanvas({
                 color: '#bae6fd',
                 isWake: false,
               };
+            } else if (isPointNearRadio(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              nextContext = {
+                kind: 'radio',
+                id: 'radio',
+                label: 'Radio & Cuaca',
+                icon: '📻',
+                color: '#fde047',
+              };
+            } else {
+              // Cek 2 kucing apartemen terdekat (Mochi / Oreo)
+              let nearCat: RenderableCat | null = null;
+              let nearCatDist = 1.85;
+              for (const cat of renderCatsRef.current.values()) {
+                const d = Math.hypot(selfPlayer.renderGx - cat.renderGx, selfPlayer.renderGy - cat.renderGy);
+                if (d < nearCatDist) {
+                  nearCatDist = d;
+                  nearCat = cat;
+                }
+              }
+              if (nearCat) {
+                nextContext = {
+                  kind: 'cat',
+                  id: nearCat.id,
+                  name: nearCat.name,
+                  label: `Elus ${nearCat.name}`,
+                  icon: '🐱',
+                  color: '#fda4af',
+                };
+              } else {
+                // Cek teman terdekat (<= 2.4 tile) untuk tombol aksi interaksi sosial cepat
+                let nearFriend: RenderablePlayer | null = null;
+                let nearFriendDist = 2.4;
+                for (const other of map.values()) {
+                  if (other.id === currentSelfId) continue;
+                  const d = Math.hypot(
+                    selfPlayer.renderGx - other.renderGx,
+                    selfPlayer.renderGy - other.renderGy
+                  );
+                  if (d < nearFriendDist) {
+                    nearFriendDist = d;
+                    nearFriend = other;
+                  }
+                }
+                if (nearFriend) {
+                  nextContext = {
+                    kind: 'player',
+                    id: nearFriend.id,
+                    nickname: nearFriend.nickname,
+                    label: `Interaksi ${nearFriend.nickname}`,
+                    icon: '🤝',
+                    color: '#67e8f9',
+                  };
+                }
+              }
             }
           }
 
@@ -839,10 +1190,13 @@ export function HangoutCanvas({
         }
       }
 
-      // 2. Interpolasi pemain lain, partikel & lampu kamar dinamis
+      // 2. Interpolasi pemain lain, fisika lompat, cipratan masuk kolam, kucing AI & audio spasial
       particles.emitAmbientPharmacyBubble(dt);
       if (atm.campfireOn) {
         particles.emitAmbientCampfireEmber(dt);
+      }
+      if (bgmPlayingRef.current) {
+        particles.emitRadioNote(dt);
       }
 
       const occupiedRooms = new Set<MapZoneId>();
@@ -862,16 +1216,108 @@ export function HangoutCanvas({
           }
         }
 
+        // Fisika Lompat (z, vz) untuk semua karakter (termasuk teman yang melompat!)
+        const nowInPool = p.state !== 'sleep' && isInPoolWater(p.renderGx, p.renderGy);
+        let justLanded = false;
+        if (p.z > 0 || p.vz > 0) {
+          p.z += p.vz * dt;
+          p.vz -= JUMP_GRAVITY * dt;
+          if (p.z <= 0) {
+            p.z = 0;
+            p.vz = 0;
+            justLanded = true;
+            const landIso = gridToIso(p.renderGx, p.renderGy, nowInPool ? -4 : 0);
+            if (nowInPool) {
+              particles.emitBigPoolSplash(landIso.x, landIso.y);
+              if (p.id === currentSelfId) soundManager.playWaterSplash(true);
+            } else {
+              particles.emitLandingDust(landIso.x, landIso.y);
+              if (p.id === currentSelfId) {
+                soundManager.playLand(getFloorSurfaceAtGrid(p.renderGx, p.renderGy));
+              }
+            }
+          }
+        }
+
+        // Deteksi pertama kali melangkah masuk ke kolam renang (efek byur + cipratan!)
+        if (!p.wasInPool && nowInPool && !justLanded) {
+          const splashIso = gridToIso(p.renderGx, p.renderGy, -4);
+          particles.emitBigPoolSplash(splashIso.x, splashIso.y);
+          if (p.id === currentSelfId) {
+            soundManager.playWaterSplash(p.z > 2);
+          }
+        }
+        p.wasInPool = nowInPool;
+
         const pz = getZoneAtGrid(p.renderGx, p.renderGy);
         if (pz && pz.isIndoor) occupiedRooms.add(pz.id);
 
         if (p.state === 'sleep') {
           const isoPt = gridToIso(p.renderGx, p.renderGy, 8);
           particles.emitSleepZzz(p.id, isoPt.x, isoPt.y, dt);
-        } else if (p.state === 'swim' || isInPoolWater(p.renderGx, p.renderGy)) {
+        } else if (p.state === 'swim' || nowInPool) {
           const isoPt = gridToIso(p.renderGx, p.renderGy, -4);
           particles.emitSwimSplash(p.id, isoPt.x, isoPt.y, dt);
         }
+      }
+
+      // Update gerak halus 2 Kucing Apartemen (Mochi & Oreo) mengikuti jalur A* dari target server
+      for (const cat of renderCatsRef.current.values()) {
+        cat.animTime += dt;
+        if (cat.petHopZ > 0 || cat.petHopVz > 0) {
+          cat.petHopZ += cat.petHopVz * dt;
+          cat.petHopVz -= JUMP_GRAVITY * dt;
+          if (cat.petHopZ <= 0) {
+            cat.petHopZ = 0;
+            cat.petHopVz = 0;
+          }
+        }
+
+        const cPath = catPathsRef.current.get(cat.id);
+        if (cPath && cPath.length > 0) {
+          const wp = cPath[0];
+          const fromIso = gridToIso(cat.renderGx, cat.renderGy);
+          const toIso = gridToIso(wp.gx, wp.gy);
+          const distIso = Math.hypot(toIso.x - fromIso.x, toIso.y - fromIso.y);
+          if (distIso <= 2.2) {
+            cat.renderGx = wp.gx;
+            cat.renderGy = wp.gy;
+            cPath.shift();
+          } else {
+            const frac = Math.min(1, (CAT_MOVE_SPEED * dt) / distIso);
+            cat.renderGx += (wp.gx - cat.renderGx) * frac;
+            cat.renderGy += (wp.gy - cat.renderGy) * frac;
+            cat.direction = screenDeltaToIsoDir(
+              toIso.x - fromIso.x,
+              toIso.y - fromIso.y,
+              cat.direction
+            );
+          }
+          // Selama masih berjalan menuju tujuan, pastikan animasi jalan
+          if (cPath.length > 0) {
+            cat.state = 'walk';
+          }
+        } else if (cat.state === 'sleep') {
+          const catIso = gridToIso(cat.renderGx, cat.renderGy, 6);
+          particles.emitSleepZzz(`cat_${cat.id}`, catIso.x, catIso.y + 8, dt);
+        }
+      }
+
+      // Perbarui Ambience Spasial (Api unggun, Hujan indoor/outdoor, Air kolam)
+      if (selfPlayer) {
+        const selfZone = getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
+        soundManager.updateSpatialAmbience({
+          weather: weatherRef.current,
+          isIndoor: Boolean(selfZone?.isIndoor),
+          campfireOn: atm.campfireOn,
+          campfireDistance: Math.hypot(
+            selfPlayer.renderGx - CAMPFIRE_POS.gx,
+            selfPlayer.renderGy - CAMPFIRE_POS.gy
+          ),
+          poolDistance: getDistanceToPool(selfPlayer.renderGx, selfPlayer.renderGy),
+          inPool: isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy),
+          dt,
+        });
       }
 
       const dims = roomDimRef.current;
@@ -945,6 +1391,8 @@ export function HangoutCanvas({
       } else if (promptTarget?.kind === 'bed') {
         const bd = BED_SPOTS[promptTarget.id];
         highlightBox = { box: bd.footprint, color: '#bae6fd' };
+      } else if (promptTarget?.kind === 'radio') {
+        highlightBox = { box: RADIO_PROP.footprint, color: '#fde047' };
       }
 
       // 4. Render 5-Layer World ke offscreen canvas -> display canvas resolusi layar (smooth sub-pixel)
@@ -978,10 +1426,13 @@ export function HangoutCanvas({
         offW,
         offH,
         Array.from(map.values()),
+        Array.from(renderCatsRef.current.values()),
         currentSelfId,
         activeInteractionsRef.current,
         dims,
         atm,
+        weatherRef.current,
+        bgmPlayingRef.current,
         particles,
         highlightBox,
         clickMarkerRef.current,
@@ -1132,18 +1583,33 @@ export function HangoutCanvas({
 
       const promptEl = promptOverlayRef.current;
       if (promptEl && promptTarget) {
-        const anchorPt =
-          promptTarget.kind === 'station'
-            ? ROOM_STATIONS[promptTarget.id].promptAnchor
-            : BED_SPOTS[promptTarget.id].promptAnchor;
-        const anchor = gridToIso(anchorPt.gx, anchorPt.gy, anchorPt.gz);
-        const bob = Math.sin(now / 260) * 2;
-        const leftPct = ((anchor.x - cam.x) / cam.w) * 100;
-        const topPct = ((anchor.y + bob - cam.y) / cam.h) * 100;
-        const inView = leftPct >= 0 && leftPct <= 100 && topPct >= 0 && topPct <= 100;
-        promptEl.style.left = `${leftPct.toFixed(3)}%`;
-        promptEl.style.top = `${topPct.toFixed(3)}%`;
-        promptEl.style.opacity = inView ? '1' : '0';
+        let anchor: { x: number; y: number } | null = null;
+        if (promptTarget.kind === 'station') {
+          const ap = ROOM_STATIONS[promptTarget.id].promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'bed') {
+          const ap = BED_SPOTS[promptTarget.id].promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'radio') {
+          const ap = RADIO_PROP.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'cat') {
+          const c = renderCatsRef.current.get(promptTarget.id);
+          if (c) anchor = gridToIso(c.renderGx, c.renderGy, 20);
+        } else if (promptTarget.kind === 'player') {
+          const other = map.get(promptTarget.id);
+          if (other) anchor = gridToIso(other.renderGx, other.renderGy, 40);
+        }
+
+        if (anchor) {
+          const bob = Math.sin(now / 260) * 2;
+          const leftPct = ((anchor.x - cam.x) / cam.w) * 100;
+          const topPct = ((anchor.y + bob - cam.y) / cam.h) * 100;
+          const inView = leftPct >= 0 && leftPct <= 100 && topPct >= 0 && topPct <= 100;
+          promptEl.style.left = `${leftPct.toFixed(3)}%`;
+          promptEl.style.top = `${topPct.toFixed(3)}%`;
+          promptEl.style.opacity = inView ? '1' : '0';
+        }
       }
 
       rafId = requestAnimationFrame(step);
@@ -1164,6 +1630,65 @@ export function HangoutCanvas({
   };
 
   const pickHoverTargetAtWorld = (wx: number, wy: number): ContextActionTarget | null => {
+    // 0. Cek klik/hover pada teman di jarak dekat (<= 3.2 tile) untuk interaksi sosial!
+    const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
+    if (self) {
+      let bestFriend: RenderablePlayer | null = null;
+      let bestFriendPx = 22;
+      for (const other of renderPlayersRef.current.values()) {
+        if (other.id === self.id) continue;
+        const gridDist = Math.hypot(self.renderGx - other.renderGx, self.renderGy - other.renderGy);
+        if (gridDist > 3.25) continue;
+        const mid = gridToIso(other.renderGx, other.renderGy, 14);
+        const d = Math.hypot(wx - mid.x, wy - mid.y);
+        if (d < bestFriendPx) {
+          bestFriendPx = d;
+          bestFriend = other;
+        }
+      }
+      if (bestFriend) {
+        return {
+          kind: 'player',
+          id: bestFriend.id,
+          nickname: bestFriend.nickname,
+          label: `Interaksi ${bestFriend.nickname}`,
+          icon: '🤝',
+          color: '#67e8f9',
+        };
+      }
+    }
+
+    // 0b. Cek klik/hover pada 2 Kucing Apartemen (Mochi / Oreo)
+    for (const cat of renderCatsRef.current.values()) {
+      const mid = gridToIso(cat.renderGx, cat.renderGy, 8);
+      if (Math.hypot(wx - mid.x, wy - mid.y) <= 16) {
+        return {
+          kind: 'cat',
+          id: cat.id,
+          name: cat.name,
+          label: `Elus ${cat.name}`,
+          icon: '🐱',
+          color: '#fda4af',
+        };
+      }
+    }
+
+    // 0c. Cek klik/hover pada Radio / Speaker Retro Ruang Tengah
+    const radioMid = gridToIso(
+      RADIO_PROP.promptAnchor.gx,
+      RADIO_PROP.promptAnchor.gy,
+      RADIO_PROP.promptAnchor.gz * 0.55
+    );
+    if (Math.hypot(wx - radioMid.x, wy - radioMid.y) <= 18) {
+      return {
+        kind: 'radio',
+        id: 'radio',
+        label: 'Radio & Cuaca',
+        icon: '📻',
+        color: '#fde047',
+      };
+    }
+
     // 1. Cek objek 3D stasiun 8 kamar
     let bestStation: SlotId | null = null;
     let bestDist = Infinity;
@@ -1187,10 +1712,20 @@ export function HangoutCanvas({
     }
 
     const { gx, gy } = isoToGrid(wx, wy);
-    // 2. Cek klik/hover pada salah satu 8 kasur tidur
+    // 2. Cek klik/hover pada Radio footprint
+    if (isRadioAtGrid(gx, gy)) {
+      return {
+        kind: 'radio',
+        id: 'radio',
+        label: 'Radio & Cuaca',
+        icon: '📻',
+        color: '#fde047',
+      };
+    }
+
+    // 3. Cek klik/hover pada salah satu 8 kasur tidur
     const bed = findBedAtGrid(gx, gy);
     if (bed) {
-      const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
       const isMyBedSleep = self?.state === 'sleep' && self.sleepBedId === bed.id;
       return {
         kind: 'bed',
@@ -1202,7 +1737,7 @@ export function HangoutCanvas({
       };
     }
 
-    // 3. Cek footprint lantai stasiun
+    // 4. Cek footprint lantai stasiun
     const st = findStationAtGrid(gx, gy);
     if (st) {
       return {
@@ -1250,12 +1785,15 @@ export function HangoutCanvas({
     const self = renderPlayersRef.current.get(selfIdRef.current);
     if (!self) return;
 
-    // 1. Klik stasiun kamar atau kasur tidur -> jalankan interaksi / tidur!
+    // 1. Klik teman dekat / kucing / radio / stasiun / kasur -> jalankan interaksi!
     const picked = pickHoverTargetAtWorld(pt.wx, pt.wy);
     if (picked) {
       executeContextTarget(picked);
       return;
     }
+
+    setShowRadioPanel(false);
+    setSelectedSocialPlayerId(null);
 
     // Klik lantai lain saat sedang tidur -> otomatis bangun lalu jalan ke tujuan!
     if (self.state === 'sleep') {
@@ -1316,6 +1854,19 @@ export function HangoutCanvas({
 
   // Pastikan BED_LIST terpakai untuk referensi hover jika dibutuhkan
   void BED_LIST;
+
+  const selfPlayerState = players.find((p) => p.id === selfId) ?? null;
+  const socialTargetPlayer = selectedSocialPlayerId
+    ? players.find((p) => p.id === selectedSocialPlayerId) ?? null
+    : null;
+  const selfHeldItem = selfPlayerState?.heldItemId
+    ? MAJOR_GIFT_ITEMS[selfPlayerState.heldItemId]
+    : null;
+  const socialInPool = Boolean(
+    (selfPlayerState && isInPoolWater(selfPlayerState.x, selfPlayerState.y)) ||
+      (socialTargetPlayer && isInPoolWater(socialTargetPlayer.x, socialTargetPlayer.y))
+  );
+  const canJumpNow = selfPlayerState?.state !== 'sleep';
 
   return (
     <main className={`stage-wrapper ${touchMode ? 'touch-stage' : ''} ${stageLayout?.isPortrait ? 'portrait' : ''}`}>
@@ -1379,6 +1930,8 @@ export function HangoutCanvas({
 
             {players.map((p) => {
               const bubble = chatBubbles.get(p.id);
+              const giftStatus = giftedStatuses.get(p.id);
+              const heldItem = p.heldItemId ? MAJOR_GIFT_ITEMS[p.heldItemId] : null;
               const isSelf = p.id === selfId;
               const isSleeping = p.state === 'sleep';
               const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
@@ -1403,6 +1956,15 @@ export function HangoutCanvas({
                     </div>
                   )}
 
+                  {giftStatus && !bubble && (
+                    <div
+                      className="pixel-chat-bubble interaction gift-status-pill"
+                      style={{ borderColor: giftStatus.color }}
+                    >
+                      {giftStatus.statusText} <small className="gift-from">({giftStatus.fromNickname})</small>
+                    </div>
+                  )}
+
                   <div
                     className={`player-nametag ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
                   >
@@ -1422,6 +1984,11 @@ export function HangoutCanvas({
                       [{slotMeta.badge}]
                     </span>
                     <span className="nametag-text">{p.nickname}</span>
+                    {heldItem && !isSleeping && (
+                      <span className="nametag-held-item" title={`Memegang ${heldItem.label}`}>
+                        {heldItem.icon}
+                      </span>
+                    )}
                     {isSleeping && <span className="nametag-sleep">💤</span>}
                   </div>
                 </div>
@@ -1444,14 +2011,134 @@ export function HangoutCanvas({
         </div>
       </div>
 
-      {/* Mode Mobile / Touch: Virtual Analog Joystick + Tombol Aksi Dinamis Multi-Touch */}
+      {/* Menu Aksi Cepat Antar-Pemain (muncul saat klik/ketuk teman di jarak <= 3 tile) */}
+      {socialTargetPlayer && (
+        <div
+          className={`context-action-card pixel-card ${touchMode ? 'mobile-raised' : ''}`}
+          role="dialog"
+          aria-label={`Interaksi dengan ${socialTargetPlayer.nickname}`}
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="context-card-head">
+            <span>🤝 {socialTargetPlayer.nickname}</span>
+            <button
+              type="button"
+              className="minimap-close-btn"
+              onClick={() => setSelectedSocialPlayerId(null)}
+              aria-label="Tutup menu interaksi"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="context-card-actions">
+            <button
+              type="button"
+              className="pixel-btn compact secondary"
+              onClick={() => {
+                onTriggerSocial('highfive', socialTargetPlayer.id);
+                setSelectedSocialPlayerId(null);
+              }}
+            >
+              👋 Tos
+            </button>
+            <button
+              type="button"
+              className="pixel-btn compact secondary"
+              onClick={() => {
+                onTriggerSocial('poke', socialTargetPlayer.id);
+                setSelectedSocialPlayerId(null);
+              }}
+            >
+              👉 Colek
+            </button>
+            <button
+              type="button"
+              className="pixel-btn compact secondary"
+              onClick={() => {
+                onTriggerSocial('headpat', socialTargetPlayer.id);
+                setSelectedSocialPlayerId(null);
+              }}
+            >
+              💆 Headpat
+            </button>
+            <button
+              type="button"
+              className="pixel-btn compact secondary"
+              onClick={() => {
+                onTriggerSocial(socialInPool ? 'splash' : 'pillow', socialTargetPlayer.id);
+                setSelectedSocialPlayerId(null);
+              }}
+            >
+              {socialInPool ? '💦 Ciprat Air' : '🛏️ Lempar Bantal'}
+            </button>
+            {selfHeldItem && (
+              <button
+                type="button"
+                className="pixel-btn compact primary"
+                onClick={() => {
+                  onTriggerSocial('gift', socialTargetPlayer.id);
+                  setSelectedSocialPlayerId(null);
+                }}
+              >
+                🎁 Beri {selfHeldItem.icon} {selfHeldItem.label}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Panel Radio Retro & Cuaca Bersama */}
+      {showRadioPanel && (
+        <div
+          className={`context-action-card pixel-card ${touchMode ? 'mobile-raised' : ''}`}
+          role="dialog"
+          aria-label="Radio Retro & Cuaca Apartemen"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="context-card-head">
+            <span>📻 Radio Retro Ruang Tengah</span>
+            <button
+              type="button"
+              className="minimap-close-btn"
+              onClick={() => setShowRadioPanel(false)}
+              aria-label="Tutup panel radio"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="context-card-actions">
+            <button
+              type="button"
+              className={`pixel-btn compact ${weather === 'rain' ? 'zoom-active' : 'secondary'}`}
+              onClick={onToggleWeather}
+            >
+              {weather === 'rain' ? '☀️ Ubah ke Cerah' : '🌧️ Ubah ke Hujan'}
+            </button>
+            <button
+              type="button"
+              className={`pixel-btn compact ${bgmPlaying ? 'primary' : 'secondary'}`}
+              onClick={onToggleBgm}
+            >
+              {bgmPlaying ? '🎵 Lo-Fi BGM: ON' : '🔇 Lo-Fi BGM: OFF'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mode Mobile / Touch: Virtual Analog Joystick + Tombol Lompat + Tombol Aksi Dinamis Multi-Touch */}
       {touchMode && (
         <MobileTouchControls
           joystickVectorRef={joystickVectorRef}
           activePrompt={activePrompt}
+          canJump={canJumpNow}
           onJoystickStart={() => {
             walkPlanRef.current = null;
+            setShowRadioPanel(false);
+            setSelectedSocialPlayerId(null);
           }}
+          onJump={triggerLocalJump}
           onTriggerAction={() => {
             if (activePrompt) executeContextTarget(activePrompt);
           }}
@@ -1460,7 +2147,7 @@ export function HangoutCanvas({
       )}
 
       {/* Mode PC: Kotak aksi fixed rapi di tengah-bawah layar (tepat di atas bar HUD bawah) */}
-      {!touchMode && activePrompt && (
+      {!touchMode && activePrompt && !socialTargetPlayer && !showRadioPanel && (
         <button
           type="button"
           className="fixed-action-prompt"
@@ -1477,7 +2164,7 @@ export function HangoutCanvas({
       {!touchMode && (
         <div className="canvas-hint-bar">
           <span>
-            WASD / Panah / Klik lantai, kasur, kolam, atau Minimap (A*) • <kbd>E</kbd> Interaksi / Tidur •{' '}
+            WASD / Panah / Klik • <kbd>Space</kbd> Lompat • <kbd>E</kbd> Interaksi / Tidur / Elus Kucing •{' '}
             <kbd>Z</kbd> Zoom
           </span>
           {currentZoneId ? (
