@@ -1,0 +1,320 @@
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
+import express from 'express';
+import cors from 'cors';
+import { Server } from 'socket.io';
+import { isValidSlot, RoomManager, sanitizeRoomId } from './rooms.js';
+import type {
+  AvatarUpdatePayload,
+  CharacterState,
+  ChatPayload,
+  EmotePayload,
+  InteractPayload,
+  JoinRoomPayload,
+  MovePayload,
+  SpeakingPayload,
+} from './types.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../.env'), override: true });
+
+const PORT = Number(process.env.PORT || 3001);
+const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
+
+const app = express();
+app.use(cors({ origin: true, credentials: true }));
+app.use(express.json());
+
+const roomManager = new RoomManager();
+
+app.get('/api/health', (_req, res) => {
+  const stats = roomManager.getStats();
+  res.json({
+    status: 'ok',
+    uptimeSeconds: Math.round(process.uptime()),
+    ...stats,
+  });
+});
+
+// Endpoint cek daftar slot role eksklusif yang sedang terisi di suatu Room ID (untuk layar login)
+app.get('/api/rooms/:roomId/slots', (req, res) => {
+  const roomId = sanitizeRoomId(req.params.roomId);
+  res.json({
+    roomId,
+    occupiedSlots: roomManager.getOccupiedSlots(roomId),
+  });
+});
+
+// Endpoint OAuth2 Token Exchange untuk Discord Activities Embedded App SDK
+app.post('/api/token', async (req, res) => {
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!code) {
+    res.status(400).json({ error: 'Parameter "code" wajib diisi.' });
+    return;
+  }
+
+  const clientId = process.env.DISCORD_CLIENT_ID || process.env.VITE_DISCORD_CLIENT_ID;
+  const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+
+  if (!clientId || !clientSecret) {
+    res.status(500).json({
+      error:
+        'DISCORD_CLIENT_ID dan DISCORD_CLIENT_SECRET belum dikonfigurasi di file .env server.',
+    });
+    return;
+  }
+
+  try {
+    const tokenResponse = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: 'authorization_code',
+        code,
+      }),
+    });
+
+    const data = (await tokenResponse.json()) as {
+      access_token?: string;
+      error?: string;
+      error_description?: string;
+    };
+
+    if (!tokenResponse.ok || !data.access_token) {
+      console.error('[OAuth2] Gagal menukar token Discord:', data);
+      res.status(tokenResponse.status || 502).json({
+        error: data.error_description || data.error || 'Gagal menukar OAuth2 code ke Discord.',
+      });
+      return;
+    }
+
+    res.json({ access_token: data.access_token });
+  } catch (err) {
+    console.error('[OAuth2] Error saat menghubungi Discord API:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan saat menghubungi Discord OAuth2 API.' });
+  }
+});
+
+// Sajikan build produksi client/dist bila tersedia
+const clientDistPath = path.resolve(__dirname, '../../client/dist');
+if (fs.existsSync(clientDistPath)) {
+  app.use(express.static(clientDistPath));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(clientDistPath, 'index.html'));
+  });
+}
+
+const httpServer = http.createServer(app);
+
+const io = new Server(httpServer, {
+  cors: {
+    origin: true,
+    methods: ['GET', 'POST'],
+    credentials: true,
+  },
+  path: '/socket.io',
+});
+
+io.on('connection', (socket) => {
+  socket.on('room:join', (payload: JoinRoomPayload) => {
+    if (!payload || typeof payload !== 'object') return;
+
+    const prev = roomManager.leaveRoom(socket.id);
+    if (prev) {
+      socket.leave(prev.roomId);
+      socket.to(prev.roomId).emit('player:left', { playerId: prev.playerId });
+      io.to(prev.roomId).emit('room:slots_updated', { occupiedSlots: prev.occupiedSlots });
+    }
+
+    const result = roomManager.joinRoom(
+      socket.id,
+      payload.roomId,
+      payload.nickname,
+      payload.avatar,
+      payload.discordUserId,
+      Boolean(payload.autoPickIfTaken)
+    );
+
+    if (!result.ok) {
+      socket.emit('room:join_error', {
+        code: result.code,
+        message: result.message,
+        occupiedSlots: result.occupiedSlots,
+      });
+      return;
+    }
+
+    const { player, players, occupiedSlots } = result;
+    socket.join(player.roomId);
+
+    socket.emit('room:state', {
+      selfId: player.id,
+      roomId: player.roomId,
+      players,
+      occupiedSlots,
+    });
+
+    socket.to(player.roomId).emit('player:joined', { player });
+    io.to(player.roomId).emit('room:slots_updated', { occupiedSlots });
+  });
+
+  socket.on('player:move', (payload: MovePayload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const updated = roomManager.updateMovement(
+      socket.id,
+      payload.x,
+      payload.y,
+      payload.direction,
+      payload.state,
+      payload.sleepBedId
+    );
+    if (!updated) return;
+
+    socket.to(updated.roomId).emit('player:updated', {
+      playerId: updated.id,
+      x: updated.x,
+      y: updated.y,
+      direction: updated.direction,
+      state: updated.state,
+      sleepBedId: updated.sleepBedId ?? null,
+    });
+  });
+
+  socket.on('player:avatar', (payload: AvatarUpdatePayload) => {
+    if (!payload?.avatar) return;
+    const result = roomManager.updateAvatar(socket.id, payload.avatar);
+    if (!result) return;
+
+    if (!result.ok) {
+      socket.emit('slot:rejected', {
+        slot: result.slot,
+        ownerNickname: result.ownerNickname,
+        message: result.message,
+        occupiedSlots: result.occupiedSlots,
+      });
+      return;
+    }
+
+    const { player, slotChanged, occupiedSlots } = result;
+    io.to(player.roomId).emit('player:avatar_updated', {
+      playerId: player.id,
+      avatar: player.avatar,
+    });
+
+    if (slotChanged) {
+      io.to(player.roomId).emit('room:slots_updated', { occupiedSlots });
+      // Spawn ke kamar baru milik slot yang baru dipilih
+      io.to(player.roomId).emit('player:updated', {
+        playerId: player.id,
+        x: player.x,
+        y: player.y,
+        direction: player.direction,
+        state: player.state,
+        sleepBedId: null,
+        teleported: true,
+      });
+    }
+  });
+
+  socket.on('player:speaking', (payload: SpeakingPayload) => {
+    const updated = roomManager.updateSpeaking(socket.id, Boolean(payload?.isSpeaking));
+    if (!updated) return;
+
+    socket.to(updated.roomId).emit('player:speaking_updated', {
+      playerId: updated.id,
+      isSpeaking: updated.isSpeaking,
+    });
+  });
+
+  socket.on('player:chat', (payload: ChatPayload) => {
+    const player = roomManager.getPlayer(socket.id);
+    if (!player) return;
+
+    const message =
+      typeof payload?.message === 'string'
+        ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90)
+        : '';
+    if (!message) return;
+
+    io.to(player.roomId).emit('player:chat_message', {
+      playerId: player.id,
+      nickname: player.nickname,
+      message,
+      timestamp: Date.now(),
+    });
+  });
+
+  socket.on('player:emote', (payload: EmotePayload) => {
+    const player = roomManager.getPlayer(socket.id);
+    if (!player) return;
+
+    const emote = typeof payload?.emote === 'string' ? payload.emote.trim() : '';
+    if (!ALLOWED_EMOTES.has(emote)) return;
+
+    io.to(player.roomId).emit('player:emote_triggered', {
+      playerId: player.id,
+      emote,
+      timestamp: Date.now(),
+    });
+  });
+
+  socket.on('player:interact', (payload: InteractPayload) => {
+    const player = roomManager.getPlayer(socket.id);
+    if (!player || !payload || !isValidSlot(payload.stationId)) return;
+
+    const message =
+      typeof payload.message === 'string'
+        ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90)
+        : '';
+    if (!message) return;
+
+    const interactState = `interact_${payload.stationId}` as CharacterState;
+    const updated = roomManager.updateMovement(
+      socket.id,
+      typeof payload.x === 'number' ? payload.x : player.x,
+      typeof payload.y === 'number' ? payload.y : player.y,
+      payload.direction ?? player.direction,
+      interactState,
+      null
+    );
+    if (!updated) return;
+
+    io.to(updated.roomId).emit('player:interaction_triggered', {
+      playerId: updated.id,
+      stationId: payload.stationId,
+      message,
+      x: updated.x,
+      y: updated.y,
+      direction: updated.direction,
+      state: updated.state,
+      durationMs: 4600,
+      timestamp: Date.now(),
+    });
+  });
+
+  socket.on('disconnect', () => {
+    const left = roomManager.leaveRoom(socket.id);
+    if (left) {
+      socket.to(left.roomId).emit('player:left', { playerId: left.playerId });
+      io.to(left.roomId).emit('room:slots_updated', { occupiedSlots: left.occupiedSlots });
+    }
+  });
+});
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`[Basecamp Server] Berjalan di http://0.0.0.0:${PORT}`);
+});

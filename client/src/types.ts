@@ -1,0 +1,191 @@
+export type Direction = 'down_left' | 'down_right' | 'up_left' | 'up_right';
+
+export type SlotId =
+  | 'ilkom_1'
+  | 'ilkom_2'
+  | 'ilkom_3'
+  | 'kedokteran'
+  | 'biologi'
+  | 'farmasi'
+  | 'geografi'
+  | 'bahasa_inggris';
+
+export type HairStyle =
+  | 'short_neat'
+  | 'middle_part'
+  | 'messy'
+  | 'undercut'
+  | 'long_straight'
+  | 'bob'
+  | 'ponytail'
+  | 'hijab';
+
+export type OutfitStyle = 'hoodie' | 'shirt' | 'cardigan' | 'lab_coat' | 'jacket';
+
+export type MapZoneId = SlotId | 'lounge' | 'terrace' | 'pool' | 'garden';
+
+export type CharacterState =
+  | 'idle'
+  | 'walk'
+  | 'swim'
+  | 'sleep'
+  | 'mode_chat'
+  | 'mode_phone'
+  | 'mode_relax'
+  | 'interact_ilkom_1'
+  | 'interact_ilkom_2'
+  | 'interact_ilkom_3'
+  | 'interact_kedokteran'
+  | 'interact_biologi'
+  | 'interact_farmasi'
+  | 'interact_geografi'
+  | 'interact_bahasa_inggris';
+
+export type QuickMode = 'mode_chat' | 'mode_phone';
+
+export type HeadAccessory = 'none' | 'headphones' | 'cap' | 'beanie' | 'cat_ears';
+
+export type CameraZoomMode = 'normal' | 'closeup';
+
+export type TimePhase = 'pagi' | 'siang' | 'sore' | 'malam';
+export type TimeOverrideMode = 'auto' | TimePhase;
+
+export interface AvatarConfig {
+  slot: SlotId;
+  hairStyle: HairStyle;
+  outfitStyle: OutfitStyle;
+  hairColor: string;
+  shirtColor: string;
+  skinColor: string;
+  accessory: HeadAccessory;
+}
+
+export interface SlotOccupancy {
+  playerId: string;
+  nickname: string;
+}
+
+export type OccupiedSlotsMap = Partial<Record<SlotId, SlotOccupancy>>;
+
+export interface PlayerState {
+  id: string;
+  discordUserId?: string;
+  nickname: string;
+  roomId: string;
+  x: number;
+  y: number;
+  direction: Direction;
+  state: CharacterState;
+  sleepBedId?: SlotId | null;
+  isSpeaking: boolean;
+  avatar: AvatarConfig;
+  lastUpdated?: number;
+}
+
+export interface ChatBubble {
+  playerId: string;
+  message: string;
+  expiresAt: number;
+  variant?: 'chat' | 'interaction';
+  accentColor?: string;
+}
+
+export interface FloatingEmote {
+  id: string;
+  playerId: string;
+  emote: string;
+  createdAt: number;
+  durationMs: number;
+  offsetX: number;
+}
+
+export interface ActiveInteraction {
+  playerId: string;
+  stationId: SlotId;
+  startedAt: number;
+  expiresAt: number;
+}
+
+export interface GridBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface IsoSeat {
+  gx: number;
+  gy: number;
+  direction: Direction;
+}
+
+export interface SlotMeta {
+  id: SlotId;
+  name: string;
+  roomName: string;
+  badge: string;
+  genderHint: 'Cowok' | 'Cewek';
+  themeDesc: string;
+  color: string;
+  bg: string;
+  icon: string;
+  defaultHairStyle: HairStyle;
+  defaultOutfitStyle: OutfitStyle;
+  defaultAccessory: HeadAccessory;
+  defaultShirtColor: string;
+  majorAccent: 'ilkom' | 'ked' | 'bio' | 'far' | 'geo' | 'ing';
+}
+
+export interface RoomStation {
+  id: SlotId;
+  name: string;
+  actionLabel: string;
+  accentColor: string;
+  particleKind: 'ilkom' | 'ked' | 'bio' | 'far' | 'geo' | 'ing';
+  footprint: GridBox;
+  interactSpot: IsoSeat;
+  promptAnchor: { gx: number; gy: number; gz: number };
+  effectOrigin: { gx: number; gy: number; gz: number };
+  interactRadius: number;
+  messages: string[];
+}
+
+export interface BedSpot {
+  id: SlotId;
+  label: string;
+  footprint: GridBox;
+  sleepSpot: IsoSeat;
+  wakeSpot: { gx: number; gy: number };
+  promptAnchor: { gx: number; gy: number; gz: number };
+  orientation: 'along_y' | 'along_x';
+  quiltTop: string;
+  quiltLeft: string;
+  quiltRight: string;
+}
+
+export interface MapZoneDef {
+  id: MapZoneId;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  color: string;
+  isIndoor: boolean;
+  bounds: GridBox;
+  teleportTarget: { gx: number; gy: number };
+}
+
+export interface ClickableSpot {
+  id: string;
+  label: string;
+  footprint: GridBox;
+  seat: IsoSeat;
+  mode: 'mode_chat' | 'mode_phone' | 'mode_relax';
+}
+
+export interface WallSegment {
+  box: GridBox;
+  height: number;
+  kind: 'outer_full' | 'cutaway' | 'glass_wall';
+}
+
+export type AppRunMode = 'discord' | 'local';

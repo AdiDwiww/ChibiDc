@@ -1,0 +1,118 @@
+import { DiscordSDK } from '@discord/embedded-app-sdk';
+
+export interface DiscordSession {
+  mode: 'discord';
+  roomId: string;
+  channelId: string | null;
+  userId: string;
+  nickname: string;
+  sdk: DiscordSDK;
+  subscribeSpeaking: (
+    onSpeakingChange: (discordUserId: string, isSpeaking: boolean) => void
+  ) => Promise<() => void>;
+}
+
+/**
+ * Mendeteksi apakah aplikasi sedang dijalankan di dalam iframe Discord Activities.
+ * Discord selalu menyertakan query parameter `frame_id` dan `instance_id`.
+ */
+export function isRunningInsideDiscord(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.has('frame_id') && params.has('instance_id');
+}
+
+/**
+ * Inisialisasi penuh @discord/embedded-app-sdk:
+ * 1. ready()
+ * 2. authorize() -> dapat OAuth2 code
+ * 3. POST /.proxy/api/token -> tukar code menjadi access_token via backend
+ * 4. authenticate({ access_token }) -> dapat info user Discord
+ * 5. Pakai discordSdk.instanceId sebagai Room ID otomatis
+ * 6. Siapkan subscriber SPEAKING_START & SPEAKING_STOP untuk channel suara aktif
+ */
+export async function initDiscordActivity(): Promise<DiscordSession> {
+  const clientId = import.meta.env.VITE_DISCORD_CLIENT_ID as string | undefined;
+  if (!clientId) {
+    throw new Error(
+      'VITE_DISCORD_CLIENT_ID belum diatur. Isi di file .env root untuk menjalankan Discord Activities.'
+    );
+  }
+
+  const discordSdk = new DiscordSDK(clientId);
+  await discordSdk.ready();
+
+  const { code } = await discordSdk.commands.authorize({
+    client_id: clientId,
+    response_type: 'code',
+    state: '',
+    prompt: 'none',
+    scope: ['identify', 'guilds', 'rpc.voice.read'],
+  });
+
+  // Di dalam iframe Discord, rute /.proxy/api/token akan diteruskan oleh Discord Proxy ke /api/token backend
+  const tokenRes = await fetch('/.proxy/api/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+
+  if (!tokenRes.ok) {
+    const errBody = await tokenRes.json().catch(() => ({}));
+    throw new Error(
+      (errBody as { error?: string }).error ||
+        `Gagal menukar token OAuth2 Discord (HTTP ${tokenRes.status}).`
+    );
+  }
+
+  const { access_token } = (await tokenRes.json()) as { access_token: string };
+  const auth = await discordSdk.commands.authenticate({ access_token });
+  if (!auth?.user) {
+    throw new Error('Autentikasi Discord SDK gagal mendapatkan data pengguna.');
+  }
+
+  const nickname = auth.user.global_name || auth.user.username || 'Member';
+  const roomId = discordSdk.instanceId || 'discord-room';
+  const channelId = discordSdk.channelId ?? null;
+
+  const subscribeSpeaking = async (
+    onSpeakingChange: (discordUserId: string, isSpeaking: boolean) => void
+  ): Promise<() => void> => {
+    if (!channelId) {
+      return () => {};
+    }
+
+    const handleStart = (event: { user_id: string }) => {
+      if (event?.user_id) {
+        onSpeakingChange(event.user_id, true);
+      }
+    };
+
+    const handleStop = (event: { user_id: string }) => {
+      if (event?.user_id) {
+        onSpeakingChange(event.user_id, false);
+      }
+    };
+
+    try {
+      await discordSdk.subscribe('SPEAKING_START', handleStart, { channel_id: channelId });
+      await discordSdk.subscribe('SPEAKING_STOP', handleStop, { channel_id: channelId });
+    } catch (err) {
+      console.warn('[DiscordSDK] Gagal subscribe SPEAKING_START/STOP:', err);
+    }
+
+    return () => {
+      void discordSdk.unsubscribe('SPEAKING_START', handleStart, { channel_id: channelId });
+      void discordSdk.unsubscribe('SPEAKING_STOP', handleStop, { channel_id: channelId });
+    };
+  };
+
+  return {
+    mode: 'discord',
+    roomId,
+    channelId,
+    userId: auth.user.id,
+    nickname,
+    sdk: discordSdk,
+    subscribeSpeaking,
+  };
+}
