@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type MutableRefObject,
+  type PointerEvent,
+} from 'react';
 import {
   BED_LIST,
   BED_SPOTS,
@@ -77,6 +85,7 @@ import type {
 } from '../services/socket';
 import type {
   ActiveInteraction,
+  ActiveOverlay,
   CameraZoomMode,
   CatId,
   CatState,
@@ -93,18 +102,21 @@ import type {
   PlayerState,
   QuickMode,
   RecipeId,
-  SleepVoteState,
   SlotId,
   SocialActionKind,
   WeatherMode,
 } from '../types';
 import { PixelItemIcon } from './CoLivingModals';
-import { MinimapRadar } from './MinimapRadar';
-import { MobileTouchControls, type JoystickVector } from './MobileTouchControls';
+import type { JoystickVector } from './MobileTouchControls';
 
 export interface QuickModeCommand {
   id: number;
   mode: QuickMode;
+}
+
+export interface NavigateZoneCommand {
+  id: number;
+  zoneId: MapZoneId;
 }
 
 export type ContextActionTarget =
@@ -164,8 +176,14 @@ interface HangoutCanvasProps {
   bgmPlaying: boolean;
   zoomMode: CameraZoomMode;
   touchMode: boolean;
+  activeOverlay: ActiveOverlay;
+  joystickVectorRef: MutableRefObject<JoystickVector>;
   teleportNonce: number;
+  jumpCommandNonce: number;
+  triggerActionNonce: number;
+  cancelWalkNonce: number;
   quickModeCommand: QuickModeCommand | null;
+  navigateZoneCommand: NavigateZoneCommand | null;
   cookingAnimTrigger: { nonce: number; active: boolean } | null;
   lastJumpEvent: { nonce: number; playerId: string } | null;
   lastSocialEvent: (PlayerSocialEvent & { nonce: number }) | null;
@@ -175,9 +193,11 @@ interface HangoutCanvasProps {
   lastCatPetEvent: (CatPettedEvent & { nonce: number }) | null;
   lastCoopFedEvent: (CoopFedEvent & { nonce: number }) | null;
   lastFishCaughtEvent: (FishCaughtEvent & { nonce: number }) | null;
-  sleepVote: SleepVoteState | null;
   morningSkipBanner: { gameDay: number; startedAt: number } | null;
-  roomNotice: string | null;
+  onActivePromptChange: (prompt: ContextActionTarget | null) => void;
+  onZoneChange: (zoneId: MapZoneId | null) => void;
+  onOpenOverlay: (overlay: ActiveOverlay) => void;
+  onCloseOverlay: () => void;
   onLocalMove: (
     gx: number,
     gy: number,
@@ -194,9 +214,6 @@ interface HangoutCanvasProps {
   onOpenSocialItemPicker: (mode: 'give' | 'feed', target: { id: string; nickname: string }) => void;
   onAdminKick: (targetPlayerId: string) => void;
   onPetCat: (catId: CatId) => void;
-  onToggleWeather: () => void;
-  onToggleBgm: () => void;
-  onSendEmote: (emote: string) => void;
   onOpenFridge: () => void;
   onOpenStove: () => void;
   onWashSink: () => void;
@@ -240,11 +257,16 @@ interface CameraState {
   initialized: boolean;
 }
 
+interface SocialMenuAnchor {
+  playerId: string;
+  x: number;
+  y: number;
+}
+
 const NETWORK_SYNC_INTERVAL_MS = 55;
 const JUMP_VELOCITY = 114;
 const JUMP_GRAVITY = 385;
 const CAT_MOVE_SPEED = 44;
-// Batas kamera penuh 48x48 agar 4 sisi Kolam Ikan & Taman Api Unggun terjangkau tanpa void hitam
 const CAM_CENTER_BOUNDS = {
   minX: -510,
   maxX: 510,
@@ -277,8 +299,14 @@ export function HangoutCanvas({
   bgmPlaying,
   zoomMode,
   touchMode,
+  activeOverlay,
+  joystickVectorRef,
   teleportNonce,
+  jumpCommandNonce,
+  triggerActionNonce,
+  cancelWalkNonce,
   quickModeCommand,
+  navigateZoneCommand,
   cookingAnimTrigger,
   lastJumpEvent,
   lastSocialEvent,
@@ -288,9 +316,11 @@ export function HangoutCanvas({
   lastCatPetEvent,
   lastCoopFedEvent,
   lastFishCaughtEvent,
-  sleepVote,
   morningSkipBanner,
-  roomNotice,
+  onActivePromptChange,
+  onZoneChange,
+  onOpenOverlay,
+  onCloseOverlay,
   onLocalMove,
   onLocalStateChange,
   onLocalJump,
@@ -299,9 +329,6 @@ export function HangoutCanvas({
   onOpenSocialItemPicker,
   onAdminKick,
   onPetCat,
-  onToggleWeather,
-  onToggleBgm,
-  onSendEmote,
   onOpenFridge,
   onOpenStove,
   onWashSink,
@@ -320,6 +347,7 @@ export function HangoutCanvas({
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<ParticleSystem | null>(null);
+  const socialMenuRef = useRef<HTMLDivElement | null>(null);
 
   const playerOverlayRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const smoothOverlayOffsetYRef = useRef<Map<string, number>>(new Map());
@@ -327,7 +355,6 @@ export function HangoutCanvas({
   const floatTextOverlayRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const promptOverlayRef = useRef<HTMLDivElement | null>(null);
 
-  const joystickVectorRef = useRef<JoystickVector>({ sx: 0, sy: 0 });
   const canvasPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const suppressNextCanvasClickRef = useRef<boolean>(false);
   const lastStageWidthRef = useRef<number>(0);
@@ -352,7 +379,6 @@ export function HangoutCanvas({
   const bgmPlayingRef = useRef<boolean>(bgmPlaying);
   const zoomModeRef = useRef<CameraZoomMode>(zoomMode);
 
-  // State internal untuk animasi Mandi (3 dtk) & Mancing (cast -> bite -> reel)
   const showerEndTimeRef = useRef<number>(0);
   const fishingPhaseRef = useRef<'idle' | 'casting' | 'bite'>('idle');
   const fishingBiteAtRef = useRef<number>(0);
@@ -414,6 +440,9 @@ export function HangoutCanvas({
   const onCollectEggsRef = useRef(onCollectEggs);
   const onFinishFishingRef = useRef(onFinishFishing);
   const onShowerCompleteRef = useRef(onShowerComplete);
+  const onOpenOverlayRef = useRef(onOpenOverlay);
+  const onCloseOverlayRef = useRef(onCloseOverlay);
+  const onZoneChangeRef = useRef(onZoneChange);
 
   onLocalMoveRef.current = onLocalMove;
   onLocalStateChangeRef.current = onLocalStateChange;
@@ -433,6 +462,9 @@ export function HangoutCanvas({
   onCollectEggsRef.current = onCollectEggs;
   onFinishFishingRef.current = onFinishFishing;
   onShowerCompleteRef.current = onShowerComplete;
+  onOpenOverlayRef.current = onOpenOverlay;
+  onCloseOverlayRef.current = onCloseOverlay;
+  onZoneChangeRef.current = onZoneChange;
   coLivingRef.current = coLiving;
 
   const [stageLayout, setStageLayout] = useState<{
@@ -444,14 +476,8 @@ export function HangoutCanvas({
   } | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<ContextActionTarget | null>(null);
   const [nearbyTarget, setNearbyTarget] = useState<ContextActionTarget | null>(null);
-  const [selectedSocialPlayerId, setSelectedSocialPlayerId] = useState<string | null>(null);
-  const [showRadioPanel, setShowRadioPanel] = useState(false);
-  const [currentZoneId, setCurrentZoneId] = useState<MapZoneId | null>(null);
-  const [sleepCountdownSecs, setSleepCountdownSecs] = useState<number | null>(null);
-  const [zoneBanner, setZoneBanner] = useState<{ label: string; icon: string; color: string } | null>(
-    null
-  );
-  const bannerTimerRef = useRef<number | null>(null);
+  const [socialMenuAnchor, setSocialMenuAnchor] = useState<SocialMenuAnchor | null>(null);
+  const [clampedMenuPos, setClampedMenuPos] = useState<{ left: number; top: number } | null>(null);
 
   selfIdRef.current = selfId;
   emotesRef.current = emotes;
@@ -469,20 +495,49 @@ export function HangoutCanvas({
   viewDimsRef.current = viewDims;
   const activePrompt = hoveredTarget ?? nearbyTarget;
 
-  // Hitung mundur 5..4..3..2..1 untuk Sleep-Together Skip Pagi
+  // Laporkan activePrompt ke App -> HudOverlay (tanpa tumpang tindih!)
   useEffect(() => {
-    if (!sleepVote?.countdownEndsAt) {
-      setSleepCountdownSecs(null);
-      return;
+    onActivePromptChange(activePrompt);
+  }, [activePrompt, onActivePromptChange]);
+
+  // Sinkronkan tutup menu sosial saat Single Active UI Manager berpindah ke overlay lain
+  useEffect(() => {
+    if (activeOverlay !== 'playerMenu') {
+      setSocialMenuAnchor(null);
+      setClampedMenuPos(null);
     }
-    const updateCountdown = () => {
-      const rem = Math.max(1, Math.ceil((sleepVote.countdownEndsAt! - Date.now()) / 1000));
-      setSleepCountdownSecs(rem);
+  }, [activeOverlay]);
+
+  // Viewport Clamping presisi untuk Menu Interaksi Cepat Antar-Pemain (anti terpotong 4 sisi!)
+  useLayoutEffect(() => {
+    if (activeOverlay !== 'playerMenu' || !socialMenuAnchor) return;
+    const el = socialMenuRef.current;
+    if (!el) return;
+
+    const clampNow = () => {
+      const rect = el.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const padX = 12;
+      const topSafe = vh <= 480 ? 54 : 68;
+      const bottomSafe = vh <= 480 ? 64 : 84;
+
+      const rawLeft = socialMenuAnchor.x - rect.width / 2;
+      const left = Math.max(padX, Math.min(vw - rect.width - padX, rawLeft));
+
+      // Default di atas karakter; flip ke bawah jika mepet HUD atas, lalu clamp di atas HUD bawah!
+      let top = socialMenuAnchor.y - rect.height - 14;
+      if (top < topSafe) {
+        top = socialMenuAnchor.y + 18;
+      }
+      top = Math.max(topSafe, Math.min(vh - rect.height - bottomSafe, top));
+      setClampedMenuPos({ left: Math.round(left), top: Math.round(top) });
     };
-    updateCountdown();
-    const id = window.setInterval(updateCountdown, 200);
-    return () => window.clearInterval(id);
-  }, [sleepVote?.countdownEndsAt]);
+
+    clampNow();
+    window.addEventListener('resize', clampNow);
+    return () => window.removeEventListener('resize', clampNow);
+  }, [activeOverlay, socialMenuAnchor]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -515,20 +570,19 @@ export function HangoutCanvas({
         const camW = Math.max(148, Math.min(340, Math.round(camH * (w / h))));
         setStageLayout({ width: w, height: h, isPortrait: true, camW, camH });
       } else {
-        const ratio = ROOM_WIDTH / ROOM_HEIGHT;
-        let w = rect.width;
-        let h = w / ratio;
-        if (h > rect.height) {
-          h = rect.height;
-          w = h * ratio;
-        }
+        // Isi penuh viewport landscape agar tidak ada ruang kosong/letterbox yang boros ruang
+        const w = Math.floor(rect.width);
+        const h = Math.floor(rect.height);
         const dims = zoomModeRef.current === 'closeup' ? CAMERA_VIEW_CLOSEUP : CAMERA_VIEW_NORMAL;
+        const aspect = w / Math.max(1, h);
+        const camH = dims.h;
+        const camW = Math.max(240, Math.min(560, Math.round(camH * aspect)));
         setStageLayout({
-          width: Math.floor(w),
-          height: Math.floor(h),
+          width: w,
+          height: h,
           isPortrait: false,
-          camW: dims.w,
-          camH: dims.h,
+          camW,
+          camH,
         });
       }
     };
@@ -547,13 +601,7 @@ export function HangoutCanvas({
     };
   }, [zoomMode]);
 
-  useEffect(() => {
-    return () => {
-      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-    };
-  }, []);
-
-  // Sinkronkan daftar pemain & atribut terbaru (heldItem, seatId, fishingBobber, level, exp)
+  // Sinkronkan daftar pemain & atribut terbaru
   useEffect(() => {
     const map = renderPlayersRef.current;
     const incomingIds = new Set<string>();
@@ -606,7 +654,7 @@ export function HangoutCanvas({
     }
   }, [players, selfId]);
 
-  // Sinkronkan 2 Kucing AI Apartemen (Mochi & Oreo) dari server
+  // Sinkronkan 2 Kucing AI Apartemen
   useEffect(() => {
     const cMap = renderCatsRef.current;
     for (const c of cats) {
@@ -641,7 +689,6 @@ export function HangoutCanvas({
     }
   }, [cats]);
 
-  // Event lompatan teman lain dari server
   useEffect(() => {
     if (!lastJumpEvent) return;
     const p = renderPlayersRef.current.get(lastJumpEvent.playerId);
@@ -650,7 +697,6 @@ export function HangoutCanvas({
     if (p.z <= 0) p.z = 0.5;
   }, [lastJumpEvent]);
 
-  // Event interaksi sosial (Tos, Colek, Headpat, Lempar Bantal, Ciprat Air)
   useEffect(() => {
     if (!lastSocialEvent) return;
     const particles = particlesRef.current;
@@ -699,7 +745,6 @@ export function HangoutCanvas({
     }
   }, [lastSocialEvent]);
 
-  // Animasi sprite pixel 16x16 item melayang saat Beri Item ke Tas teman!
   useEffect(() => {
     if (!lastItemGiftedEvent || !particlesRef.current) return;
     const particles = particlesRef.current;
@@ -724,7 +769,6 @@ export function HangoutCanvas({
     );
   }, [lastItemGiftedEvent]);
 
-  // Animasi sprite pixel 16x16 makanan melayang saat Suapi / Beri Makan teman!
   useEffect(() => {
     if (!lastFedFriendEvent || !particlesRef.current) return;
     const particles = particlesRef.current;
@@ -754,7 +798,6 @@ export function HangoutCanvas({
     );
   }, [lastFedFriendEvent]);
 
-  // Partikel & SFX Level Up meriah saat pemain naik level!
   useEffect(() => {
     if (!lastExpEvent || !lastExpEvent.leveledUp || !particlesRef.current) return;
     const p = renderPlayersRef.current.get(lastExpEvent.playerId);
@@ -765,7 +808,6 @@ export function HangoutCanvas({
     soundManager.playLevelUp();
   }, [lastExpEvent]);
 
-  // Sinkronkan 3 Ekor Ayam Kandang dari server CoLivingState
   useEffect(() => {
     if (!coLiving) return;
     const chMap = renderChickensRef.current;
@@ -789,7 +831,6 @@ export function HangoutCanvas({
     }
   }, [coLiving]);
 
-  // Sinkronkan animasi memasak di kompor dari CookingModal
   useEffect(() => {
     if (!cookingAnimTrigger || !selfIdRef.current) return;
     const self = renderPlayersRef.current.get(selfIdRef.current);
@@ -821,7 +862,6 @@ export function HangoutCanvas({
     }
   }, [cookingAnimTrigger]);
 
-  // Partikel taburan jagung saat memberi pakan ayam
   useEffect(() => {
     if (!lastCoopFedEvent || !particlesRef.current) return;
     const pt = gridToIso(
@@ -832,7 +872,6 @@ export function HangoutCanvas({
     particlesRef.current.emitCornScatter(pt.x, pt.y);
   }, [lastCoopFedEvent]);
 
-  // Partikel cipratan saat ikan berhasil ditarik dari kolam ikan (di posisi pelampung 4 sisi!)
   useEffect(() => {
     if (!lastFishCaughtEvent || !particlesRef.current) return;
     const fisher = renderPlayersRef.current.get(lastFishCaughtEvent.playerId);
@@ -841,7 +880,6 @@ export function HangoutCanvas({
     particlesRef.current.emitBigPoolSplash(bp.x, bp.y);
   }, [lastFishCaughtEvent]);
 
-  // Event mengelus kucing (hati ❤️ + hop senang + meow!)
   useEffect(() => {
     if (!lastCatPetEvent) return;
     const cat = renderCatsRef.current.get(lastCatPetEvent.catId);
@@ -855,7 +893,6 @@ export function HangoutCanvas({
     soundManager.playMeow(lastCatPetEvent.catId);
   }, [lastCatPetEvent]);
 
-  // Snap kamera & posisi karakter lokal saat ganti slot kamar atau bangun pagi serentak (morning skip)
   useEffect(() => {
     if (teleportNonce === 0 || !selfId) return;
     const targetPlayer = players.find((p) => p.id === selfId);
@@ -875,7 +912,6 @@ export function HangoutCanvas({
     }
   }, [teleportNonce, selfId, players]);
 
-  // Helper bangun dari kasur (berdiri rapi di samping kasur)
   const wakeFromBed = (self: RenderablePlayer) => {
     const bed = self.sleepBedId ? BED_SPOTS[self.sleepBedId] : null;
     if (bed) {
@@ -898,7 +934,6 @@ export function HangoutCanvas({
     );
   };
 
-  // Helper bangun dari tempat duduk (Auto-Sit -> Cancel Sit dengan Lompat!)
   const standUpFromSeat = (self: RenderablePlayer, doHop: boolean) => {
     const spot = self.seatId ? SEAT_BY_ID[self.seatId] : null;
     const exit = findSeatExitTile(spot, self.renderGx, self.renderGy);
@@ -935,6 +970,21 @@ export function HangoutCanvas({
       self.fishingBobber = null;
       self.state = 'idle';
     }
+  };
+
+  const getPlayerScreenAnchor = (playerId: string): { x: number; y: number } => {
+    const target = renderPlayersRef.current.get(playerId);
+    const canvas = displayCanvasRef.current;
+    if (!target || !canvas) {
+      return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    }
+    const rect = canvas.getBoundingClientRect();
+    const cam = cameraRef.current;
+    const iso = gridToIso(target.renderGx, target.renderGy, 18);
+    return {
+      x: rect.left + ((iso.x - cam.x) / cam.w) * rect.width,
+      y: rect.top + ((iso.y - cam.y) / cam.h) * rect.height,
+    };
   };
 
   const navigateAndInteract = (stationId: SlotId) => {
@@ -1035,7 +1085,6 @@ export function HangoutCanvas({
     const self = renderPlayersRef.current.get(selfIdRef.current);
     if (!self || self.state === 'sleep') return;
 
-    // Jika sedang duduk -> Lompat = Cancel Duduk (hop halus mendarat di samping kursi!)
     if (self.seatId) {
       standUpFromSeat(self, true);
       return;
@@ -1055,8 +1104,7 @@ export function HangoutCanvas({
 
     if (isPointNearRadio(self.renderGx, self.renderGy)) {
       soundManager.playUiPop();
-      setSelectedSocialPlayerId(null);
-      setShowRadioPanel(true);
+      onOpenOverlayRef.current('radio');
       return;
     }
 
@@ -1095,15 +1143,8 @@ export function HangoutCanvas({
     ensureReadyToWalk(self);
     const path = findAStarPath(self.renderGx, self.renderGy, cat.renderGx, cat.renderGy);
     if (path.length === 0) return;
-    walkPlanRef.current = {
-      waypoints: path,
-      arrivalPetCat: catId,
-    };
-    clickMarkerRef.current = {
-      gx: cat.renderGx,
-      gy: cat.renderGy,
-      createdAt: performance.now(),
-    };
+    walkPlanRef.current = { waypoints: path, arrivalPetCat: catId };
+    clickMarkerRef.current = { gx: cat.renderGx, gy: cat.renderGy, createdAt: performance.now() };
   };
 
   const startShowerNow = (self: RenderablePlayer, showerId: 'shower_1' | 'shower_2') => {
@@ -1152,7 +1193,6 @@ export function HangoutCanvas({
     }
   };
 
-  // Mancing bebas dari SEMUA 4 sisi Kolam Ikan (auto hadap & lempar kail tepat ke air!)
   const startOrReelFishingNow = (self: RenderablePlayer) => {
     if (fishingPhaseRef.current === 'bite') {
       fishingPhaseRef.current = 'idle';
@@ -1203,19 +1243,15 @@ export function HangoutCanvas({
   const executeContextTarget = (target: ContextActionTarget) => {
     const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
     if (target.kind === 'station') {
-      setShowRadioPanel(false);
-      setSelectedSocialPlayerId(null);
+      onCloseOverlayRef.current();
       navigateAndInteract(target.id);
     } else if (target.kind === 'bed') {
-      setShowRadioPanel(false);
-      setSelectedSocialPlayerId(null);
+      onCloseOverlayRef.current();
       navigateAndSleep(target.id);
     } else if (target.kind === 'cat') {
-      setShowRadioPanel(false);
-      setSelectedSocialPlayerId(null);
+      onCloseOverlayRef.current();
       navigateAndPetCat(target.id);
     } else if (target.kind === 'radio') {
-      setSelectedSocialPlayerId(null);
       navigateAndOpenRadio();
     } else if (target.kind === 'fridge' && self) {
       const sp = KITCHEN_PROPS.fridge.interactSpot;
@@ -1254,7 +1290,6 @@ export function HangoutCanvas({
         }
       }
     } else if (target.kind === 'dining_table' && self) {
-      // Bisa dilakukan sambil duduk di salah satu dari 8 kursi meja makan maupun berdiri di samping meja!
       if (isNearDiningTable(self.renderGx, self.renderGy)) {
         if (target.action === 'place' && target.recipeId) {
           onPlaceHeldOnTableRef.current(target.recipeId);
@@ -1362,18 +1397,37 @@ export function HangoutCanvas({
       }
     } else if (target.kind === 'player') {
       soundManager.playUiPop();
-      setShowRadioPanel(false);
-      setSelectedSocialPlayerId((prev) => (prev === target.id ? null : target.id));
+      const pos = getPlayerScreenAnchor(target.id);
+      setSocialMenuAnchor({ playerId: target.id, x: pos.x, y: pos.y });
+      onOpenOverlayRef.current('playerMenu');
     }
   };
 
-  const handleNavigateZoneFromMinimap = (zoneId: MapZoneId) => {
-    if (!selfIdRef.current) return;
+  // Perintah dari HudOverlay (Jump, Trigger Action, Cancel Walk, Navigate Zone, Quick Mode)
+  useEffect(() => {
+    if (jumpCommandNonce > 0) triggerLocalJump();
+  }, [jumpCommandNonce]);
+
+  useEffect(() => {
+    if (triggerActionNonce > 0) {
+      const target = hoveredTargetRef.current ?? nearbyTargetRef.current;
+      if (target) executeContextTarget(target);
+    }
+  }, [triggerActionNonce]);
+
+  useEffect(() => {
+    if (cancelWalkNonce > 0) {
+      walkPlanRef.current = null;
+    }
+  }, [cancelWalkNonce]);
+
+  useEffect(() => {
+    if (!navigateZoneCommand || !selfIdRef.current) return;
     const self = renderPlayersRef.current.get(selfIdRef.current);
     if (!self) return;
     ensureReadyToWalk(self);
 
-    const target = MAP_ZONES[zoneId].teleportTarget;
+    const target = MAP_ZONES[navigateZoneCommand.zoneId].teleportTarget;
     const path = findAStarPath(self.renderGx, self.renderGy, target.gx, target.gy);
     if (path.length === 0) return;
 
@@ -1383,7 +1437,7 @@ export function HangoutCanvas({
       gy: target.gy,
       createdAt: performance.now(),
     };
-  };
+  }, [navigateZoneCommand]);
 
   useEffect(() => {
     if (!quickModeCommand || !selfIdRef.current) return;
@@ -1421,7 +1475,7 @@ export function HangoutCanvas({
     };
   }, [quickModeCommand]);
 
-  // Keyboard WASD / Arrow + Spacebar (Lompat / Cancel Duduk) + [E] interaksi
+  // Keyboard WASD / Arrow + Spacebar (Lompat / Bangun) + [E] interaksi
   useEffect(() => {
     const isTypingInInput = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -1436,12 +1490,6 @@ export function HangoutCanvas({
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         triggerLocalJump();
-        return;
-      }
-
-      if (key === 'escape') {
-        setShowRadioPanel(false);
-        setSelectedSocialPlayerId(null);
         return;
       }
 
@@ -1462,10 +1510,7 @@ export function HangoutCanvas({
 
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
         e.preventDefault();
-        setShowRadioPanel(false);
-        setSelectedSocialPlayerId(null);
         const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
-        // Tidur di kasur dibangunkan oleh WASD, tetapi DUDUK di kursi TIDAK dibatalkan oleh WASD (pakai Spacebar/Lompat!)
         if (self?.state === 'sleep') {
           wakeFromBed(self);
         }
@@ -1518,7 +1563,6 @@ export function HangoutCanvas({
       const currentSelfId = selfIdRef.current;
       const atm = atmosphereRef.current;
 
-      // 1. Update karakter lokal (Auto-Sit + Cancel Duduk dengan Lompat!)
       let selfPlayer: RenderablePlayer | undefined;
       if (currentSelfId) {
         selfPlayer = map.get(currentSelfId);
@@ -1540,12 +1584,8 @@ export function HangoutCanvas({
               sxInput = joy.sx;
               syInput = joy.sy;
               analogScale = Math.min(1, joyMag);
-              if (!selfPlayer.seatId) {
-                walkPlanRef.current = null;
-              }
-              if (selfPlayer.state === 'sleep') {
-                wakeFromBed(selfPlayer);
-              }
+              if (!selfPlayer.seatId) walkPlanRef.current = null;
+              if (selfPlayer.state === 'sleep') wakeFromBed(selfPlayer);
             }
           }
 
@@ -1568,9 +1608,7 @@ export function HangoutCanvas({
             }
           }
 
-          // Selama dalam state DUDUK (seatId aktif), WASD / analog tidak membatalkan duduk!
           if (selfPlayer.seatId) {
-            // Tetap tenang duduk di kursi sampai tekan Spacebar / tombol Lompat / klik jalan jauh
             const spot = SEAT_BY_ID[selfPlayer.seatId];
             if (spot) {
               selfPlayer.renderGx = spot.seat.gx;
@@ -1607,7 +1645,6 @@ export function HangoutCanvas({
             selfPlayer.x = selfPlayer.renderGx;
             selfPlayer.y = selfPlayer.renderGy;
 
-            // AUTO-SIT: Begitu menginjak tile kursi kosong (dan cooldown bangun sudah selesai) -> langsung duduk!
             if (now > sitExitCooldownUntilRef.current && selfPlayer.z <= 0.3) {
               const autoSpot = findAutoSitSpot(
                 selfPlayer.renderGx,
@@ -1658,7 +1695,7 @@ export function HangoutCanvas({
                 } else if (plan.arrivalOpenRadio) {
                   selfPlayer.state = 'idle';
                   soundManager.playUiPop();
-                  setShowRadioPanel(true);
+                  onOpenOverlayRef.current('radio');
                 } else if (plan.arrivalOpenFridge) {
                   selfPlayer.state = 'idle';
                   onOpenFridgeRef.current();
@@ -1728,7 +1765,6 @@ export function HangoutCanvas({
                 } else if (isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) {
                   selfPlayer.state = 'swim';
                 } else {
-                  // Cek auto-sit di titik akhir jalan biasa
                   const autoEnd =
                     now > sitExitCooldownUntilRef.current
                       ? findAutoSitSpot(
@@ -1790,7 +1826,6 @@ export function HangoutCanvas({
             }
           }
 
-          // SFX langkah kaki bervariasi sesuai permukaan (kayu / rumput / air kolam)
           if (
             (selfPlayer.state === 'walk' || selfPlayer.state === 'swim') &&
             selfPlayer.z <= 0.3
@@ -1805,7 +1840,6 @@ export function HangoutCanvas({
             footstepTimerRef.current = 0.08;
           }
 
-          // Timer selesai Mandi (3 detik -> Bersih 100% + Sparkle!)
           if (
             selfPlayer.state === 'shower' &&
             showerEndTimeRef.current > 0 &&
@@ -1818,7 +1852,6 @@ export function HangoutCanvas({
             onShowerCompleteRef.current();
           }
 
-          // Timer siklus Mancing (3–5 dtk -> Bite '!' -> 2.2 dtk tarik otomatis jika santai!)
           if (selfPlayer.state === 'fishing') {
             if (
               fishingPhaseRef.current === 'casting' &&
@@ -1843,7 +1876,7 @@ export function HangoutCanvas({
             selfPlayer.fishingBobber = null;
           }
 
-          // Cek objek interaktif terdekat
+          // Deteksi objek interaktif terdekat
           let nextContext: ContextActionTarget | null = null;
           if (selfPlayer.state === 'sleep' && selfPlayer.sleepBedId) {
             const b = BED_SPOTS[selfPlayer.sleepBedId];
@@ -1865,7 +1898,6 @@ export function HangoutCanvas({
               color: fishingPhaseRef.current === 'bite' ? '#facc15' : '#2dd4bf',
             };
           } else {
-            // Prioritas Meja Makan jika dekat / sedang duduk di 8 kursi meja makan!
             const nearTable = isNearDiningTable(selfPlayer.renderGx, selfPlayer.renderGy);
             const tableSlots = coLivingRef.current?.diningTable ?? [];
             const heldDishMeta = selfPlayer.heldItem ? ITEM_CATALOG[selfPlayer.heldItem] : null;
@@ -1889,7 +1921,7 @@ export function HangoutCanvas({
                 id: 'dining_table',
                 action: 'eat',
                 slotIndex: firstEdibleSlot.slotIndex,
-                label: `Makan ${rec?.name ?? 'dari Meja'} (${firstEdibleSlot.portionsLeft} porsi)`,
+                label: `Makan ${rec?.name ?? 'dari Meja'} (${firstEdibleSlot.portionsLeft})`,
                 icon: '🍽️',
                 color: '#fbbf24',
               };
@@ -1948,9 +1980,7 @@ export function HangoutCanvas({
                 nextContext = {
                   kind: 'sink',
                   id: 'sink',
-                  label: hasEmptyPlates
-                    ? 'Bereskan Piring & Cuci Tangan'
-                    : 'Cuci Tangan (+25% Bersih)',
+                  label: hasEmptyPlates ? 'Bereskan Piring & Cuci' : 'Cuci Tangan (+25%)',
                   icon: '🧼',
                   color: '#38bdf8',
                 };
@@ -2155,22 +2185,13 @@ export function HangoutCanvas({
             setNearbyTarget(nextContext);
           }
 
-          // Deteksi perpindahan zona untuk Banner 2 detik
           const zoneNow = getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
           const nextZoneId = zoneNow?.id ?? null;
           if (nextZoneId !== currentZoneRef.current) {
             currentZoneRef.current = nextZoneId;
-            setCurrentZoneId(nextZoneId);
-            if (zoneNow) {
-              setZoneBanner({ label: zoneNow.label, icon: zoneNow.icon, color: zoneNow.color });
-              if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-              bannerTimerRef.current = window.setTimeout(() => {
-                setZoneBanner(null);
-              }, 2100);
-            }
+            onZoneChangeRef.current(nextZoneId);
           }
 
-          // Sinkronisasi jaringan
           const movedEnough =
             Math.abs(selfPlayer.renderGx - prevGx) > 0.01 ||
             Math.abs(selfPlayer.renderGy - prevGy) > 0.01;
@@ -2202,16 +2223,11 @@ export function HangoutCanvas({
         }
       }
 
-      // 2. Interpolasi pemain lain, uap piring meja makan, fisika lompat, ayam, kucing AI & audio spasial
+      // 2. Efek partikel, pemain lain, ayam, kucing AI & audio spasial
       particles.emitAmbientPharmacyBubble(dt);
-      if (atm.campfireOn) {
-        particles.emitAmbientCampfireEmber(dt);
-      }
-      if (bgmPlayingRef.current) {
-        particles.emitRadioNote(dt);
-      }
+      if (atm.campfireOn) particles.emitAmbientCampfireEmber(dt);
+      if (bgmPlayingRef.current) particles.emitRadioNote(dt);
 
-      // Uap hangat melayang dari piring hidangan di atas Meja Makan 8 Kursi
       if (coLivingRef.current?.diningTable) {
         for (const slot of coLivingRef.current.diningTable) {
           if (slot.dishId && slot.portionsLeft > 0) {
@@ -2266,9 +2282,7 @@ export function HangoutCanvas({
         if (!p.wasInPool && nowInPool && !justLanded) {
           const splashIso = gridToIso(p.renderGx, p.renderGy, -4);
           particles.emitBigPoolSplash(splashIso.x, splashIso.y);
-          if (p.id === currentSelfId) {
-            soundManager.playWaterSplash(p.z > 2);
-          }
+          if (p.id === currentSelfId) soundManager.playWaterSplash(p.z > 2);
         }
         p.wasInPool = nowInPool;
 
@@ -2295,7 +2309,6 @@ export function HangoutCanvas({
         }
       }
 
-      // Update 3 Ekor Ayam Kandang + cluck halus saat dekat kandang (x:20, y:30)
       const chLerp = 1 - Math.exp(-3.8 * dt);
       for (const ch of renderChickensRef.current.values()) {
         ch.animTime += dt;
@@ -2317,7 +2330,6 @@ export function HangoutCanvas({
         }
       }
 
-      // Update 2 Kucing Apartemen (Mochi & Oreo)
       for (const cat of renderCatsRef.current.values()) {
         cat.animTime += dt;
         if (cat.petHopZ > 0 || cat.petHopVz > 0) {
@@ -2349,16 +2361,13 @@ export function HangoutCanvas({
               cat.direction
             );
           }
-          if (cPath.length > 0) {
-            cat.state = 'walk';
-          }
+          if (cPath.length > 0) cat.state = 'walk';
         } else if (cat.state === 'sleep') {
           const catIso = gridToIso(cat.renderGx, cat.renderGy, 6);
           particles.emitSleepZzz(`cat_${cat.id}`, catIso.x, catIso.y + 8, dt);
         }
       }
 
-      // Ambience Spasial
       if (selfPlayer) {
         const selfZone = getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
         soundManager.updateSpatialAmbience({
@@ -2465,7 +2474,7 @@ export function HangoutCanvas({
         highlightBox = { box: FISH_POND_PROP.waterBounds, color: '#2dd4bf' };
       }
 
-      // 4. Render 5-Layer World (sub-pixel smooth pixelated)
+      // 4. Render World
       const dCanvas = displayCanvasRef.current;
       const stageW = dCanvas?.clientWidth ?? 0;
       const stageH = dCanvas?.clientHeight ?? 0;
@@ -2537,7 +2546,7 @@ export function HangoutCanvas({
         }
       }
 
-      // 5. Layer 5 HTML Overlay (Anti-Collision Nametag, Emotes, Floating +EXP / +Item Texts, & Marker)
+      // 5. Layer 5 In-World HTML Overlays (Anti-Collision Nametags, Bubbles, Emotes, +EXP Texts)
       const smoothOffsets = smoothOverlayOffsetYRef.current;
 
       if (stageW > 0 && stageH > 0) {
@@ -2590,7 +2599,7 @@ export function HangoutCanvas({
             if (bubW / 2 > maxHalfW) maxHalfW = bubW / 2;
           }
 
-          const edgePad = Math.min(maxHalfW + 6, stageW * 0.45);
+          const edgePad = Math.min(maxHalfW + 8, stageW * 0.45);
           const cx = Math.max(edgePad, Math.min(stageW - edgePad, cxRaw));
 
           visibleElById.set(p.id, el);
@@ -2611,9 +2620,7 @@ export function HangoutCanvas({
         const resolvedMap = resolveOverlayCollisions(visibleLayoutItems, 4, 5);
         const offsetLerp = Math.min(1, dt * 16);
 
-        for (const el of hiddenEls) {
-          el.style.opacity = '0';
-        }
+        for (const el of hiddenEls) el.style.opacity = '0';
         for (const [id, res] of resolvedMap.entries()) {
           const el = visibleElById.get(id);
           if (!el) continue;
@@ -2654,7 +2661,6 @@ export function HangoutCanvas({
         el.style.opacity = fade.toFixed(2);
       }
 
-      // Teks melayang +EXP, +Item Panen/Mancing/Telur, & LEVEL UP!
       for (const ft of floatingTextsRef.current) {
         const el = floatTextOverlayRefs.current.get(ft.id);
         if (!el) continue;
@@ -2761,7 +2767,6 @@ export function HangoutCanvas({
   const pickHoverTargetAtWorld = (wx: number, wy: number): ContextActionTarget | null => {
     const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
 
-    // 0. Klik/hover teman di jarak dekat (<= 3.3 tile) atau bagi Admin di jarak jauh untuk kelola/kick
     if (self) {
       let bestFriend: RenderablePlayer | null = null;
       let bestFriendPx = 22;
@@ -2788,7 +2793,6 @@ export function HangoutCanvas({
       }
     }
 
-    // 0b. Kucing Apartemen
     for (const cat of renderCatsRef.current.values()) {
       const mid = gridToIso(cat.renderGx, cat.renderGy, 8);
       if (Math.hypot(wx - mid.x, wy - mid.y) <= 16) {
@@ -2803,23 +2807,15 @@ export function HangoutCanvas({
       }
     }
 
-    // 0c. Radio
     const radioMid = gridToIso(
       RADIO_PROP.promptAnchor.gx,
       RADIO_PROP.promptAnchor.gy,
       RADIO_PROP.promptAnchor.gz * 0.55
     );
     if (Math.hypot(wx - radioMid.x, wy - radioMid.y) <= 18) {
-      return {
-        kind: 'radio',
-        id: 'radio',
-        label: 'Radio & Cuaca',
-        icon: '📻',
-        color: '#fde047',
-      };
+      return { kind: 'radio', id: 'radio', label: 'Radio & Cuaca', icon: '📻', color: '#fde047' };
     }
 
-    // 1. Stasiun 8 kamar
     let bestStation: SlotId | null = null;
     let bestDist = Infinity;
     for (const st of STATION_LIST) {
@@ -3031,23 +3027,22 @@ export function HangoutCanvas({
     const self = renderPlayersRef.current.get(selfIdRef.current);
     if (!self) return;
 
-    // 1. Klik objek interaktif / teman / kucing / meja makan / kolam ikan
     const picked = pickHoverTargetAtWorld(pt.wx, pt.wy);
     if (picked) {
       executeContextTarget(picked);
       return;
     }
 
-    setShowRadioPanel(false);
-    setSelectedSocialPlayerId(null);
+    // Klik lantai kosong menutup popover/menu terbuka (Single Active UI Manager)
+    if (activeOverlay !== 'none') {
+      onCloseOverlayRef.current();
+    }
 
     const { gx, gy } = isoToGrid(pt.wx, pt.wy);
 
-    // 2. Klik salah satu tempat duduk (termasuk 8 kursi Meja Makan, sofa, beanbag, lounger, bangku!)
     const spot = findClickableSpotAtGrid(gx, gy);
     if (spot) {
       if (self.seatId === spot.id) return;
-      // Cegah 2 pemain duduk di kursi yang sama!
       let occupied = false;
       for (const other of renderPlayersRef.current.values()) {
         if (other.id === self.id) continue;
@@ -3079,7 +3074,6 @@ export function HangoutCanvas({
       }
     }
 
-    // 3. Click-to-Move A* (jika sedang tidur atau duduk, bangun dulu lalu jalan ke tujuan!)
     ensureReadyToWalk(self);
     const tx = Math.round(gx * 100) / 100;
     const ty = Math.round(gy * 100) / 100;
@@ -3114,9 +3108,10 @@ export function HangoutCanvas({
   void BED_LIST;
 
   const selfPlayerState = players.find((p) => p.id === selfId) ?? null;
-  const socialTargetPlayer = selectedSocialPlayerId
-    ? players.find((p) => p.id === selectedSocialPlayerId) ?? null
-    : null;
+  const socialTargetPlayer =
+    activeOverlay === 'playerMenu' && socialMenuAnchor
+      ? players.find((p) => p.id === socialMenuAnchor.playerId) ?? null
+      : null;
   const socialDist =
     selfPlayerState && socialTargetPlayer
       ? Math.hypot(
@@ -3134,274 +3129,202 @@ export function HangoutCanvas({
     const m = ITEM_CATALOG[i.itemId];
     return Boolean(m && (m.edible || m.isRawFish));
   });
-  const isSelfSeated = Boolean(selfPlayerState?.seatId);
-  const canJumpNow = selfPlayerState?.state !== 'sleep';
 
   return (
-    <main className={`stage-wrapper ${touchMode ? 'touch-stage' : ''} ${stageLayout?.isPortrait ? 'portrait' : ''}`}>
-      <div ref={viewportRef} className="letterbox-viewport">
-        <div
-          className={`canvas-stage-16x9 ${stageLayout?.isPortrait ? 'portrait-stage' : ''}`}
-          style={
-            stageLayout
-              ? { width: `${stageLayout.width}px`, height: `${stageLayout.height}px` }
-              : undefined
-          }
-        >
-          <canvas
-            ref={displayCanvasRef}
-            className="hangout-canvas pixel-canvas"
-            onPointerDown={handleCanvasPointerDown}
-            onPointerMove={handleCanvasPointerMove}
-            onPointerUp={handleCanvasPointerUpOrCancel}
-            onPointerCancel={handleCanvasPointerUpOrCancel}
-            onClick={handleCanvasClick}
-            onMouseMove={handleCanvasMouseMove}
-            onMouseLeave={handleCanvasMouseLeave}
-            aria-label="Kompleks Apartemen 8 Kamar Co-Living & Mini-Farm 2.5D"
-          />
+    <main
+      ref={viewportRef}
+      className={`canvas-stage-full ${touchMode ? 'touch-stage' : ''}`}
+    >
+      <canvas
+        ref={displayCanvasRef}
+        className="hangout-canvas pixel-canvas"
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUpOrCancel}
+        onPointerCancel={handleCanvasPointerUpOrCancel}
+        onClick={handleCanvasClick}
+        onMouseMove={handleCanvasMouseMove}
+        onMouseLeave={handleCanvasMouseLeave}
+        aria-label="Kompleks Apartemen 8 Kamar Co-Living & Mini-Farm 2.5D"
+      />
 
-          {/* Banner Tidur Bersama (ala Minecraft) saat sore/malam */}
-          {sleepVote && sleepVote.canSleepSkip && sleepVote.sleepingCount > 0 && !morningSkipBanner && (
-            <div
-              className={`sleep-vote-banner ${sleepCountdownSecs !== null ? 'countdown' : ''}`}
-              role="status"
-            >
-              {sleepCountdownSecs !== null ? (
-                <>
-                  <span>🌙</span>
-                  <strong>
-                    Semua penghuni tidur... Pagi tiba dalam {sleepCountdownSecs}...
-                  </strong>
-                </>
-              ) : (
-                <>
-                  <span>🛏️</span>
-                  <strong>
-                    {sleepVote.sleepingCount}/{sleepVote.totalOnline} penghuni sedang tidur — Tidur
-                    semua untuk skip ke pagi!
-                  </strong>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Animasi Transisi Fajar Skip ke Pagi (~2.2 detik) */}
-          {morningSkipBanner && (
-            <div className="morning-skip-overlay" role="status">
-              <div className="morning-skip-card">
-                <div className="morning-skip-sun">☀️</div>
-                <h2>Selamat Pagi!</h2>
-                <p>Hari ke-{morningSkipBanner.gameDay} • Semua penghuni mendapat +20 EXP ✨</p>
-              </div>
-            </div>
-          )}
-
-          {/* Banner Transisi Nama Zona (2 detik) */}
-          {zoneBanner && (
-            <div
-              className="zone-transition-banner"
-              style={{ borderColor: zoneBanner.color }}
-              role="status"
-            >
-              <span>📍</span>
-              <span>{zoneBanner.icon}</span>
-              <strong>{zoneBanner.label}</strong>
-            </div>
-          )}
-
-          {/* Notifikasi Ringan Co-Living & Admin */}
-          {roomNotice && (
-            <div className="coliving-notice-toast" role="status">
-              {roomNotice}
-            </div>
-          )}
-
-          {/* Minimap 17 Zona (8 Kamar + Lounge + Dapur + Kamar Mandi + Mini-Farm + Outdoor) */}
-          <MinimapRadar
-            players={players}
-            selfId={selfId}
-            currentZoneId={currentZoneId}
-            touchMode={touchMode}
-            onNavigateZone={handleNavigateZoneFromMinimap}
-          />
-
-          {/* LAYER 5: HTML OVERLAY TAJAM */}
-          <div className="world-html-overlay" aria-hidden="true">
-            {activePrompt && (
-              <div
-                ref={promptOverlayRef}
-                className="world-interact-marker"
-                style={{ ['--station-accent' as string]: activePrompt.color }}
-              >
-                <span className="world-marker-key">E</span>
-                <span className="world-marker-arrow" />
-              </div>
-            )}
-
-            {players.map((p) => {
-              const bubble = chatBubbles.get(p.id);
-              const giftStatus = giftedStatuses.get(p.id);
-              const isSelf = p.id === selfId;
-              const isSleeping = p.state === 'sleep';
-              const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
-              const pIsAdmin = p.avatar.slot === 'ilkom_1';
-
-              return (
-                <div
-                  key={p.id}
-                  ref={(el) => {
-                    if (el) playerOverlayRefs.current.set(p.id, el);
-                    else playerOverlayRefs.current.delete(p.id);
-                  }}
-                  className="player-overlay-anchor"
-                >
-                  {bubble && (
-                    <div
-                      className={`pixel-chat-bubble ${bubble.variant === 'interaction' ? 'interaction' : ''}`}
-                      style={
-                        bubble.accentColor ? { borderColor: bubble.accentColor } : undefined
-                      }
-                    >
-                      {bubble.message}
-                    </div>
-                  )}
-
-                  {giftStatus && !bubble && (
-                    <div
-                      className="pixel-chat-bubble interaction gift-status-pill"
-                      style={{ borderColor: giftStatus.color }}
-                    >
-                      {giftStatus.statusText}{' '}
-                      <small className="gift-from">({giftStatus.fromNickname})</small>
-                    </div>
-                  )}
-
-                  <div
-                    className={`player-nametag ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
-                  >
-                    {p.isSpeaking && (
-                      <span className="nametag-mic-dot" title="Sedang berbicara">
-                        🎙️
-                      </span>
-                    )}
-                    <span
-                      className="major-badge"
-                      style={{
-                        color: slotMeta.color,
-                        backgroundColor: slotMeta.bg,
-                        borderColor: slotMeta.color,
-                      }}
-                    >
-                      {pIsAdmin ? '👑 ' : ''}[{slotMeta.badge}]
-                    </span>
-                    <span className="nametag-text">{p.nickname}</span>
-                    <span className="nametag-level">Lv.{p.level ?? 1}</span>
-                    {p.heldItem && !isSleeping && (
-                      <span
-                        className="nametag-held-sprite"
-                        title={`Memegang ${ITEM_CATALOG[p.heldItem]?.name ?? p.heldItem}`}
-                      >
-                        <PixelItemIcon itemId={p.heldItem} size={14} />
-                      </span>
-                    )}
-                    {isSleeping && <span className="nametag-sleep">💤</span>}
-                  </div>
-                </div>
-              );
-            })}
-
-            {emotes.map((e) => (
-              <div
-                key={e.id}
-                ref={(el) => {
-                  if (el) emoteOverlayRefs.current.set(e.id, el);
-                  else emoteOverlayRefs.current.delete(e.id);
-                }}
-                className="floating-emote-overlay"
-              >
-                {e.emote}
-              </div>
-            ))}
-
-            {floatingTexts.map((ft) => (
-              <div
-                key={ft.id}
-                ref={(el) => {
-                  if (el) floatTextOverlayRefs.current.set(ft.id, el);
-                  else floatTextOverlayRefs.current.delete(ft.id);
-                }}
-                className="floating-world-text-overlay"
-                style={{ color: ft.color }}
-              >
-                {ft.text}
-              </div>
-            ))}
+      {/* LAYER 5: IN-WORLD HTML OVERLAYS (Nametag Anti-Overlap, Chat Bubbles, Emotes, +EXP Texts) */}
+      <div className="world-html-overlay" aria-hidden="true">
+        {activePrompt && activeOverlay === 'none' && (
+          <div
+            ref={promptOverlayRef}
+            className="world-interact-marker"
+            style={{ ['--station-accent' as string]: activePrompt.color }}
+          >
+            <span className="world-marker-key">E</span>
+            <span className="world-marker-arrow" />
           </div>
-        </div>
+        )}
+
+        {players.map((p) => {
+          const bubble = chatBubbles.get(p.id);
+          const giftStatus = giftedStatuses.get(p.id);
+          const isSelf = p.id === selfId;
+          const isSleeping = p.state === 'sleep';
+          const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+          const pIsAdmin = p.avatar.slot === 'ilkom_1';
+
+          return (
+            <div
+              key={p.id}
+              ref={(el) => {
+                if (el) playerOverlayRefs.current.set(p.id, el);
+                else playerOverlayRefs.current.delete(p.id);
+              }}
+              className="player-overlay-anchor"
+            >
+              {bubble && (
+                <div
+                  className={`pixel-chat-bubble ${bubble.variant === 'interaction' ? 'interaction' : ''}`}
+                  style={bubble.accentColor ? { borderColor: bubble.accentColor } : undefined}
+                >
+                  {bubble.message}
+                </div>
+              )}
+
+              {giftStatus && !bubble && (
+                <div
+                  className="pixel-chat-bubble interaction gift-status-pill"
+                  style={{ borderColor: giftStatus.color }}
+                >
+                  {giftStatus.statusText}{' '}
+                  <small className="gift-from">({giftStatus.fromNickname})</small>
+                </div>
+              )}
+
+              <div
+                className={`player-nametag ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+              >
+                {p.isSpeaking && (
+                  <span className="nametag-mic-dot" title="Sedang berbicara">
+                    🎙️
+                  </span>
+                )}
+                <span
+                  className="hud-major-badge tiny"
+                  style={{
+                    color: slotMeta.color,
+                    backgroundColor: slotMeta.bg,
+                    borderColor: slotMeta.color,
+                  }}
+                >
+                  {pIsAdmin ? '👑 ' : ''}
+                  {slotMeta.badge}
+                </span>
+                <span className="nametag-text">{p.nickname}</span>
+                <span className="nametag-level">Lv.{p.level ?? 1}</span>
+                {p.heldItem && !isSleeping && (
+                  <span className="nametag-held-sprite">
+                    <PixelItemIcon itemId={p.heldItem} size={13} />
+                  </span>
+                )}
+                {isSleeping && <span className="nametag-sleep">💤</span>}
+              </div>
+            </div>
+          );
+        })}
+
+        {emotes.map((e) => (
+          <div
+            key={e.id}
+            ref={(el) => {
+              if (el) emoteOverlayRefs.current.set(e.id, el);
+              else emoteOverlayRefs.current.delete(e.id);
+            }}
+            className="floating-emote-overlay"
+          >
+            {e.emote}
+          </div>
+        ))}
+
+        {floatingTexts.map((ft) => (
+          <div
+            key={ft.id}
+            ref={(el) => {
+              if (el) floatTextOverlayRefs.current.set(ft.id, el);
+              else floatTextOverlayRefs.current.delete(ft.id);
+            }}
+            className="floating-world-text-overlay"
+            style={{ color: ft.color }}
+          >
+            {ft.text}
+          </div>
+        ))}
       </div>
 
-      {/* Menu Aksi Cepat Antar-Pemain (+ Beri Item, Suapi / Beri Makan, & Kick khusus Admin!) */}
+      {/* MENU INTERAKSI CEPAT ANTAR-PEMAIN (Viewport-Clamped, Anti-Terpotong 4 Tepi!) */}
       {socialTargetPlayer && (
         <div
-          className={`context-action-card pixel-card ${touchMode ? 'mobile-raised' : ''}`}
+          ref={socialMenuRef}
+          data-hud-zone="player-menu"
+          className="inworld-player-menu"
+          style={
+            clampedMenuPos
+              ? { left: `${clampedMenuPos.left}px`, top: `${clampedMenuPos.top}px`, opacity: 1 }
+              : { left: '50%', top: '50%', transform: 'translate(-50%, -50%)', opacity: 0 }
+          }
           role="dialog"
           aria-label={`Interaksi dengan ${socialTargetPlayer.nickname}`}
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="context-card-head">
-            <span>
+          <div className="inworld-menu-head">
+            <span className="ellipsis-text">
               🤝 {socialTargetPlayer.nickname} (Lv.{socialTargetPlayer.level ?? 1})
             </span>
             <button
               type="button"
-              className="minimap-close-btn"
-              onClick={() => setSelectedSocialPlayerId(null)}
+              className="ui-btn ui-btn-ghost modal-close-btn tiny-close"
+              onClick={onCloseOverlay}
               aria-label="Tutup menu interaksi"
             >
               ✕
             </button>
           </div>
-          <div className="context-card-actions">
+          <div className="inworld-menu-actions">
             {socialInRange && (
               <>
                 <button
                   type="button"
-                  className="pixel-btn compact secondary"
+                  className="ui-btn ui-btn-secondary compact"
                   onClick={() => {
                     onTriggerSocial('highfive', socialTargetPlayer.id);
-                    setSelectedSocialPlayerId(null);
+                    onCloseOverlay();
                   }}
                 >
                   👋 Tos
                 </button>
                 <button
                   type="button"
-                  className="pixel-btn compact secondary"
+                  className="ui-btn ui-btn-secondary compact"
                   onClick={() => {
                     onTriggerSocial('poke', socialTargetPlayer.id);
-                    setSelectedSocialPlayerId(null);
+                    onCloseOverlay();
                   }}
                 >
                   👉 Colek
                 </button>
                 <button
                   type="button"
-                  className="pixel-btn compact secondary"
+                  className="ui-btn ui-btn-secondary compact"
                   onClick={() => {
                     onTriggerSocial('headpat', socialTargetPlayer.id);
-                    setSelectedSocialPlayerId(null);
+                    onCloseOverlay();
                   }}
                 >
                   💆 Headpat
                 </button>
                 <button
                   type="button"
-                  className="pixel-btn compact secondary"
+                  className="ui-btn ui-btn-secondary compact"
                   onClick={() => {
                     onTriggerSocial(socialInPool ? 'splash' : 'pillow', socialTargetPlayer.id);
-                    setSelectedSocialPlayerId(null);
+                    onCloseOverlay();
                   }}
                 >
                   {socialInPool ? '💦 Ciprat Air' : '🛏️ Lempar Bantal'}
@@ -3409,13 +3332,12 @@ export function HangoutCanvas({
                 <button
                   type="button"
                   disabled={!hasAnyItemToGive}
-                  className={`pixel-btn compact ${hasAnyItemToGive ? 'primary' : 'ghost'}`}
+                  className={`ui-btn compact ${hasAnyItemToGive ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
                   onClick={() => {
                     onOpenSocialItemPicker('give', {
                       id: socialTargetPlayer.id,
                       nickname: socialTargetPlayer.nickname,
                     });
-                    setSelectedSocialPlayerId(null);
                   }}
                 >
                   🎁 Beri Item
@@ -3423,13 +3345,12 @@ export function HangoutCanvas({
                 <button
                   type="button"
                   disabled={!hasAnyFoodToFeed}
-                  className={`pixel-btn compact ${hasAnyFoodToFeed ? 'primary' : 'ghost'}`}
+                  className={`ui-btn compact ${hasAnyFoodToFeed ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
                   onClick={() => {
                     onOpenSocialItemPicker('feed', {
                       id: socialTargetPlayer.id,
                       nickname: socialTargetPlayer.nickname,
                     });
-                    setSelectedSocialPlayerId(null);
                   }}
                 >
                   🍽️ Beri Makan
@@ -3440,120 +3361,27 @@ export function HangoutCanvas({
             {isAdmin && socialTargetPlayer.id !== selfId && (
               <button
                 type="button"
-                className="pixel-btn compact danger"
+                className="ui-btn ui-btn-danger compact"
                 onClick={() => {
                   onAdminKick(socialTargetPlayer.id);
-                  setSelectedSocialPlayerId(null);
+                  onCloseOverlay();
                 }}
               >
-                👑 🚪 Keluarkan (Kick)
+                👑 🚪 Kick
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* Panel Radio Retro & Cuaca Bersama */}
-      {showRadioPanel && (
-        <div
-          className={`context-action-card pixel-card ${touchMode ? 'mobile-raised' : ''}`}
-          role="dialog"
-          aria-label="Radio Retro & Cuaca Apartemen"
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div className="context-card-head">
-            <span>📻 Radio Retro Ruang Tengah</span>
-            <button
-              type="button"
-              className="minimap-close-btn"
-              onClick={() => setShowRadioPanel(false)}
-              aria-label="Tutup panel radio"
-            >
-              ✕
-            </button>
+      {/* Animasi Transisi Fajar Skip ke Pagi (~2.5 detik) */}
+      {morningSkipBanner && (
+        <div className="morning-skip-overlay" role="status">
+          <div className="morning-skip-card">
+            <div className="morning-skip-sun">☀️</div>
+            <h2>Selamat Pagi!</h2>
+            <p>Hari ke-{morningSkipBanner.gameDay} • Semua penghuni mendapat +20 EXP ✨</p>
           </div>
-          <div className="context-card-actions">
-            <button
-              type="button"
-              className={`pixel-btn compact ${weather === 'rain' ? 'zoom-active' : 'secondary'}`}
-              onClick={onToggleWeather}
-            >
-              {weather === 'rain' ? '☀️ Ubah ke Cerah' : '🌧️ Ubah ke Hujan'}
-            </button>
-            <button
-              type="button"
-              className={`pixel-btn compact ${bgmPlaying ? 'primary' : 'secondary'}`}
-              onClick={onToggleBgm}
-            >
-              {bgmPlaying ? '🎵 Lo-Fi BGM: ON' : '🔇 Lo-Fi BGM: OFF'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Mode Mobile / Touch */}
-      {touchMode && (
-        <MobileTouchControls
-          joystickVectorRef={joystickVectorRef}
-          activePrompt={activePrompt}
-          canJump={canJumpNow}
-          isSeated={isSelfSeated}
-          onJoystickStart={() => {
-            walkPlanRef.current = null;
-            setShowRadioPanel(false);
-            setSelectedSocialPlayerId(null);
-          }}
-          onJump={triggerLocalJump}
-          onTriggerAction={() => {
-            if (activePrompt) executeContextTarget(activePrompt);
-          }}
-          onSendEmote={onSendEmote}
-        />
-      )}
-
-      {/* Mode PC: Kotak aksi fixed rapi + indikator bangun dari duduk */}
-      {!touchMode && !socialTargetPlayer && !showRadioPanel && (activePrompt || isSelfSeated) && (
-        <div className="fixed-bottom-prompts-row">
-          {activePrompt && (
-            <button
-              type="button"
-              className="fixed-action-prompt"
-              style={{ ['--station-accent' as string]: activePrompt.color }}
-              onClick={() => executeContextTarget(activePrompt)}
-              title={`Tekan E atau klik untuk ${activePrompt.label}`}
-            >
-              <span className="prompt-key">E</span>
-              <span className="fixed-action-icon">{activePrompt.icon}</span>
-              <span className="fixed-action-label">{activePrompt.label}</span>
-            </button>
-          )}
-          {isSelfSeated && (
-            <button
-              type="button"
-              className="fixed-action-prompt stand-hint"
-              onClick={triggerLocalJump}
-              title="Tekan Spacebar untuk lompat bangun dari kursi"
-            >
-              <span className="prompt-key">SPACE</span>
-              <span className="fixed-action-icon">⬆️</span>
-              <span className="fixed-action-label">Bangun</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {!touchMode && (
-        <div className="canvas-hint-bar">
-          <span>
-            WASD / Panah / Klik • <kbd>Space</kbd> Lompat / Bangun • <kbd>E</kbd> Interaksi •{' '}
-            <kbd>I</kbd>/<kbd>B</kbd> Tas • <kbd>Z</kbd> Zoom
-          </span>
-          {currentZoneId ? (
-            <span className="zone-hover-pill" style={{ color: MAP_ZONES[currentZoneId].color }}>
-              📍 {MAP_ZONES[currentZoneId].label}
-            </span>
-          ) : null}
         </div>
       )}
     </main>

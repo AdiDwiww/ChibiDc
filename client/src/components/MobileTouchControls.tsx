@@ -1,22 +1,10 @@
 import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent } from 'react';
-import { QUICK_EMOTES } from '../config/roomLayout';
 import type { SlotId } from '../types';
 import type { ContextActionTarget } from './HangoutCanvas';
 
 export interface JoystickVector {
   sx: number;
   sy: number;
-}
-
-interface MobileTouchControlsProps {
-  joystickVectorRef: MutableRefObject<JoystickVector>;
-  activePrompt: ContextActionTarget | null;
-  canJump: boolean;
-  isSeated: boolean;
-  onJoystickStart?: () => void;
-  onJump: () => void;
-  onTriggerAction: () => void;
-  onSendEmote: (emote: string) => void;
 }
 
 const DEADZONE = 0.16;
@@ -32,14 +20,16 @@ const SHORT_STATION_LABELS: Record<SlotId, { icon: string; label: string }> = {
   bahasa_inggris: { icon: '🎙️', label: 'Podcast' },
 };
 
-function getActionMeta(prompt: ContextActionTarget): { icon: string; label: string; color: string } {
+export function getMobileActionMeta(
+  prompt: ContextActionTarget
+): { icon: string; label: string; color: string } {
   if (prompt.kind === 'bed') {
     return prompt.isWake
       ? { icon: '🚶', label: 'Bangun', color: '#fde68a' }
       : { icon: '🛏️', label: 'Tidur', color: '#bae6fd' };
   }
   if (prompt.kind === 'cat') {
-    return { icon: '🐱', label: `Elus ${prompt.name}`, color: '#fda4af' };
+    return { icon: '🐱', label: prompt.name, color: '#fda4af' };
   }
   if (prompt.kind === 'radio') {
     return { icon: '📻', label: 'Radio', color: '#fde047' };
@@ -83,7 +73,7 @@ function getActionMeta(prompt: ContextActionTarget): { icon: string; label: stri
   if (prompt.kind === 'coop_nest') {
     return {
       icon: '🥚',
-      label: prompt.eggs > 0 ? `Telur (${prompt.eggs})` : 'Sarang',
+      label: prompt.eggs > 0 ? `Telur(${prompt.eggs})` : 'Sarang',
       color: '#fde68a',
     };
   }
@@ -100,7 +90,7 @@ function getActionMeta(prompt: ContextActionTarget): { icon: string; label: stri
     };
   }
   if (prompt.kind === 'player') {
-    return { icon: '🤝', label: prompt.nickname.slice(0, 9), color: '#a5f3fc' };
+    return { icon: '🤝', label: prompt.nickname.slice(0, 8), color: '#a5f3fc' };
   }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
@@ -110,16 +100,15 @@ function getActionMeta(prompt: ContextActionTarget): { icon: string; label: stri
   };
 }
 
-export function MobileTouchControls({
-  joystickVectorRef,
-  activePrompt,
-  canJump,
-  isSeated,
-  onJoystickStart,
-  onJump,
-  onTriggerAction,
-  onSendEmote,
-}: MobileTouchControlsProps) {
+interface TouchJoystickProps {
+  joystickVectorRef: MutableRefObject<JoystickVector>;
+  onJoystickStart?: () => void;
+}
+
+/**
+ * ZONA 4 (Kiri Bawah Mobile): Steril khusus Virtual Analog Joystick 360° (Multi-Touch pointerId).
+ */
+export function TouchJoystick({ joystickVectorRef, onJoystickStart }: TouchJoystickProps) {
   const baseRef = useRef<HTMLDivElement | null>(null);
   const knobRef = useRef<HTMLDivElement | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
@@ -129,12 +118,7 @@ export function MobileTouchControls({
     maxRadius: 34,
   });
 
-  const [joystickEngaged, setJoystickEngaged] = useState(false);
-  const [emoteTrayOpen, setEmoteTrayOpen] = useState(false);
-
-  useEffect(() => {
-    if (activePrompt) setEmoteTrayOpen(false);
-  }, [activePrompt]);
+  const [engaged, setEngaged] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -152,7 +136,7 @@ export function MobileTouchControls({
     activePointerIdRef.current = null;
     joystickVectorRef.current = { sx: 0, sy: 0 };
     setKnobVisual(0, 0);
-    setJoystickEngaged(false);
+    setEngaged(false);
   };
 
   const updateFromClientPoint = (clientX: number, clientY: number) => {
@@ -179,7 +163,7 @@ export function MobileTouchControls({
     };
   };
 
-  const handleJoyPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (activePointerIdRef.current !== null) return;
     const base = baseRef.current;
@@ -189,7 +173,7 @@ export function MobileTouchControls({
     centerRef.current = {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
-      maxRadius: Math.max(24, rect.width * 0.34),
+      maxRadius: Math.max(22, rect.width * 0.34),
     };
 
     activePointerIdRef.current = e.pointerId;
@@ -199,18 +183,18 @@ export function MobileTouchControls({
       // Abaikan
     }
 
-    setJoystickEngaged(true);
+    setEngaged(true);
     onJoystickStart?.();
     updateFromClientPoint(e.clientX, e.clientY);
   };
 
-  const handleJoyPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== activePointerIdRef.current) return;
     e.stopPropagation();
     updateFromClientPoint(e.clientX, e.clientY);
   };
 
-  const handleJoyPointerEnd = (e: PointerEvent<HTMLDivElement>) => {
+  const handlePointerEnd = (e: PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== activePointerIdRef.current) return;
     e.stopPropagation();
     try {
@@ -223,105 +207,92 @@ export function MobileTouchControls({
     resetJoystick();
   };
 
-  const handleActionPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    if (activePrompt) {
-      onTriggerAction();
-    } else {
-      setEmoteTrayOpen((prev) => !prev);
-    }
-  };
+  return (
+    <div
+      ref={baseRef}
+      data-hud-zone="joystick"
+      className={`touch-joystick-base ${engaged ? 'engaged' : ''}`}
+      role="application"
+      aria-label="Joystick Gerak 360 Derajat"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onLostPointerCapture={handlePointerEnd}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <span className="joy-tick joy-n" aria-hidden="true" />
+      <span className="joy-tick joy-s" aria-hidden="true" />
+      <span className="joy-tick joy-w" aria-hidden="true" />
+      <span className="joy-tick joy-e" aria-hidden="true" />
+      <div ref={knobRef} className="touch-joystick-knob" />
+    </div>
+  );
+}
 
-  const handleEmotePick = (e: PointerEvent<HTMLButtonElement>, emote: string) => {
-    e.stopPropagation();
-    onSendEmote(emote);
-    setEmoteTrayOpen(false);
-  };
+interface TouchActionClusterProps {
+  activePrompt: ContextActionTarget | null;
+  canJump: boolean;
+  isSeated: boolean;
+  onJump: () => void;
+  onTriggerAction: () => void;
+  onToggleEmotes: () => void;
+}
 
-  const actionMeta = activePrompt ? getActionMeta(activePrompt) : null;
+/**
+ * ZONA 6 (Kanan Bawah Mobile): Cluster Tombol Lompat/Bangun (46-50px) + Aksi Kontekstual (56-62px)
+ * dengan gap aman 10px sehingga jempol tidak pernah salah tekan.
+ */
+export function TouchActionCluster({
+  activePrompt,
+  canJump,
+  isSeated,
+  onJump,
+  onTriggerAction,
+  onToggleEmotes,
+}: TouchActionClusterProps) {
+  const actionMeta = activePrompt ? getMobileActionMeta(activePrompt) : null;
 
   return (
     <div
-      className="touch-controls-layer"
-      aria-label="Kontrol Sentuh Mobile"
+      data-hud-zone="touch-actions"
+      className="touch-right-btn-row"
       onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* POJOK KIRI BAWAH: Virtual Analog Joystick 360° */}
-      <div
-        ref={baseRef}
-        className={`touch-joystick-base ${joystickEngaged ? 'engaged' : ''}`}
-        role="application"
-        aria-label="Joystick Gerak 360 Derajat"
-        onPointerDown={handleJoyPointerDown}
-        onPointerMove={handleJoyPointerMove}
-        onPointerUp={handleJoyPointerEnd}
-        onPointerCancel={handleJoyPointerEnd}
-        onLostPointerCapture={handleJoyPointerEnd}
+      <button
+        type="button"
+        disabled={!canJump}
+        className={`touch-jump-btn ${!canJump ? 'disabled' : ''} ${isSeated ? 'seated-stand' : ''}`}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          if (canJump) onJump();
+        }}
         onContextMenu={(e) => e.preventDefault()}
+        aria-label={isSeated ? 'Lompat / Bangun dari Kursi' : 'Lompat'}
+        title={isSeated ? 'Bangun dari kursi' : 'Lompat'}
       >
-        <span className="joy-tick joy-n" aria-hidden="true" />
-        <span className="joy-tick joy-s" aria-hidden="true" />
-        <span className="joy-tick joy-w" aria-hidden="true" />
-        <span className="joy-tick joy-e" aria-hidden="true" />
-        <div ref={knobRef} className="touch-joystick-knob" />
-      </div>
+        <span className="touch-jump-icon">⬆️</span>
+        <span className="touch-jump-label">{isSeated ? 'Bangun' : 'Lompat'}</span>
+      </button>
 
-      {/* POJOK KANAN BAWAH: Tombol Lompat (juga Cancel Duduk!) + Tombol Aksi Dinamis */}
-      <div className="touch-action-cluster">
-        {!activePrompt && emoteTrayOpen && (
-          <div
-            className="touch-emote-tray pixel-card"
-            role="group"
-            aria-label="Pilih Emote Cepat"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            {QUICK_EMOTES.map((emote) => (
-              <button
-                key={emote}
-                type="button"
-                className="pixel-btn touch-emote-pill"
-                onPointerDown={(e) => handleEmotePick(e, emote)}
-              >
-                {emote}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="touch-right-btn-row">
-          <button
-            type="button"
-            disabled={!canJump}
-            className={`touch-jump-btn ${!canJump ? 'disabled' : ''} ${isSeated ? 'seated-stand' : ''}`}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              if (canJump) onJump();
-            }}
-            onContextMenu={(e) => e.preventDefault()}
-            aria-label={isSeated ? 'Lompat / Bangun dari Kursi' : 'Lompat'}
-            title={isSeated ? 'Ketuk untuk lompat bangun dari kursi' : 'Lompat'}
-          >
-            <span className="touch-jump-icon">⬆️</span>
-            <span className="touch-jump-label">{isSeated ? 'Bangun' : 'Lompat'}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`touch-action-btn ${actionMeta ? 'active-context' : 'idle-emote'}`}
-            style={
-              actionMeta
-                ? { ['--action-accent' as string]: actionMeta.color }
-                : undefined
-            }
-            onPointerDown={handleActionPointerDown}
-            onContextMenu={(e) => e.preventDefault()}
-            aria-label={actionMeta ? actionMeta.label : 'Kirim Emote Cepat'}
-          >
-            <span className="touch-action-icon">{actionMeta ? actionMeta.icon : '😊'}</span>
-            <span className="touch-action-label">{actionMeta ? actionMeta.label : 'Emote'}</span>
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        className={`touch-action-btn ${actionMeta ? 'active-context' : 'idle-emote'}`}
+        style={
+          actionMeta ? { ['--action-accent' as string]: actionMeta.color } : undefined
+        }
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          if (activePrompt) onTriggerAction();
+          else onToggleEmotes();
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+        aria-label={actionMeta ? actionMeta.label : 'Buka Emote Cepat'}
+      >
+        <span className="touch-action-icon">{actionMeta ? actionMeta.icon : '😄'}</span>
+        <span className="touch-action-label">{actionMeta ? actionMeta.label : 'Emote'}</span>
+      </button>
     </div>
   );
 }

@@ -1,20 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AvatarCustomizer } from './components/AvatarCustomizer';
 import {
+  AdminModal,
   CookingModal,
   FishingRecordsModal,
   FridgeModal,
   InventoryModal,
+  MinimapModal,
   SeedPickerModal,
+  SettingsModal,
   SocialItemPickerModal,
 } from './components/CoLivingModals';
-import { HangoutCanvas, type QuickModeCommand } from './components/HangoutCanvas';
+import {
+  HangoutCanvas,
+  type ContextActionTarget,
+  type NavigateZoneCommand,
+  type QuickModeCommand,
+} from './components/HangoutCanvas';
+import { HudOverlay } from './components/HudOverlay';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
-import { QuickModeBar } from './components/QuickModeBar';
-import { TopBar } from './components/TopBar';
+import type { JoystickVector } from './components/MobileTouchControls';
+import { ModalShell } from './components/ModalShell';
 import {
   isNearDiningTable,
   MAJOR_GIFT_ITEMS,
+  MAP_ZONES,
   pickRandomStationMessage,
   ROOM_STATIONS,
 } from './config/roomLayout';
@@ -71,6 +81,7 @@ import {
 } from './services/storage';
 import type {
   ActiveInteraction,
+  ActiveOverlay,
   AppRunMode,
   AudioSettings,
   AvatarConfig,
@@ -86,8 +97,10 @@ import type {
   FloatingWorldText,
   GameClockState,
   GiftedStatus,
+  HudToast,
   InventoryItem,
   ItemId,
+  MapZoneId,
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
@@ -107,18 +120,10 @@ interface ActiveSession {
   discordUserId?: string;
 }
 
-type CoLivingModalState =
-  | { kind: 'bag' }
-  | { kind: 'fridge' }
-  | { kind: 'stove' }
-  | { kind: 'fishing_board' }
-  | { kind: 'seed'; plotId: number }
-  | { kind: 'social_picker'; mode: 'give' | 'feed'; target: { id: string; nickname: string } }
-  | null;
-
 const CHAT_BUBBLE_DURATION_MS = 4000;
 const EMOTE_DURATION_MS = 2200;
 const FLOAT_TEXT_DURATION_MS = 2100;
+const TOAST_DURATION_MS = 3000;
 
 export default function App() {
   const [avatar, setAvatar] = useState<AvatarConfig>(() => loadSavedAvatar());
@@ -143,15 +148,35 @@ export default function App() {
   const [autoTouchDetected, setAutoTouchDetected] = useState<boolean>(() =>
     detectTouchEnvironment()
   );
-  const [showSettings, setShowSettings] = useState(false);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
+
+  // Single Active UI Manager: hanya 1 modal/popover/menu yang aktif kapan pun!
+  const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('none');
+  const [seedPlotId, setSeedPlotId] = useState<number>(0);
+  const [socialPickerTarget, setSocialPickerTarget] = useState<{
+    mode: 'give' | 'feed';
+    target: { id: string; nickname: string };
+  } | null>(null);
+  const [desktopMinimapOpen, setDesktopMinimapOpen] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1024 && window.innerHeight >= 600
+  );
+  const [loginCustomizerOpen, setLoginCustomizerOpen] = useState(false);
+
   const [teleportNonce, setTeleportNonce] = useState(0);
+  const [jumpCommandNonce, setJumpCommandNonce] = useState(0);
+  const [triggerActionNonce, setTriggerActionNonce] = useState(0);
+  const [cancelWalkNonce, setCancelWalkNonce] = useState(0);
   const [isMicSimulated, setIsMicSimulated] = useState(false);
   const [selfSpeaking, setSelfSpeaking] = useState(false);
 
   const touchMode =
     touchControlsMode === 'auto' ? autoTouchDetected : touchControlsMode === 'on';
+  const isPortraitNarrow = viewportSize.w < 520;
 
-  // Jam Dunia Game Server-Synced (1 menit dunia nyata = 1 jam game -> 1 detik nyata = 1 menit game!)
+  // Jam Dunia Game Server-Synced (1 menit dunia nyata = 1 jam game)
   const [gameClock, setGameClock] = useState<GameClockState>(() => ({
     gameDay: 1,
     gameMinutes: 480,
@@ -182,12 +207,20 @@ export default function App() {
   const [selfLevel, setSelfLevel] = useState<number>(1);
   const [selfExp, setSelfExp] = useState<number>(0);
   const [sleepVote, setSleepVote] = useState<SleepVoteState | null>(null);
+  const [sleepCountdownSecs, setSleepCountdownSecs] = useState<number | null>(null);
   const [morningSkipBanner, setMorningSkipBanner] = useState<{
     gameDay: number;
     startedAt: number;
   } | null>(null);
-  const [roomNotice, setRoomNotice] = useState<string | null>(null);
-  const [activeCoLivingModal, setActiveCoLivingModal] = useState<CoLivingModalState>(null);
+
+  // Stack Notifikasi HUD (maks 2 toast tampil sekaligus, auto-dismiss 3 detik!)
+  const [toasts, setToasts] = useState<HudToast[]>([]);
+  const [activePrompt, setActivePrompt] = useState<ContextActionTarget | null>(null);
+  const [currentZoneId, setCurrentZoneId] = useState<MapZoneId | null>(null);
+  const [zoneBanner, setZoneBanner] = useState<{ label: string; icon: string; color: string } | null>(
+    null
+  );
+
   const [cookingAnimTrigger, setCookingAnimTrigger] = useState<{
     nonce: number;
     active: boolean;
@@ -222,16 +255,17 @@ export default function App() {
   const [emotes, setEmotes] = useState<FloatingEmote[]>([]);
   const [floatingTexts, setFloatingTexts] = useState<FloatingWorldText[]>([]);
   const [activeInteractions, setActiveInteractions] = useState<ActiveInteraction[]>([]);
-  const [showCustomizer, setShowCustomizer] = useState(false);
   const [quickModeCommand, setQuickModeCommand] = useState<QuickModeCommand | null>(null);
+  const [navigateZoneCommand, setNavigateZoneCommand] = useState<NavigateZoneCommand | null>(null);
 
+  const joystickVectorRef = useRef<JoystickVector>({ sx: 0, sy: 0 });
   const socketRef = useRef<HangoutSocket | null>(null);
   const discordSessionRef = useRef<DiscordSession | null>(null);
   const avatarRef = useRef<AvatarConfig>(avatar);
   const selfHungerRef = useRef<number>(selfHunger);
   const selfHygieneRef = useRef<number>(selfHygiene);
   const lastRumbleAtRef = useRef<number>(0);
-  const noticeTimerRef = useRef<number | null>(null);
+  const zoneBannerTimerRef = useRef<number | null>(null);
   const morningTimerRef = useRef<number | null>(null);
   avatarRef.current = avatar;
   selfHungerRef.current = selfHunger;
@@ -244,12 +278,45 @@ export default function App() {
   const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
   const nearDiningTable = selfPlayer ? isNearDiningTable(selfPlayer.x, selfPlayer.y) : false;
 
-  const showRoomNotice = useCallback((text: string) => {
-    setRoomNotice(text);
-    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => {
-      setRoomNotice(null);
-    }, 3800);
+  const openOverlay = useCallback((next: ActiveOverlay) => {
+    if (next === 'inventory') soundManager.playBagOpen();
+    else if (next === 'fridge') soundManager.playFridgeOpen();
+    else if (next !== 'none') soundManager.playUiPop();
+    if (next === 'avatar') setSlotError(null);
+    setActiveOverlay(next);
+  }, []);
+
+  const toggleOverlay = useCallback((next: ActiveOverlay) => {
+    setActiveOverlay((prev) => {
+      if (prev === next) return 'none';
+      if (next === 'inventory') soundManager.playBagOpen();
+      else if (next === 'fridge') soundManager.playFridgeOpen();
+      else if (next !== 'none') soundManager.playUiPop();
+      if (next === 'avatar') setSlotError(null);
+      return next;
+    });
+  }, []);
+
+  const closeOverlay = useCallback(() => {
+    setActiveOverlay('none');
+  }, []);
+
+  const pushToast = useCallback((text: string) => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const now = Date.now();
+    setToasts((prev) => [...prev.slice(-1), { id, text, createdAt: now }]);
+  }, []);
+
+  const handleZoneChange = useCallback((zoneId: MapZoneId | null) => {
+    setCurrentZoneId(zoneId);
+    if (!zoneId) return;
+    const z = MAP_ZONES[zoneId];
+    if (!z) return;
+    setZoneBanner({ label: z.label, icon: z.icon, color: z.color });
+    if (zoneBannerTimerRef.current) window.clearTimeout(zoneBannerTimerRef.current);
+    zoneBannerTimerRef.current = window.setTimeout(() => {
+      setZoneBanner(null);
+    }, 2200);
   }, []);
 
   const pushFloatingText = useCallback((playerId: string, text: string, color = '#86efac') => {
@@ -314,24 +381,43 @@ export default function App() {
     saveAudioSettings(audioSettings);
   }, [audioSettings]);
 
+  // Pantau ukuran viewport & deteksi perangkat sentuh secara responsif
   useEffect(() => {
-    const syncTouch = () => setAutoTouchDetected(detectTouchEnvironment());
+    const syncViewport = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setViewportSize({ w, h });
+      setAutoTouchDetected(detectTouchEnvironment());
+    };
     const mq = window.matchMedia('(pointer: coarse)');
-    window.addEventListener('resize', syncTouch);
-    window.addEventListener('orientationchange', syncTouch);
-    mq.addEventListener?.('change', syncTouch);
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    mq.addEventListener?.('change', syncViewport);
     return () => {
-      window.removeEventListener('resize', syncTouch);
-      window.removeEventListener('orientationchange', syncTouch);
-      mq.removeEventListener?.('change', syncTouch);
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      mq.removeEventListener?.('change', syncViewport);
     };
   }, []);
 
-  // Tick jam dunia game setiap 1 detik nyata (= 1 menit game!)
+  // Hitung mundur 5..4..3..2..1 untuk Tidur Bersama
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setClockTickNow(Date.now());
-    }, 1000);
+    if (!sleepVote?.countdownEndsAt) {
+      setSleepCountdownSecs(null);
+      return;
+    }
+    const update = () => {
+      const rem = Math.max(1, Math.ceil((sleepVote.countdownEndsAt! - Date.now()) / 1000));
+      setSleepCountdownSecs(rem);
+    };
+    update();
+    const id = window.setInterval(update, 200);
+    return () => window.clearInterval(id);
+  }, [sleepVote?.countdownEndsAt]);
+
+  // Tick jam game tiap 1 detik nyata (= 1 menit game)
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTickNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -367,32 +453,30 @@ export default function App() {
     };
   }, []);
 
-  // Shortcut keyboard "Z" (Zoom) & "I" / "B" (Tas Pribadi) & "Escape" (Tutup modal)
+  // Shortcut keyboard global: Esc (tutup overlay aktif), I/B (Tas), Z (Zoom)
   useEffect(() => {
     if (!session) return;
     const handleKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (key === 'escape') {
+        setActiveOverlay('none');
+        return;
+      }
       if (e.target instanceof HTMLElement) {
         const tag = e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const key = e.key.toLowerCase();
       if (key === 'z') {
         setZoomMode((prev) => (prev === 'normal' ? 'closeup' : 'normal'));
       } else if (key === 'i' || key === 'b') {
         e.preventDefault();
-        setActiveCoLivingModal((prev) => {
-          if (prev?.kind === 'bag') return null;
-          soundManager.playBagOpen();
-          return { kind: 'bag' };
-        });
-      } else if (key === 'escape') {
-        setActiveCoLivingModal(null);
+        toggleOverlay('inventory');
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [session]);
+  }, [session, toggleOverlay]);
 
   // Koneksi Socket.io / Cloudflare WS real-time
   useEffect(() => {
@@ -428,11 +512,12 @@ export default function App() {
 
     socket.on('admin:kicked', (data: AdminKickedEvent) => {
       setKickedMessage(data.message || 'Kamu telah dikeluarkan dari apartemen oleh Admin [ILKOM 1].');
+      setActiveOverlay('none');
       setSession(null);
     });
 
     socket.on('admin:error', (data: { message?: string }) => {
-      if (data?.message) showRoomNotice(data.message);
+      if (data?.message) pushToast(data.message);
     });
 
     socket.on('room:state', (data: RoomStateEvent) => {
@@ -495,13 +580,11 @@ export default function App() {
       morningTimerRef.current = window.setTimeout(() => {
         setMorningSkipBanner(null);
       }, 2600);
-      showRoomNotice(`☀️ Selamat Pagi! Hari ke-${data.gameDay} (+20 EXP untuk yang ikut tidur!)`);
+      pushToast(`☀️ Selamat Pagi! Hari ke-${data.gameDay} (+20 EXP)`);
     });
 
     socket.on('inventory:updated', (data: InventoryUpdatedEvent) => {
-      if (Array.isArray(data.inventory)) {
-        setInventory(data.inventory);
-      }
+      if (Array.isArray(data.inventory)) setInventory(data.inventory);
       if (data.floatText && socket.id) {
         pushFloatingText(socket.id, data.floatText, '#86efac');
       }
@@ -509,7 +592,7 @@ export default function App() {
 
     socket.on('inventory:full', (data: InventoryFullEvent) => {
       soundManager.playBagFullBloop();
-      showRoomNotice(data.message || 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.');
+      pushToast(data.message || 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.');
     });
 
     socket.on('player:held_updated', (data: PlayerHeldUpdatedEvent) => {
@@ -531,7 +614,7 @@ export default function App() {
       pushFloatingText(data.playerId, `+${data.amount} EXP`, '#4ade80');
       if (data.leveledUp) {
         pushFloatingText(data.playerId, `⭐ LEVEL ${data.level}!`, '#fde047');
-        showRoomNotice(`🎉 ${data.nickname} naik ke Level ${data.level}! ⭐`);
+        pushToast(`🎉 ${data.nickname} naik ke Level ${data.level}! ⭐`);
       }
       setLastExpEvent({ ...data, nonce: Date.now() + Math.random() });
     });
@@ -539,11 +622,9 @@ export default function App() {
     socket.on('player:item_gifted', (data: PlayerItemGiftedEvent) => {
       setLastItemGiftedEvent({ ...data, nonce: Date.now() + Math.random() });
       if (data.toPlayerId === socket.id) {
-        showRoomNotice(`🎁 ${data.fromNickname} memberimu 1x ${data.itemName}! ${data.icon}`);
+        pushToast(`🎁 ${data.fromNickname} memberimu ${data.itemName}! ${data.icon}`);
       } else {
-        showRoomNotice(
-          `🎁 ${data.fromNickname} memberi ${data.itemName} ${data.icon} ke ${data.toNickname}`
-        );
+        pushToast(`🎁 ${data.fromNickname} → ${data.toNickname}: ${data.itemName}`);
       }
     });
 
@@ -551,9 +632,7 @@ export default function App() {
       setLastFedFriendEvent({ ...data, nonce: Date.now() + Math.random() });
       if (data.isRawFish) {
         pushPlayerBubble(data.toPlayerId, `🐟?! Ikan mentah?! 😂 (+10)`, 4200, '#fb923c');
-        showRoomNotice(
-          `😂 ${data.fromNickname} iseng menyuapi ${data.toNickname} ${data.itemName} mentah!`
-        );
+        pushToast(`😂 ${data.fromNickname} menyuapi ${data.toNickname} ikan mentah!`);
       } else {
         pushPlayerBubble(
           data.toPlayerId,
@@ -561,13 +640,11 @@ export default function App() {
           3800,
           '#fbbf24'
         );
-        if (data.toPlayerId === socket.id) {
-          showRoomNotice(`🍽️ ${data.fromNickname} menyuapimu ${data.itemName}! ${data.icon}`);
-        } else {
-          showRoomNotice(
-            `🍽️ ${data.fromNickname} menyuapi ${data.toNickname} ${data.itemName} ${data.icon}`
-          );
-        }
+        pushToast(
+          data.toPlayerId === socket.id
+            ? `🍽️ ${data.fromNickname} menyuapimu ${data.itemName}!`
+            : `🍽️ ${data.fromNickname} menyuapi ${data.toNickname} ${data.itemName}`
+        );
       }
     });
 
@@ -766,9 +843,7 @@ export default function App() {
     });
 
     socket.on('cats:updated', (data: CatsUpdatedEvent) => {
-      if (Array.isArray(data.cats)) {
-        setCats(data.cats);
-      }
+      if (Array.isArray(data.cats)) setCats(data.cats);
     });
 
     socket.on('cat:petted', (data: CatPettedEvent) => {
@@ -796,7 +871,7 @@ export default function App() {
 
     socket.on('coliving:updated', (data: CoLivingUpdatedEvent) => {
       if (data.coLiving) setCoLiving(data.coLiving);
-      if (data.notice) showRoomNotice(data.notice);
+      if (data.notice) pushToast(data.notice);
     });
 
     socket.on('coop:fed', (data: CoopFedEvent) => {
@@ -882,10 +957,11 @@ export default function App() {
       setIsMicSimulated(false);
       setSelfSpeaking(false);
       setSleepVote(null);
+      setActiveOverlay('none');
     };
-  }, [session, adjustHygiene, pushFloatingText, pushPlayerBubble, showRoomNotice]);
+  }, [session, adjustHygiene, pushFloatingText, pushPlayerBubble, pushToast]);
 
-  // Penurunan halus status Lapar & Bersih + tanda lapar lucu (<25%)
+  // Penurunan halus status Lapar & Bersih
   useEffect(() => {
     if (!session || !connected) return;
     const hungerTimer = window.setInterval(() => {
@@ -918,15 +994,22 @@ export default function App() {
     };
   }, [session, connected, syncMyStats, pushPlayerBubble]);
 
-  // Pembersihan timer chat, emote, interaksi, floating text, & gift status
+  // Pembersihan timer chat, emote, interaksi, floating text, gift status, & auto-dismiss Toast 3 dtk!
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const now = performance.now();
+      const nowPerf = performance.now();
+      const nowEpoch = Date.now();
+
+      setToasts((prev) => {
+        const alive = prev.filter((t) => nowEpoch - t.createdAt < TOAST_DURATION_MS);
+        return alive.length === prev.length ? prev : alive;
+      });
+
       setChatBubbles((prev) => {
         let changed = false;
         const next = new Map(prev);
         for (const [key, bubble] of next.entries()) {
-          if (bubble.expiresAt <= now) {
+          if (bubble.expiresAt <= nowPerf) {
             next.delete(key);
             changed = true;
           }
@@ -935,17 +1018,17 @@ export default function App() {
       });
 
       setEmotes((prev) => {
-        const alive = prev.filter((e) => now - e.createdAt < e.durationMs);
+        const alive = prev.filter((e) => nowPerf - e.createdAt < e.durationMs);
         return alive.length === prev.length ? prev : alive;
       });
 
       setFloatingTexts((prev) => {
-        const alive = prev.filter((f) => now - f.createdAt < f.durationMs);
+        const alive = prev.filter((f) => nowPerf - f.createdAt < f.durationMs);
         return alive.length === prev.length ? prev : alive;
       });
 
       setActiveInteractions((prev) => {
-        const alive = prev.filter((a) => a.expiresAt > now);
+        const alive = prev.filter((a) => a.expiresAt > nowPerf);
         return alive.length === prev.length ? prev : alive;
       });
 
@@ -953,7 +1036,7 @@ export default function App() {
         let changed = false;
         const next = new Map(prev);
         for (const [key, st] of next.entries()) {
-          if (st.expiresAt <= now) {
+          if (st.expiresAt <= nowPerf) {
             next.delete(key);
             changed = true;
           }
@@ -968,13 +1051,10 @@ export default function App() {
   const handleLocalJoin = (nickname: string, roomId: string) => {
     setJoinError(null);
     setKickedMessage(null);
+    setLoginCustomizerOpen(false);
     saveLocalProfile({ nickname, roomId });
     setLocalProfile({ nickname, roomId });
-    setSession({
-      runMode: 'local',
-      roomId,
-      nickname,
-    });
+    setSession({ runMode: 'local', roomId, nickname });
   };
 
   const handleAvatarChange = useCallback(
@@ -1052,14 +1132,14 @@ export default function App() {
     []
   );
 
-  const handleToggleZoom = () => {
+  const handleToggleZoom = useCallback(() => {
     setZoomMode((prev) => (prev === 'normal' ? 'closeup' : 'normal'));
-  };
+  }, []);
 
-  const handleChangeTouchControlsMode = (mode: TouchControlsMode) => {
+  const handleChangeTouchControlsMode = useCallback((mode: TouchControlsMode) => {
     setTouchControlsMode(mode);
     saveTouchControlsMode(mode);
-  };
+  }, []);
 
   const handleChangeAudioSettings = useCallback((patch: Partial<AudioSettings>) => {
     setAudioSettings((prev) => ({ ...prev, ...patch }));
@@ -1078,10 +1158,10 @@ export default function App() {
 
   const handleOpenSocialItemPicker = useCallback(
     (mode: 'give' | 'feed', target: { id: string; nickname: string }) => {
-      soundManager.playUiPop();
-      setActiveCoLivingModal({ kind: 'social_picker', mode, target });
+      setSocialPickerTarget({ mode, target });
+      openOverlay('socialPicker');
     },
-    []
+    [openOverlay]
   );
 
   const handleAdminKick = useCallback((targetPlayerId: string) => {
@@ -1112,7 +1192,7 @@ export default function App() {
     }));
   }, []);
 
-  const handleToggleSimMic = () => {
+  const handleToggleSimMic = useCallback(() => {
     setIsMicSimulated((prev) => {
       const next = !prev;
       setSelfSpeaking(next);
@@ -1126,47 +1206,37 @@ export default function App() {
       }
       return next;
     });
-  };
+  }, [selfId]);
 
-  const handleSelectQuickMode = (mode: QuickMode) => {
+  const handleSelectQuickMode = useCallback((mode: QuickMode) => {
     setQuickModeCommand({ id: Date.now(), mode });
-  };
+  }, []);
 
-  const handleSendEmote = (emote: string) => {
+  const handleNavigateZone = useCallback((zoneId: MapZoneId) => {
+    setNavigateZoneCommand({ id: Date.now(), zoneId });
+  }, []);
+
+  const handleSendEmote = useCallback((emote: string) => {
     if (!socketRef.current?.connected) return;
     socketRef.current.emit('player:emote', { emote });
-  };
+  }, []);
 
-  const handleSendChat = (message: string) => {
+  const handleSendChat = useCallback((message: string) => {
     if (!socketRef.current?.connected) return;
     socketRef.current.emit('player:chat', { message });
-  };
+  }, []);
 
   // --- Handlers Inventory, Kulkas 2 Arah, Kompor, Meja Makan, Wastafel, Kebun, Ayam, & Kolam Ikan ---
-  const handleOpenBag = useCallback(() => {
-    soundManager.playBagOpen();
-    setActiveCoLivingModal((prev) => (prev?.kind === 'bag' ? null : { kind: 'bag' }));
-  }, []);
-
-  const handleOpenFridge = useCallback(() => {
-    soundManager.playFridgeOpen();
-    setActiveCoLivingModal({ kind: 'fridge' });
-  }, []);
-
-  const handleOpenStove = useCallback(() => {
-    soundManager.playUiPop();
-    setActiveCoLivingModal({ kind: 'stove' });
-  }, []);
-
-  const handleOpenFishingBoard = useCallback(() => {
-    soundManager.playUiPop();
-    setActiveCoLivingModal({ kind: 'fishing_board' });
-  }, []);
-
-  const handleOpenSeedPicker = useCallback((plotId: number) => {
-    soundManager.playUiPop();
-    setActiveCoLivingModal({ kind: 'seed', plotId });
-  }, []);
+  const handleOpenFridge = useCallback(() => openOverlay('fridge'), [openOverlay]);
+  const handleOpenStove = useCallback(() => openOverlay('cooking'), [openOverlay]);
+  const handleOpenFishingBoard = useCallback(() => openOverlay('fishingRecord'), [openOverlay]);
+  const handleOpenSeedPicker = useCallback(
+    (plotId: number) => {
+      setSeedPlotId(plotId);
+      openOverlay('seed');
+    },
+    [openOverlay]
+  );
 
   const handleHoldItem = useCallback((itemId: ItemId | null) => {
     if (!socketRef.current?.connected) return;
@@ -1301,12 +1371,14 @@ export default function App() {
   if (bootingDiscord) {
     return (
       <div className="login-backdrop">
-        <div className="pixel-card login-card loading-card">
-          <div className="login-badge">DISCORD ACTIVITIES</div>
-          <h1 className="pixel-title">APARTEMEN 8 PENGHUNI</h1>
-          <p className="login-subtitle">Menghubungkan ke Discord Voice Channel...</p>
-          <div className="loading-bar">
-            <div className="loading-bar-fill" />
+        <div className="modal-shell loading-modal-shell" style={{ ['--modal-max-w' as string]: '400px' }}>
+          <div className="modal-shell-body loading-body">
+            <div className="login-badge">DISCORD ACTIVITIES</div>
+            <h1 className="pixel-title">APARTEMEN 8 PENGHUNI</h1>
+            <p className="modal-shell-subtitle">Menghubungkan ke Discord Voice Channel...</p>
+            <div className="loading-bar">
+              <div className="loading-bar-fill" />
+            </div>
           </div>
         </div>
       </div>
@@ -1317,14 +1389,15 @@ export default function App() {
     return (
       <>
         {kickedMessage && (
-          <div className="modal-backdrop">
-            <div className="pixel-card modal-sheet kicked-modal" role="alertdialog" aria-label="Dikeluarkan oleh Admin">
-              <div className="kicked-icon">👑🚪</div>
-              <h2>Dikeluarkan dari Apartemen</h2>
-              <p>{kickedMessage}</p>
+          <ModalShell
+            title="👑 Dikeluarkan dari Apartemen"
+            ariaLabel="Dikeluarkan oleh Admin"
+            maxWidth={400}
+            hideClose
+            footer={
               <button
                 type="button"
-                className="pixel-btn primary"
+                className="ui-btn ui-btn-primary full-width"
                 onClick={() => {
                   setKickedMessage(null);
                   if (discordSessionRef.current) {
@@ -1340,8 +1413,10 @@ export default function App() {
               >
                 Kembali ke Pilih Slot
               </button>
-            </div>
-          </div>
+            }
+          >
+            <p className="kicked-message-body">{kickedMessage}</p>
+          </ModalShell>
         )}
 
         <LocalLoginScreen
@@ -1354,17 +1429,17 @@ export default function App() {
           onJoin={handleLocalJoin}
           onOpenCustomizer={(slots) => {
             setOccupiedSlots(slots);
-            setShowCustomizer(true);
+            setLoginCustomizerOpen(true);
           }}
         />
-        {showCustomizer && (
+        {loginCustomizerOpen && (
           <AvatarCustomizer
             avatar={avatar}
             occupiedSlots={occupiedSlots}
             selfId={null}
             slotError={slotError}
             onChange={handleAvatarChange}
-            onClose={() => setShowCustomizer(false)}
+            onClose={() => setLoginCustomizerOpen(false)}
           />
         )}
       </>
@@ -1373,44 +1448,7 @@ export default function App() {
 
   return (
     <div className={`app-shell ${touchMode ? 'touch-mode' : ''}`}>
-      <TopBar
-        runMode={session.runMode}
-        roomId={session.roomId}
-        connected={connected}
-        players={players}
-        selfId={selfId}
-        selfHunger={selfHunger}
-        selfHygiene={selfHygiene}
-        selfLevel={selfLevel}
-        selfExp={selfExp}
-        isAdmin={isAdmin}
-        zoomMode={zoomMode}
-        touchMode={touchMode}
-        touchControlsMode={touchControlsMode}
-        showSettings={showSettings}
-        atmosphere={atmosphere}
-        timeOverride={timeOverride}
-        weather={weather}
-        audioSettings={audioSettings}
-        isMicSimulated={isMicSimulated}
-        selfSpeaking={selfSpeaking}
-        onAdminKick={handleAdminKick}
-        onChangeTimeOverride={setTimeOverride}
-        onChangeTouchControlsMode={handleChangeTouchControlsMode}
-        onChangeAudioSettings={handleChangeAudioSettings}
-        onToggleWeather={handleToggleWeather}
-        onToggleSettings={() => setShowSettings((prev) => !prev)}
-        onCloseSettings={() => setShowSettings(false)}
-        onToggleZoom={handleToggleZoom}
-        onToggleSimMic={handleToggleSimMic}
-        onToggleCustomizer={() => {
-          setShowSettings(false);
-          setSlotError(null);
-          setShowCustomizer(true);
-        }}
-        onLeaveRoom={session.runMode === 'local' ? () => setSession(null) : undefined}
-      />
-
+      {/* LAYER 1–5: Full-Viewport 2.5D Isometric Canvas + In-World Overlays */}
       <HangoutCanvas
         players={players}
         cats={cats}
@@ -1428,8 +1466,14 @@ export default function App() {
         bgmPlaying={audioSettings.bgmEnabled && !audioSettings.muted}
         zoomMode={zoomMode}
         touchMode={touchMode}
+        activeOverlay={activeOverlay}
+        joystickVectorRef={joystickVectorRef}
         teleportNonce={teleportNonce}
+        jumpCommandNonce={jumpCommandNonce}
+        triggerActionNonce={triggerActionNonce}
+        cancelWalkNonce={cancelWalkNonce}
         quickModeCommand={quickModeCommand}
+        navigateZoneCommand={navigateZoneCommand}
         cookingAnimTrigger={cookingAnimTrigger}
         lastJumpEvent={lastJumpEvent}
         lastSocialEvent={lastSocialEvent}
@@ -1439,9 +1483,11 @@ export default function App() {
         lastCatPetEvent={lastCatPetEvent}
         lastCoopFedEvent={lastCoopFedEvent}
         lastFishCaughtEvent={lastFishCaughtEvent}
-        sleepVote={sleepVote}
         morningSkipBanner={morningSkipBanner}
-        roomNotice={roomNotice}
+        onActivePromptChange={setActivePrompt}
+        onZoneChange={handleZoneChange}
+        onOpenOverlay={openOverlay}
+        onCloseOverlay={closeOverlay}
         onLocalMove={handleLocalMove}
         onLocalStateChange={handleLocalStateChange}
         onLocalJump={handleLocalJump}
@@ -1450,9 +1496,6 @@ export default function App() {
         onOpenSocialItemPicker={handleOpenSocialItemPicker}
         onAdminKick={handleAdminKick}
         onPetCat={handlePetCat}
-        onToggleWeather={handleToggleWeather}
-        onToggleBgm={handleToggleBgm}
-        onSendEmote={handleSendEmote}
         onOpenFridge={handleOpenFridge}
         onOpenStove={handleOpenStove}
         onWashSink={handleWashSink}
@@ -1468,7 +1511,62 @@ export default function App() {
         onShowerComplete={handleShowerComplete}
       />
 
-      {activeCoLivingModal?.kind === 'bag' && (
+      {/* ARSITEKTUR HUD 6 ZONA (Full-Viewport Flex/Grid, Zero Overlap!) */}
+      <HudOverlay
+        runMode={session.runMode}
+        connected={connected}
+        players={players}
+        selfId={selfId}
+        selfSlot={selfPlayer?.avatar.slot ?? avatar.slot}
+        selfLevel={selfLevel}
+        selfExp={selfExp}
+        selfHunger={selfHunger}
+        selfHygiene={selfHygiene}
+        currentState={currentState}
+        isSeated={Boolean(selfPlayer?.seatId)}
+        canJump={currentState !== 'sleep'}
+        isAdmin={isAdmin}
+        inventoryCount={inventory.length}
+        atmosphere={atmosphere}
+        weather={weather}
+        audioSettings={audioSettings}
+        bgmPlaying={audioSettings.bgmEnabled && !audioSettings.muted}
+        zoomMode={zoomMode}
+        touchMode={touchMode}
+        isMicSimulated={isMicSimulated}
+        selfSpeaking={selfSpeaking}
+        viewportSize={viewportSize}
+        activeOverlay={activeOverlay}
+        desktopMinimapOpen={desktopMinimapOpen}
+        activePrompt={activePrompt}
+        currentZoneId={currentZoneId}
+        zoneBanner={zoneBanner}
+        sleepVote={sleepVote}
+        sleepCountdownSecs={sleepCountdownSecs}
+        toasts={toasts}
+        joystickVectorRef={joystickVectorRef}
+        onJoystickStart={() => {
+          setCancelWalkNonce((n) => n + 1);
+          if (activeOverlay !== 'none') closeOverlay();
+        }}
+        onTriggerAction={() => setTriggerActionNonce((n) => n + 1)}
+        onJump={() => setJumpCommandNonce((n) => n + 1)}
+        onSelectMode={handleSelectQuickMode}
+        onSendEmote={handleSendEmote}
+        onSendChat={handleSendChat}
+        onToggleOverlay={toggleOverlay}
+        onCloseOverlay={closeOverlay}
+        onToggleDesktopMinimap={() => setDesktopMinimapOpen((p) => !p)}
+        onNavigateZone={handleNavigateZone}
+        onToggleMute={() => handleChangeAudioSettings({ muted: !audioSettings.muted })}
+        onToggleZoom={handleToggleZoom}
+        onToggleSimMic={handleToggleSimMic}
+        onToggleWeather={handleToggleWeather}
+        onToggleBgm={handleToggleBgm}
+      />
+
+      {/* SINGLE ACTIVE UI MANAGER: Hanya 1 Modal Aktif Kapan Pun (Universal ModalShell!) */}
+      {activeOverlay === 'inventory' && (
         <InventoryModal
           inventory={inventory}
           heldItem={selfPlayer?.heldItem ?? null}
@@ -1478,26 +1576,27 @@ export default function App() {
           onEat={handleEatInventoryItem}
           onPlaceOnTable={handlePlaceDishOnTableFromBag}
           onDiscard={handleDiscardInventoryItem}
-          onClose={() => setActiveCoLivingModal(null)}
+          onClose={closeOverlay}
         />
       )}
 
-      {activeCoLivingModal?.kind === 'fridge' && coLiving && (
+      {activeOverlay === 'fridge' && coLiving && (
         <FridgeModal
           inventory={inventory}
           fridge={coLiving.fridge}
           selfHunger={selfHunger}
           nearDiningTable={nearDiningTable}
+          isPortraitNarrow={isPortraitNarrow}
           onDeposit={handleFridgeDeposit}
           onDepositAllRaw={handleFridgeDepositAllRaw}
           onWithdraw={handleFridgeWithdraw}
           onEatDish={handleEatFridgeDish}
           onPlaceFridgeDishOnTable={handlePlaceDishOnTableFromFridge}
-          onClose={() => setActiveCoLivingModal(null)}
+          onClose={closeOverlay}
         />
       )}
 
-      {activeCoLivingModal?.kind === 'stove' && coLiving && (
+      {activeOverlay === 'cooking' && coLiving && (
         <CookingModal
           inventory={inventory}
           fridge={coLiving.fridge}
@@ -1506,72 +1605,98 @@ export default function App() {
           onFinishCook={handleFinishCook}
           onEatFromBag={handleEatInventoryItem}
           onPlaceOnTableFromBag={handlePlaceDishOnTableFromBag}
-          onClose={() => setActiveCoLivingModal(null)}
+          onClose={closeOverlay}
         />
       )}
 
-      {activeCoLivingModal?.kind === 'fishing_board' && coLiving && (
+      {activeOverlay === 'fishingRecord' && coLiving && (
         <FishingRecordsModal
           records={coLiving.fishingRecords ?? []}
-          onClose={() => setActiveCoLivingModal(null)}
+          onClose={closeOverlay}
         />
       )}
 
-      {activeCoLivingModal?.kind === 'seed' && (
+      {activeOverlay === 'seed' && (
         <SeedPickerModal
-          plotId={activeCoLivingModal.plotId}
+          plotId={seedPlotId}
           onPlant={handlePlantPlot}
-          onClose={() => setActiveCoLivingModal(null)}
+          onClose={closeOverlay}
         />
       )}
 
-      {activeCoLivingModal?.kind === 'social_picker' && (
+      {activeOverlay === 'socialPicker' && socialPickerTarget && (
         <SocialItemPickerModal
-          mode={activeCoLivingModal.mode}
-          targetNickname={activeCoLivingModal.target.nickname}
+          mode={socialPickerTarget.mode}
+          targetNickname={socialPickerTarget.target.nickname}
           inventory={inventory}
           onPickItem={(itemId) => {
             if (!socketRef.current?.connected) return;
-            if (activeCoLivingModal.mode === 'feed') {
+            if (socialPickerTarget.mode === 'feed') {
               socketRef.current.emit('player:feed_player', {
-                targetPlayerId: activeCoLivingModal.target.id,
+                targetPlayerId: socialPickerTarget.target.id,
                 itemId,
               });
             } else {
               socketRef.current.emit('player:give_item', {
-                targetPlayerId: activeCoLivingModal.target.id,
+                targetPlayerId: socialPickerTarget.target.id,
                 itemId,
               });
             }
           }}
-          onClose={() => setActiveCoLivingModal(null)}
+          onClose={closeOverlay}
         />
       )}
 
-      <QuickModeBar
-        currentState={currentState}
-        touchMode={touchMode}
-        inventoryCount={inventory.length}
-        onOpenBag={handleOpenBag}
-        onSelectMode={handleSelectQuickMode}
-        onSendEmote={handleSendEmote}
-        onSendChat={handleSendChat}
-        onOpenCustomizer={() => {
-          setShowSettings(false);
-          setSlotError(null);
-          setShowCustomizer(true);
-        }}
-        onOpenSettings={() => setShowSettings((prev) => !prev)}
-      />
-
-      {showCustomizer && (
+      {activeOverlay === 'avatar' && (
         <AvatarCustomizer
           avatar={avatar}
           occupiedSlots={occupiedSlots}
           selfId={selfId}
           slotError={slotError}
           onChange={handleAvatarChange}
-          onClose={() => setShowCustomizer(false)}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'settings' && (
+        <SettingsModal
+          runMode={session.runMode}
+          roomId={session.roomId}
+          players={players}
+          selfId={selfId}
+          isAdmin={isAdmin}
+          touchMode={touchMode}
+          touchControlsMode={touchControlsMode}
+          audioSettings={audioSettings}
+          timeOverride={timeOverride}
+          weather={weather}
+          zoomMode={zoomMode}
+          onChangeTouchControlsMode={handleChangeTouchControlsMode}
+          onChangeAudioSettings={handleChangeAudioSettings}
+          onChangeTimeOverride={setTimeOverride}
+          onToggleWeather={handleToggleWeather}
+          onToggleZoom={handleToggleZoom}
+          onLeaveRoom={session.runMode === 'local' ? () => setSession(null) : undefined}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'admin' && isAdmin && (
+        <AdminModal
+          players={players}
+          selfId={selfId}
+          onAdminKick={handleAdminKick}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'minimapMobile' && (
+        <MinimapModal
+          players={players}
+          selfId={selfId}
+          currentZoneId={currentZoneId}
+          onNavigateZone={handleNavigateZone}
+          onClose={closeOverlay}
         />
       )}
     </div>

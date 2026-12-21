@@ -388,3 +388,26 @@ export interface WallSegment {
 }
 
 export type AppRunMode = 'discord' | 'local';
+
+export type ActiveOverlay =
+  | 'none'
+  | 'inventory'
+  | 'fridge'
+  | 'cooking'
+  | 'avatar'
+  | 'settings'
+  | 'admin'
+  | 'emotes'
+  | 'chat'
+  | 'playerMenu'
+  | 'fishingRecord'
+  | 'minimapMobile'
+  | 'seed'
+  | 'socialPicker'
+  | 'radio';
+
+export interface HudToast {
+  id: string;
+  text: string;
+  createdAt: number;
+}

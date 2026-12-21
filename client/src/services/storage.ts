@@ -100,8 +100,8 @@ export function detectTouchEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
   return (
     window.matchMedia('(pointer: coarse)').matches ||
-    (navigator.maxTouchPoints ?? 0) > 0 ||
-    window.innerWidth <= 900
+    window.matchMedia('(hover: none)').matches ||
+    (navigator.maxTouchPoints ?? 0) > 0
   );
 }
 

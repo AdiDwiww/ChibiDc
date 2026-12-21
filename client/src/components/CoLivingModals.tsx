@@ -6,19 +6,30 @@ import {
   ITEM_CATALOG,
   MAX_INVENTORY_SLOTS,
   RECIPE_BY_ID,
+  SLOTS,
   type RecipeDef,
 } from '../config/roomLayout';
 import { getItemSpriteDataUrl } from '../engine/itemSprite';
 import { soundManager } from '../engine/soundManager';
 import type {
+  AppRunMode,
+  AudioSettings,
+  CameraZoomMode,
   CropId,
   FishingRecordEntry,
   FridgeState,
   IngredientId,
   InventoryItem,
   ItemId,
+  MapZoneId,
+  PlayerState,
   RecipeId,
+  TimeOverrideMode,
+  TouchControlsMode,
+  WeatherMode,
 } from '../types';
+import { MinimapRadar } from './MinimapRadar';
+import { ModalShell } from './ModalShell';
 
 export function PixelItemIcon({
   itemId,
@@ -96,173 +107,164 @@ export function InventoryModal({
     inventory[0]?.itemId ?? null
   );
 
-  // Jaga agar item terpilih tetap valid jika stack habis terpakai
   const selectedEntry =
     inventory.find((i) => i.itemId === selectedItemId) ?? inventory[0] ?? null;
   const selectedMeta = selectedEntry ? ITEM_CATALOG[selectedEntry.itemId] : null;
   const isHeldSelected = Boolean(selectedEntry && heldItem === selectedEntry.itemId);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="pixel-card modal-sheet coliving-modal inventory-modal"
-        role="dialog"
-        aria-label="Tas Pribadi"
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div>
-            <h2>
-              🎒 Tas Pribadi ({inventory.length}/{MAX_INVENTORY_SLOTS})
-            </h2>
-            <p className="modal-subtitle">
-              Tersimpan otomatis pada kamar/slotmu • Lapar: <strong>{selfHunger}%</strong>
-            </p>
-          </div>
-          <button type="button" className="pixel-btn ghost compact" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
-        <div className="modal-body-scroll coliving-modal-body">
-          <div className="inv-grid-16">
-            {Array.from({ length: MAX_INVENTORY_SLOTS }).map((_, idx) => {
-              const entry = inventory[idx];
-              if (!entry) {
-                return <div key={`empty-${idx}`} className="inv-slot-cell empty" />;
-              }
-              const meta = ITEM_CATALOG[entry.itemId];
-              const isSelected = selectedEntry?.itemId === entry.itemId;
-              const isHeld = heldItem === entry.itemId;
-              return (
-                <button
-                  key={entry.itemId}
-                  type="button"
-                  className={`inv-slot-cell filled ${isSelected ? 'selected' : ''} ${isHeld ? 'held' : ''}`}
-                  onClick={() => {
-                    soundManager.playUiPop();
-                    setSelectedItemId(entry.itemId);
-                  }}
-                  title={`${meta?.name ?? entry.itemId} (x${entry.qty})`}
-                >
-                  <PixelItemIcon itemId={entry.itemId} size={32} />
-                  <span className="inv-qty-badge">x{entry.qty}</span>
-                  {isHeld && <span className="inv-held-badge" title="Sedang dipegang">✋</span>}
-                </button>
-              );
-            })}
-          </div>
-
-          {selectedEntry && selectedMeta ? (
-            <div className="inv-inspector-card">
-              <div className="inv-inspector-head">
-                <div className="inv-inspector-icon-wrap">
-                  <PixelItemIcon itemId={selectedEntry.itemId} size={36} />
-                </div>
-                <div className="inv-inspector-meta">
-                  <strong>
-                    {selectedMeta.name} <span className="inv-meta-qty">x{selectedEntry.qty}</span>
-                  </strong>
-                  <small>
-                    {selectedMeta.isCookedDish
-                      ? `Masakan Matang • 🍗 +${selectedMeta.hungerRestore ?? 40} Lapar`
-                      : selectedMeta.edible
-                        ? `Bisa Dimakan Segar • 🍗 +${selectedMeta.hungerRestore ?? 16} Lapar`
-                        : selectedMeta.isRawFish
-                          ? 'Hasil Kolam • Bisa dimasak atau iseng disuapkan ke teman!'
-                          : selectedMeta.category === 'sampah'
-                            ? 'Item Iseng Kolam • Bisa dibuang untuk mengosongkan slot'
-                            : selectedMeta.category === 'jurusan'
-                              ? 'Item Khas Jurusan • Bisa dipegang atau diberikan ke teman!'
-                              : 'Bahan Dapur • Simpan di Kulkas atau olah di Kompor'}
-                  </small>
-                </div>
-              </div>
-
-              <div className="inv-inspector-actions">
-                <button
-                  type="button"
-                  className={`pixel-btn compact ${isHeldSelected ? 'zoom-active' : 'secondary'}`}
-                  onClick={() => onHold(isHeldSelected ? null : selectedEntry.itemId)}
-                >
-                  {isHeldSelected ? '✋ Lepas' : '✋ Pegang'}
-                </button>
-
-                {selectedMeta.edible && (
-                  <button
-                    type="button"
-                    className="pixel-btn compact primary"
-                    onClick={() => onEat(selectedEntry.itemId)}
-                  >
-                    🍽️ Makan (+{selectedMeta.hungerRestore ?? 16})
-                  </button>
-                )}
-
-                {selectedMeta.isCookedDish && (
-                  <button
-                    type="button"
-                    disabled={!nearDiningTable}
-                    className={`pixel-btn compact ${nearDiningTable ? 'primary' : 'ghost'}`}
-                    title={
-                      nearDiningTable
-                        ? 'Taruh di Meja Makan 8 Kursi agar bisa dimakan bareng teman (3 porsi)'
-                        : 'Dekati Meja Makan 8 Kursi untuk menaruh hidangan'
-                    }
-                    onClick={() => {
-                      onPlaceOnTable(selectedEntry.itemId as RecipeId);
-                      onClose();
-                    }}
-                  >
-                    🍲 Taruh di Meja
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="pixel-btn compact danger"
-                  onClick={() => onDiscard(selectedEntry.itemId, 1)}
-                >
-                  🗑️ Buang 1
-                </button>
-                {selectedEntry.qty > 1 && (
-                  <button
-                    type="button"
-                    className="pixel-btn compact ghost"
-                    onClick={() => onDiscard(selectedEntry.itemId, selectedEntry.qty)}
-                  >
-                    Buang Semua
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="coliving-empty-note">
-              Tasmu masih kosong. Yuk panen di Kebun Bersama, mancing di Kolam Ikan, ambil telur
-              Ayam, atau masak di Kompor! 🌱🎣🍳
-            </div>
-          )}
-        </div>
-
-        <div className="modal-footer-sticky">
+    <ModalShell
+      title={`🎒 Tas Pribadi (${inventory.length}/${MAX_INVENTORY_SLOTS})`}
+      subtitle={
+        <>
+          Tersimpan otomatis di kamar/slotmu • Lapar: <strong>{selfHunger}%</strong>
+        </>
+      }
+      ariaLabel="Tas Pribadi"
+      maxWidth={560}
+      onClose={onClose}
+      footer={
+        <>
           <span className="modal-footer-hint">Shortcut PC: tekan I atau B</span>
-          <button type="button" className="pixel-btn secondary" onClick={onClose}>
+          <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
             Tutup Tas
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="inv-grid-16">
+        {Array.from({ length: MAX_INVENTORY_SLOTS }).map((_, idx) => {
+          const entry = inventory[idx];
+          if (!entry) {
+            return <div key={`empty-${idx}`} className="inv-slot-cell empty" />;
+          }
+          const meta = ITEM_CATALOG[entry.itemId];
+          const isSelected = selectedEntry?.itemId === entry.itemId;
+          const isHeld = heldItem === entry.itemId;
+          return (
+            <button
+              key={entry.itemId}
+              type="button"
+              className={`inv-slot-cell filled ${isSelected ? 'selected' : ''} ${isHeld ? 'held' : ''}`}
+              onClick={() => {
+                soundManager.playUiPop();
+                setSelectedItemId(entry.itemId);
+              }}
+              title={`${meta?.name ?? entry.itemId} (x${entry.qty})`}
+            >
+              <PixelItemIcon itemId={entry.itemId} size={32} />
+              <span className="inv-qty-badge">x{entry.qty}</span>
+              {isHeld && (
+                <span className="inv-held-badge" title="Sedang dipegang">
+                  ✋
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
-    </div>
+
+      {selectedEntry && selectedMeta ? (
+        <div className="inv-inspector-card">
+          <div className="inv-inspector-head">
+            <div className="inv-inspector-icon-wrap">
+              <PixelItemIcon itemId={selectedEntry.itemId} size={36} />
+            </div>
+            <div className="inv-inspector-meta">
+              <strong>
+                {selectedMeta.name} <span className="inv-meta-qty">x{selectedEntry.qty}</span>
+              </strong>
+              <small>
+                {selectedMeta.isCookedDish
+                  ? `Masakan Matang • 🍗 +${selectedMeta.hungerRestore ?? 40} Lapar`
+                  : selectedMeta.edible
+                    ? `Bisa Dimakan Segar • 🍗 +${selectedMeta.hungerRestore ?? 16} Lapar`
+                    : selectedMeta.isRawFish
+                      ? 'Hasil Kolam • Bisa dimasak atau iseng disuapkan ke teman!'
+                      : selectedMeta.category === 'sampah'
+                        ? 'Item Iseng Kolam • Bisa dibuang untuk mengosongkan slot'
+                        : selectedMeta.category === 'jurusan'
+                          ? 'Item Khas Jurusan • Bisa dipegang atau diberikan ke teman!'
+                          : 'Bahan Dapur • Simpan di Kulkas atau olah di Kompor'}
+              </small>
+            </div>
+          </div>
+
+          <div className="inv-inspector-actions">
+            <button
+              type="button"
+              className={`ui-btn compact ${isHeldSelected ? 'ui-btn-accent' : 'ui-btn-secondary'}`}
+              onClick={() => onHold(isHeldSelected ? null : selectedEntry.itemId)}
+            >
+              {isHeldSelected ? '✋ Lepas' : '✋ Pegang'}
+            </button>
+
+            {selectedMeta.edible && (
+              <button
+                type="button"
+                className="ui-btn compact ui-btn-primary"
+                onClick={() => onEat(selectedEntry.itemId)}
+              >
+                🍽️ Makan (+{selectedMeta.hungerRestore ?? 16})
+              </button>
+            )}
+
+            {selectedMeta.isCookedDish && (
+              <button
+                type="button"
+                disabled={!nearDiningTable}
+                className={`ui-btn compact ${nearDiningTable ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+                title={
+                  nearDiningTable
+                    ? 'Taruh di Meja Makan 8 Kursi (3 porsi)'
+                    : 'Dekati Meja Makan 8 Kursi untuk menaruh hidangan'
+                }
+                onClick={() => {
+                  onPlaceOnTable(selectedEntry.itemId as RecipeId);
+                  onClose();
+                }}
+              >
+                🍲 Taruh di Meja
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="ui-btn compact ui-btn-danger"
+              onClick={() => onDiscard(selectedEntry.itemId, 1)}
+            >
+              🗑️ Buang 1
+            </button>
+            {selectedEntry.qty > 1 && (
+              <button
+                type="button"
+                className="ui-btn compact ui-btn-ghost"
+                onClick={() => onDiscard(selectedEntry.itemId, selectedEntry.qty)}
+              >
+                Buang Semua
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="coliving-empty-note">
+          Tasmu masih kosong. Yuk panen di Kebun Bersama, mancing di Kolam Ikan, ambil telur Ayam,
+          atau masak di Kompor! 🌱🎣🍳
+        </div>
+      )}
+    </ModalShell>
   );
 }
 
 // =========================================================================
-// 2. MODAL KULKAS BERSAMA 2 KOLOM (Transfer 2 Arah: Tas Pribadi <-> Kulkas)
+// 2. MODAL KULKAS BERSAMA (2 Kolom Landscape / Tab Switch Otomatis Portrait < 520px!)
 // =========================================================================
 interface FridgeModalProps {
   inventory: InventoryItem[];
   fridge: FridgeState;
   selfHunger: number;
   nearDiningTable: boolean;
+  isPortraitNarrow: boolean;
   onDeposit: (itemId: ItemId, qty: number, all?: boolean) => void;
   onDepositAllRaw: () => void;
   onWithdraw: (itemId: ItemId, qty: number, all?: boolean) => void;
@@ -283,6 +285,7 @@ export function FridgeModal({
   fridge,
   selfHunger,
   nearDiningTable,
+  isPortraitNarrow,
   onDeposit,
   onDepositAllRaw,
   onWithdraw,
@@ -290,218 +293,229 @@ export function FridgeModal({
   onPlaceFridgeDishOnTable,
   onClose,
 }: FridgeModalProps) {
+  const [activeTab, setActiveTab] = useState<'bag' | 'fridge'>('fridge');
+
   const depositableBagItems = inventory.filter((entry) => {
     const meta = ITEM_CATALOG[entry.itemId];
     return meta && (meta.isRawMaterial || meta.isCookedDish);
   });
   const hasRawMaterials = inventory.some((entry) => ITEM_CATALOG[entry.itemId]?.isRawMaterial);
 
+  const showBagCol = !isPortraitNarrow || activeTab === 'bag';
+  const showFridgeCol = !isPortraitNarrow || activeTab === 'fridge';
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="pixel-card modal-sheet coliving-modal fridge-two-col-modal"
-        role="dialog"
-        aria-label="Kulkas Bersama — Transfer 2 Arah"
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div>
-            <h2>🧊 Kulkas Bersama ↔ 🎒 Tas Pribadi</h2>
-            <p className="modal-subtitle">
-              Pindahkan bahan/masakan 2 arah • Lapar: <strong>{selfHunger}%</strong>
-            </p>
-          </div>
-          <button type="button" className="pixel-btn ghost compact" onClick={onClose}>
-            ✕
+    <ModalShell
+      title="🧊 Kulkas Bersama ↔ 🎒 Tas"
+      subtitle={
+        <>
+          Transfer 2 arah bahan &amp; masakan • Lapar: <strong>{selfHunger}%</strong>
+        </>
+      }
+      ariaLabel="Kulkas Bersama — Transfer 2 Arah"
+      maxWidth={680}
+      onClose={onClose}
+      footer={
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+          Tutup Kulkas
+        </button>
+      }
+    >
+      {isPortraitNarrow && (
+        <div className="modal-tab-bar" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'bag'}
+            className={`ui-btn compact tab-btn ${activeTab === 'bag' ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+            onClick={() => setActiveTab('bag')}
+          >
+            🎒 Tas ({inventory.length}/{MAX_INVENTORY_SLOTS})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'fridge'}
+            className={`ui-btn compact tab-btn ${activeTab === 'fridge' ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+            onClick={() => setActiveTab('fridge')}
+          >
+            🧊 Kulkas ({fridge.cookedDishes.length})
           </button>
         </div>
+      )}
 
-        <div className="modal-body-scroll coliving-modal-body">
-          <div className="fridge-two-col-grid">
-            {/* KOLOM KIRI: TAS PRIBADI */}
-            <section className="fridge-col-pane">
-              <div className="fridge-pane-head">
-                <h3 className="coliving-section-title">
-                  🎒 Tas Pribadi ({inventory.length}/{MAX_INVENTORY_SLOTS})
-                </h3>
-                <button
-                  type="button"
-                  disabled={!hasRawMaterials}
-                  className={`pixel-btn compact full-width ${hasRawMaterials ? 'primary' : 'ghost'}`}
-                  onClick={onDepositAllRaw}
-                >
-                  📦 Simpan Semua Bahan Mentah →
-                </button>
-              </div>
-
-              {depositableBagItems.length === 0 ? (
-                <div className="coliving-empty-note">
-                  Tidak ada bahan mentah atau masakan di tasmu untuk disimpan ke Kulkas.
-                </div>
-              ) : (
-                <div className="transfer-item-list">
-                  {depositableBagItems.map((entry) => {
-                    const meta = ITEM_CATALOG[entry.itemId];
-                    if (!meta) return null;
-                    return (
-                      <div key={entry.itemId} className="transfer-row">
-                        <PixelItemIcon itemId={entry.itemId} size={24} />
-                        <div className="transfer-row-meta">
-                          <strong>{meta.name}</strong>
-                          <small>x{entry.qty}</small>
-                        </div>
-                        <div className="transfer-row-btns">
-                          <button
-                            type="button"
-                            className="pixel-btn secondary compact tiny-btn"
-                            onClick={() => onDeposit(entry.itemId, 1, false)}
-                            title="Simpan 1 ke Kulkas"
-                          >
-                            Simpan 1
-                          </button>
-                          {entry.qty > 1 && (
-                            <button
-                              type="button"
-                              className="pixel-btn ghost compact tiny-btn"
-                              onClick={() => onDeposit(entry.itemId, entry.qty, true)}
-                              title="Simpan semua ke Kulkas"
-                            >
-                              Semua
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* KOLOM KANAN: KULKAS BERSAMA */}
-            <section className="fridge-col-pane">
+      <div className={`fridge-two-col-grid ${isPortraitNarrow ? 'single-tab' : ''}`}>
+        {showBagCol && (
+          <section className="fridge-col-pane">
+            <div className="fridge-pane-head">
               <h3 className="coliving-section-title">
-                🧊 Kulkas Bersama • 🍽️ Masakan ({fridge.cookedDishes.length})
+                🎒 Tas Pribadi ({inventory.length}/{MAX_INVENTORY_SLOTS})
               </h3>
+              <button
+                type="button"
+                disabled={!hasRawMaterials}
+                className={`ui-btn compact full-width ${hasRawMaterials ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+                onClick={onDepositAllRaw}
+              >
+                📦 Simpan Semua Bahan Mentah →
+              </button>
+            </div>
 
-              {fridge.cookedDishes.length === 0 ? (
-                <div className="coliving-empty-note">Belum ada masakan matang di Kulkas.</div>
-              ) : (
-                <div className="transfer-item-list">
-                  {fridge.cookedDishes.map((dish) => {
-                    const rec = RECIPE_BY_ID[dish.recipeId];
-                    if (!rec) return null;
-                    return (
-                      <div key={dish.uid} className="transfer-row dish">
-                        <PixelItemIcon itemId={dish.recipeId} size={26} />
-                        <div className="transfer-row-meta">
-                          <strong>{rec.name}</strong>
-                          <small>
-                            {dish.cookedBy} • +{rec.hungerRestore}
-                          </small>
-                        </div>
-                        <div className="transfer-row-btns">
-                          <button
-                            type="button"
-                            className="pixel-btn primary compact tiny-btn"
-                            onClick={() => {
-                              onEatDish(dish.uid);
-                              onClose();
-                            }}
-                          >
-                            🍽️ Makan
-                          </button>
-                          <button
-                            type="button"
-                            className="pixel-btn secondary compact tiny-btn"
-                            onClick={() => {
-                              onPlaceFridgeDishOnTable(dish.recipeId, dish.uid);
-                              onClose();
-                            }}
-                            title={
-                              nearDiningTable
-                                ? 'Taruh di Meja Makan 8 Kursi'
-                                : 'Taruh di Meja Makan Dapur Bersama'
-                            }
-                          >
-                            🍲 Meja
-                          </button>
-                          <button
-                            type="button"
-                            className="pixel-btn ghost compact tiny-btn"
-                            onClick={() => onWithdraw(dish.recipeId, 1, false)}
-                            title="Ambil 1 ke Tas Pribadi"
-                          >
-                            ← Tas
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <h3 className="coliving-section-title" style={{ marginTop: 10 }}>
-                📦 Stok Bahan Mentah
-              </h3>
-              <div className="fridge-cat-stack">
-                {CATEGORY_LABELS.map((cat) => {
-                  const items = INGREDIENT_LIST.filter((i) => i.category === cat.id);
+            {depositableBagItems.length === 0 ? (
+              <div className="coliving-empty-note">
+                Belum ada bahan mentah atau masakan di tasmu untuk disimpan ke Kulkas.
+              </div>
+            ) : (
+              <div className="transfer-item-list">
+                {depositableBagItems.map((entry) => {
+                  const meta = ITEM_CATALOG[entry.itemId];
+                  if (!meta) return null;
                   return (
-                    <div key={cat.id} className="fridge-cat-card">
-                      <div className="fridge-cat-label">{cat.label}</div>
-                      <div className="transfer-item-list compact">
-                        {items.map((item) => {
-                          const qty = fridge.ingredients[item.id] ?? 0;
-                          return (
-                            <div
-                              key={item.id}
-                              className={`transfer-row mini ${qty === 0 ? 'empty' : ''}`}
-                            >
-                              <PixelItemIcon itemId={item.id} size={20} />
-                              <span className="mini-name">{item.name}</span>
-                              <strong className="ing-qty">x{qty}</strong>
-                              <button
-                                type="button"
-                                disabled={qty <= 0}
-                                className="pixel-btn secondary compact tiny-btn"
-                                onClick={() => onWithdraw(item.id, 1, false)}
-                              >
-                                ← 1
-                              </button>
-                              {qty > 1 && (
-                                <button
-                                  type="button"
-                                  className="pixel-btn ghost compact tiny-btn"
-                                  onClick={() => onWithdraw(item.id, qty, true)}
-                                >
-                                  Semua
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
+                    <div key={entry.itemId} className="transfer-row">
+                      <PixelItemIcon itemId={entry.itemId} size={24} />
+                      <div className="transfer-row-meta">
+                        <strong>{meta.name}</strong>
+                        <small>x{entry.qty}</small>
+                      </div>
+                      <div className="transfer-row-btns">
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn-secondary compact tiny-btn"
+                          onClick={() => onDeposit(entry.itemId, 1, false)}
+                        >
+                          Simpan 1
+                        </button>
+                        {entry.qty > 1 && (
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn-ghost compact tiny-btn"
+                            onClick={() => onDeposit(entry.itemId, entry.qty, true)}
+                          >
+                            Semua
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </section>
-          </div>
-        </div>
+            )}
+          </section>
+        )}
 
-        <div className="modal-footer-sticky">
-          <button type="button" className="pixel-btn secondary" onClick={onClose}>
-            Tutup Kulkas
-          </button>
-        </div>
+        {showFridgeCol && (
+          <section className="fridge-col-pane">
+            <h3 className="coliving-section-title">
+              🍽️ Masakan Matang ({fridge.cookedDishes.length})
+            </h3>
+
+            {fridge.cookedDishes.length === 0 ? (
+              <div className="coliving-empty-note">Belum ada masakan matang di Kulkas.</div>
+            ) : (
+              <div className="transfer-item-list">
+                {fridge.cookedDishes.map((dish) => {
+                  const rec = RECIPE_BY_ID[dish.recipeId];
+                  if (!rec) return null;
+                  return (
+                    <div key={dish.uid} className="transfer-row dish">
+                      <PixelItemIcon itemId={dish.recipeId} size={24} />
+                      <div className="transfer-row-meta">
+                        <strong>{rec.name}</strong>
+                        <small>
+                          {dish.cookedBy} • +{rec.hungerRestore}
+                        </small>
+                      </div>
+                      <div className="transfer-row-btns">
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn-primary compact tiny-btn"
+                          onClick={() => {
+                            onEatDish(dish.uid);
+                            onClose();
+                          }}
+                        >
+                          🍽️
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn-secondary compact tiny-btn"
+                          onClick={() => {
+                            onPlaceFridgeDishOnTable(dish.recipeId, dish.uid);
+                            onClose();
+                          }}
+                          title={nearDiningTable ? 'Taruh di Meja Makan' : 'Taruh di Meja Makan'}
+                        >
+                          🍲
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn-ghost compact tiny-btn"
+                          onClick={() => onWithdraw(dish.recipeId, 1, false)}
+                          title="Ambil 1 ke Tas"
+                        >
+                          ← Tas
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <h3 className="coliving-section-title" style={{ marginTop: 8 }}>
+              📦 Stok Bahan Mentah
+            </h3>
+            <div className="fridge-cat-stack">
+              {CATEGORY_LABELS.map((cat) => {
+                const items = INGREDIENT_LIST.filter((i) => i.category === cat.id);
+                return (
+                  <div key={cat.id} className="fridge-cat-card">
+                    <div className="fridge-cat-label">{cat.label}</div>
+                    <div className="transfer-item-list compact">
+                      {items.map((item) => {
+                        const qty = fridge.ingredients[item.id] ?? 0;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`transfer-row mini ${qty === 0 ? 'empty' : ''}`}
+                          >
+                            <PixelItemIcon itemId={item.id} size={20} />
+                            <span className="mini-name">{item.name}</span>
+                            <strong className="ing-qty">x{qty}</strong>
+                            <button
+                              type="button"
+                              disabled={qty <= 0}
+                              className="ui-btn ui-btn-secondary compact tiny-btn"
+                              onClick={() => onWithdraw(item.id, 1, false)}
+                            >
+                              ← 1
+                            </button>
+                            {qty > 1 && (
+                              <button
+                                type="button"
+                                className="ui-btn ui-btn-ghost compact tiny-btn"
+                                onClick={() => onWithdraw(item.id, qty, true)}
+                              >
+                                Semua
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
-    </div>
+    </ModalShell>
   );
 }
 
 // =========================================================================
-// 3. MODAL KOMPOR MASAK (Gabungan Tas + Kulkas -> Hasil Masuk Tas Pribadi!)
+// 3. MODAL KOMPOR MASAK
 // =========================================================================
 interface CookingModalProps {
   inventory: InventoryItem[];
@@ -540,7 +554,6 @@ export function CookingModal({
       if (pct >= 100) {
         window.clearInterval(id);
         soundManager.playCookDing();
-        // Langsung kirim hasil masak ke Tas Pribadi di server (+25 EXP)!
         onFinishCook(cookingRecipeId);
         setReadyRecipeId(cookingRecipeId);
         setCookingRecipeId(null);
@@ -558,9 +571,7 @@ export function CookingModal({
   };
 
   const handleClose = () => {
-    if (cookingRecipeId) {
-      onCancelCookingAnim();
-    }
+    if (cookingRecipeId) onCancelCookingAnim();
     onClose();
   };
 
@@ -571,145 +582,126 @@ export function CookingModal({
       : null;
 
   return (
-    <div className="modal-backdrop" onClick={cookingRecipeId ? undefined : handleClose}>
-      <div
-        className="pixel-card modal-sheet coliving-modal"
-        role="dialog"
-        aria-label="Kompor Masak Bersama"
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div>
-            <h2>🍳 Kompor Dapur Bersama</h2>
-            <p className="modal-subtitle">
-              Memakai bahan dari <strong>Tas Pribadi</strong> dulu lalu <strong>Kulkas Bersama</strong> •
-              Hasil masuk Tas (+25 EXP)
-            </p>
+    <ModalShell
+      title="🍳 Kompor Dapur Bersama"
+      subtitle="Memakai bahan dari Tas dulu lalu Kulkas Bersama • Hasil masuk Tas (+25 EXP)"
+      ariaLabel="Kompor Masak Bersama"
+      maxWidth={620}
+      hideClose={Boolean(cookingRecipeId)}
+      onClose={handleClose}
+      footer={
+        !cookingRecipeId && !readyRecipeId ? (
+          <button type="button" className="ui-btn ui-btn-secondary" onClick={handleClose}>
+            Tutup
+          </button>
+        ) : undefined
+      }
+    >
+      {cookingRecipeId && activeRecipe ? (
+        <div className="cooking-progress-box">
+          <div className="cooking-big-sprite">
+            <PixelItemIcon itemId={activeRecipe.id} size={48} />
           </div>
-          {!cookingRecipeId && (
-            <button type="button" className="pixel-btn ghost compact" onClick={handleClose}>
-              ✕
-            </button>
-          )}
+          <h3>🔥 Sedang Memasak {activeRecipe.name}...</h3>
+          <p>Aroma harum mulai menyebar ke seluruh ruang makan!</p>
+          <div className="cook-bar-track">
+            <div className="cook-bar-fill" style={{ width: `${cookProgress}%` }} />
+          </div>
+          <small>{cookProgress}%</small>
         </div>
-
-        <div className="modal-body-scroll coliving-modal-body">
-          {cookingRecipeId && activeRecipe ? (
-            <div className="cooking-progress-box">
-              <div className="cooking-big-sprite">
-                <PixelItemIcon itemId={activeRecipe.id} size={48} />
-              </div>
-              <h3>🔥 Sedang Memasak {activeRecipe.name}...</h3>
-              <p>Aroma harum mulai menyebar ke seluruh ruang makan!</p>
-              <div className="cook-bar-track">
-                <div className="cook-bar-fill" style={{ width: `${cookProgress}%` }} />
-              </div>
-              <small>{cookProgress}%</small>
-            </div>
-          ) : readyRecipeId && activeRecipe ? (
-            <div className="cooking-progress-box ready">
-              <div className="cooking-big-sprite">
-                <PixelItemIcon itemId={activeRecipe.id} size={48} />
-              </div>
-              <h3>✨ {activeRecipe.name} Masuk Tas Pribadi!</h3>
-              <p>
-                Memulihkan <strong>+{activeRecipe.hungerRestore} Lapar</strong>. Mau langsung
-                makan, sajikan ke Meja Makan 8 Kursi, atau simpan di Tas dulu?
-              </p>
-              <div className="cook-ready-actions">
-                <button
-                  type="button"
-                  className="pixel-btn primary"
-                  onClick={() => {
-                    onEatFromBag(readyRecipeId);
-                    onClose();
-                  }}
-                >
-                  🍽️ Langsung Makan
-                </button>
-                <button
-                  type="button"
-                  className="pixel-btn secondary"
-                  onClick={() => {
-                    onPlaceOnTableFromBag(readyRecipeId);
-                    onClose();
-                  }}
-                >
-                  🍲 Taruh di Meja Makan
-                </button>
-                <button type="button" className="pixel-btn ghost" onClick={onClose}>
-                  🎒 Simpan di Tas
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="recipe-grid">
-              {COOKING_RECIPES.map((rec) => {
-                const ok = canCookCombined(rec, bagMap, fridge.ingredients);
-                const fishBag = (bagMap.ikan_nila ?? 0) + (bagMap.ikan_mas ?? 0);
-                const fishFridge =
-                  (fridge.ingredients.ikan_nila ?? 0) + (fridge.ingredients.ikan_mas ?? 0);
-                const fishTotal = fishBag + fishFridge;
-                return (
-                  <div key={rec.id} className={`recipe-card ${ok ? '' : 'missing'}`}>
-                    <div className="recipe-top">
-                      <PixelItemIcon itemId={rec.id} size={32} />
-                      <div className="recipe-info">
-                        <strong>{rec.name}</strong>
-                        <span className="recipe-restore">🍗 +{rec.hungerRestore} Lapar</span>
-                      </div>
-                    </div>
-                    <div className="recipe-req-row">
-                      {rec.requiresAnyFish && (
-                        <span className={`req-badge ${fishTotal >= 1 ? 'ok' : 'short'}`}>
-                          🐟 Ikan ({fishTotal}/1)
-                        </span>
-                      )}
-                      {(Object.entries(rec.ingredients) as Array<[IngredientId, number]>).map(
-                        ([ing, qty]) => {
-                          const totalHave = (bagMap[ing] ?? 0) + (fridge.ingredients[ing] ?? 0);
-                          const meta = INGREDIENT_LIST.find((i) => i.id === ing);
-                          return (
-                            <span
-                              key={ing}
-                              className={`req-badge ${totalHave >= qty ? 'ok' : 'short'}`}
-                            >
-                              {meta?.icon} {meta?.name} ({totalHave}/{qty})
-                            </span>
-                          );
-                        }
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!ok}
-                      className={`pixel-btn compact full-width ${ok ? 'primary' : 'ghost'}`}
-                      onClick={() => handleBeginCook(rec.id)}
-                    >
-                      {ok ? '🔥 Masak (3 dtk)' : 'Bahan Kurang'}
-                    </button>
+      ) : readyRecipeId && activeRecipe ? (
+        <div className="cooking-progress-box ready">
+          <div className="cooking-big-sprite">
+            <PixelItemIcon itemId={activeRecipe.id} size={48} />
+          </div>
+          <h3>✨ {activeRecipe.name} Masuk Tas Pribadi!</h3>
+          <p>
+            Memulihkan <strong>+{activeRecipe.hungerRestore} Lapar</strong>. Pilih aksi berikutnya:
+          </p>
+          <div className="cook-ready-actions">
+            <button
+              type="button"
+              className="ui-btn ui-btn-primary"
+              onClick={() => {
+                onEatFromBag(readyRecipeId);
+                onClose();
+              }}
+            >
+              🍽️ Langsung Makan
+            </button>
+            <button
+              type="button"
+              className="ui-btn ui-btn-secondary"
+              onClick={() => {
+                onPlaceOnTableFromBag(readyRecipeId);
+                onClose();
+              }}
+            >
+              🍲 Taruh di Meja Makan
+            </button>
+            <button type="button" className="ui-btn ui-btn-ghost" onClick={onClose}>
+              🎒 Simpan di Tas
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="recipe-grid">
+          {COOKING_RECIPES.map((rec) => {
+            const ok = canCookCombined(rec, bagMap, fridge.ingredients);
+            const fishTotal =
+              (bagMap.ikan_nila ?? 0) +
+              (bagMap.ikan_mas ?? 0) +
+              (fridge.ingredients.ikan_nila ?? 0) +
+              (fridge.ingredients.ikan_mas ?? 0);
+            return (
+              <div key={rec.id} className={`recipe-card ${ok ? '' : 'missing'}`}>
+                <div className="recipe-top">
+                  <PixelItemIcon itemId={rec.id} size={32} />
+                  <div className="recipe-info">
+                    <strong>{rec.name}</strong>
+                    <span className="recipe-restore">🍗 +{rec.hungerRestore} Lapar</span>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </div>
+                <div className="recipe-req-row">
+                  {rec.requiresAnyFish && (
+                    <span className={`req-badge ${fishTotal >= 1 ? 'ok' : 'short'}`}>
+                      🐟 Ikan ({fishTotal}/1)
+                    </span>
+                  )}
+                  {(Object.entries(rec.ingredients) as Array<[IngredientId, number]>).map(
+                    ([ing, qty]) => {
+                      const totalHave = (bagMap[ing] ?? 0) + (fridge.ingredients[ing] ?? 0);
+                      const meta = INGREDIENT_LIST.find((i) => i.id === ing);
+                      return (
+                        <span
+                          key={ing}
+                          className={`req-badge ${totalHave >= qty ? 'ok' : 'short'}`}
+                        >
+                          {meta?.icon} {meta?.name} ({totalHave}/{qty})
+                        </span>
+                      );
+                    }
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={!ok}
+                  className={`ui-btn compact full-width ${ok ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+                  onClick={() => handleBeginCook(rec.id)}
+                >
+                  {ok ? '🔥 Masak (3 dtk)' : 'Bahan Kurang'}
+                </button>
+              </div>
+            );
+          })}
         </div>
-
-        {!cookingRecipeId && !readyRecipeId && (
-          <div className="modal-footer-sticky">
-            <button type="button" className="pixel-btn secondary" onClick={handleClose}>
-              Tutup
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </ModalShell>
   );
 }
 
 // =========================================================================
-// 4. MODAL PILIH BIBIT KEBUN (5 Bibit Gratis + Sprite Pixel)
+// 4. MODAL PILIH BIBIT KEBUN
 // =========================================================================
 interface SeedPickerModalProps {
   plotId: number;
@@ -719,58 +711,41 @@ interface SeedPickerModalProps {
 
 export function SeedPickerModal({ plotId, onPlant, onClose }: SeedPickerModalProps) {
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="pixel-card modal-sheet seed-modal"
-        role="dialog"
-        aria-label="Pilih Bibit Kebun Bersama"
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div>
-            <h2>🌱 Tanam di Petak #{plotId + 1}</h2>
-            <p className="modal-subtitle">
-              Semua bibit gratis! Hasil panen masuk ke Tas Pribadi (+15 EXP).
-            </p>
-          </div>
-          <button type="button" className="pixel-btn ghost compact" onClick={onClose}>
-            ✕
+    <ModalShell
+      title={`🌱 Tanam di Petak #${plotId + 1}`}
+      subtitle="Semua bibit gratis! Hasil panen masuk ke Tas Pribadi (+15 EXP)."
+      ariaLabel="Pilih Bibit Kebun Bersama"
+      maxWidth={460}
+      onClose={onClose}
+      footer={
+        <button type="button" className="ui-btn ui-btn-ghost" onClick={onClose}>
+          Batal
+        </button>
+      }
+    >
+      <div className="seed-grid">
+        {CROP_LIST.map((crop) => (
+          <button
+            key={crop.id}
+            type="button"
+            className="seed-choice-btn ui-btn ui-btn-secondary"
+            onClick={() => {
+              onPlant(plotId, crop.id);
+              onClose();
+            }}
+          >
+            <PixelItemIcon itemId={crop.id} size={32} />
+            <strong>{crop.name}</strong>
+            <small>⏱️ {crop.growSec} detik</small>
           </button>
-        </div>
-
-        <div className="modal-body-scroll coliving-modal-body">
-          <div className="seed-grid">
-            {CROP_LIST.map((crop) => (
-              <button
-                key={crop.id}
-                type="button"
-                className="seed-choice-btn pixel-btn secondary"
-                onClick={() => {
-                  onPlant(plotId, crop.id);
-                  onClose();
-                }}
-              >
-                <PixelItemIcon itemId={crop.id} size={32} />
-                <strong>{crop.name}</strong>
-                <small>⏱️ {crop.growSec} detik</small>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="modal-footer-sticky">
-          <button type="button" className="pixel-btn ghost" onClick={onClose}>
-            Batal
-          </button>
-        </div>
+        ))}
       </div>
-    </div>
+    </ModalShell>
   );
 }
 
 // =========================================================================
-// 5. MODAL PAPAN REKOR MANCING (Top 3 Tangkapan Terberat)
+// 5. MODAL PAPAN REKOR MANCING
 // =========================================================================
 interface FishingRecordsModalProps {
   records: FishingRecordEntry[];
@@ -781,61 +756,44 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 
 export function FishingRecordsModal({ records, onClose }: FishingRecordsModalProps) {
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="pixel-card modal-sheet seed-modal"
-        role="dialog"
-        aria-label="Papan Rekor Mancing"
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div>
-            <h2>🏆 Papan Rekor Mancing</h2>
-            <p className="modal-subtitle">
-              3 tangkapan ikan/udang terberat di Kolam Ikan • Rekor baru = bonus +30 EXP!
-            </p>
-          </div>
-          <button type="button" className="pixel-btn ghost compact" onClick={onClose}>
-            ✕
-          </button>
+    <ModalShell
+      title="🏆 Papan Rekor Mancing"
+      subtitle="3 tangkapan terberat di Kolam Ikan • Rekor baru = bonus +30 EXP!"
+      ariaLabel="Papan Rekor Mancing"
+      maxWidth={460}
+      onClose={onClose}
+      footer={
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+          Tutup
+        </button>
+      }
+    >
+      {records.length === 0 ? (
+        <div className="coliving-empty-note">
+          Belum ada rekor tangkapan. Mancing dari sisi mana pun di Kolam Ikan untuk mencetak rekor
+          pertama! 🎣
         </div>
-
-        <div className="modal-body-scroll coliving-modal-body">
-          {records.length === 0 ? (
-            <div className="coliving-empty-note">
-              Belum ada rekor tangkapan. Mancing dari sisi mana pun di Kolam Ikan untuk mencetak
-              rekor pertama! 🎣
+      ) : (
+        <div className="record-list">
+          {records.map((rec, idx) => (
+            <div key={`${rec.caughtBy}-${rec.caughtAt}-${idx}`} className="record-row">
+              <span className="record-medal">{MEDALS[idx] ?? `#${idx + 1}`}</span>
+              <PixelItemIcon itemId={rec.catchId} size={32} />
+              <div className="record-meta">
+                <strong>{rec.label}</strong>
+                <small>Oleh {rec.caughtBy}</small>
+              </div>
+              <span className="record-weight">{rec.weightKg.toFixed(2)} kg</span>
             </div>
-          ) : (
-            <div className="record-list">
-              {records.map((rec, idx) => (
-                <div key={`${rec.caughtBy}-${rec.caughtAt}-${idx}`} className="record-row">
-                  <span className="record-medal">{MEDALS[idx] ?? `#${idx + 1}`}</span>
-                  <PixelItemIcon itemId={rec.catchId} size={32} />
-                  <div className="record-meta">
-                    <strong>{rec.label}</strong>
-                    <small>Oleh {rec.caughtBy}</small>
-                  </div>
-                  <span className="record-weight">{rec.weightKg.toFixed(2)} kg</span>
-                </div>
-              ))}
-            </div>
-          )}
+          ))}
         </div>
-
-        <div className="modal-footer-sticky">
-          <button type="button" className="pixel-btn secondary" onClick={onClose}>
-            Tutup
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </ModalShell>
   );
 }
 
 // =========================================================================
-// 6. MODAL PILIH ITEM UNTUK BERI KE TAS TEMAN ATAU SUAPI / BERI MAKAN
+// 6. MODAL PILIH ITEM (BERI ITEM KE TAS TEMAN / SUAPI MAKANAN)
 // =========================================================================
 interface SocialItemPickerModalProps {
   mode: 'give' | 'feed';
@@ -860,78 +818,404 @@ export function SocialItemPickerModal({
   });
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="pixel-card modal-sheet seed-modal"
-        role="dialog"
-        aria-label={mode === 'feed' ? `Beri makan ${targetNickname}` : `Beri item ke ${targetNickname}`}
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div>
-            <h2>
-              {mode === 'feed'
-                ? `🍽️ Beri Makan ${targetNickname}`
-                : `🎁 Beri Item ke ${targetNickname}`}
-            </h2>
-            <p className="modal-subtitle">
-              {mode === 'feed'
-                ? 'Pilih masakan, sayur/buah segar, atau ikan mentah (iseng! 😂) dari Tasmu.'
-                : 'Item langsung berpindah ke Tas Pribadi teman (+10 EXP).'}
-            </p>
-          </div>
-          <button type="button" className="pixel-btn ghost compact" onClick={onClose}>
-            ✕
-          </button>
+    <ModalShell
+      title={
+        mode === 'feed'
+          ? `🍽️ Beri Makan ${targetNickname}`
+          : `🎁 Beri Item ke ${targetNickname}`
+      }
+      subtitle={
+        mode === 'feed'
+          ? 'Pilih masakan, sayur/buah segar, atau ikan mentah (iseng! 😂) dari Tasmu.'
+          : 'Item langsung berpindah ke Tas Pribadi teman (+10 EXP).'
+      }
+      ariaLabel={mode === 'feed' ? `Beri makan ${targetNickname}` : `Beri item ke ${targetNickname}`}
+      maxWidth={480}
+      onClose={onClose}
+      footer={
+        <button type="button" className="ui-btn ui-btn-ghost" onClick={onClose}>
+          Batal
+        </button>
+      }
+    >
+      {candidates.length === 0 ? (
+        <div className="coliving-empty-note">
+          {mode === 'feed'
+            ? 'Tasmu belum memiliki makanan, sayur/buah, atau ikan.'
+            : 'Tas pribadimu masih kosong.'}
         </div>
+      ) : (
+        <div className="social-item-grid">
+          {candidates.map((entry) => {
+            const meta = ITEM_CATALOG[entry.itemId];
+            if (!meta) return null;
+            return (
+              <button
+                key={entry.itemId}
+                type="button"
+                className="ui-btn ui-btn-secondary social-item-btn"
+                onClick={() => {
+                  onPickItem(entry.itemId);
+                  onClose();
+                }}
+              >
+                <PixelItemIcon itemId={entry.itemId} size={30} />
+                <div className="social-item-meta">
+                  <strong>{meta.name}</strong>
+                  <small>
+                    x{entry.qty}
+                    {mode === 'feed' &&
+                      (meta.isRawFish
+                        ? ' • 🐟 Mentah (+10)'
+                        : ` • 🍗 +${meta.hungerRestore ?? 16}`)}
+                  </small>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </ModalShell>
+  );
+}
 
-        <div className="modal-body-scroll coliving-modal-body">
-          {candidates.length === 0 ? (
-            <div className="coliving-empty-note">
-              {mode === 'feed'
-                ? 'Tasmu belum memiliki makanan, sayur/buah, atau ikan.'
-                : 'Tas pribadimu masih kosong.'}
-            </div>
-          ) : (
-            <div className="social-item-grid">
-              {candidates.map((entry) => {
-                const meta = ITEM_CATALOG[entry.itemId];
-                if (!meta) return null;
-                return (
-                  <button
-                    key={entry.itemId}
-                    type="button"
-                    className="pixel-btn secondary social-item-btn"
-                    onClick={() => {
-                      onPickItem(entry.itemId);
-                      onClose();
-                    }}
-                  >
-                    <PixelItemIcon itemId={entry.itemId} size={30} />
-                    <div className="social-item-meta">
-                      <strong>{meta.name}</strong>
-                      <small>
-                        x{entry.qty}
-                        {mode === 'feed' &&
-                          (meta.isRawFish
-                            ? ' • 🐟 Mentah (+10)'
-                            : ` • 🍗 +${meta.hungerRestore ?? 16}`)}
-                      </small>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+// =========================================================================
+// 7. MODAL PENGATURAN (Audio, Kontrol Sentuh, Waktu, Cuaca, Kamera, Room)
+// =========================================================================
+interface SettingsModalProps {
+  runMode: AppRunMode;
+  roomId: string;
+  players: PlayerState[];
+  selfId: string | null;
+  isAdmin: boolean;
+  touchMode: boolean;
+  touchControlsMode: TouchControlsMode;
+  audioSettings: AudioSettings;
+  timeOverride: TimeOverrideMode;
+  weather: WeatherMode;
+  zoomMode: CameraZoomMode;
+  onChangeTouchControlsMode: (mode: TouchControlsMode) => void;
+  onChangeAudioSettings: (patch: Partial<AudioSettings>) => void;
+  onChangeTimeOverride: (mode: TimeOverrideMode) => void;
+  onToggleWeather: () => void;
+  onToggleZoom: () => void;
+  onLeaveRoom?: () => void;
+  onClose: () => void;
+}
+
+const TOUCH_OPTIONS: { id: TouchControlsMode; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'on', label: 'ON' },
+  { id: 'off', label: 'OFF' },
+];
+
+export function SettingsModal({
+  runMode,
+  roomId,
+  players,
+  selfId,
+  isAdmin,
+  touchMode,
+  touchControlsMode,
+  audioSettings,
+  timeOverride,
+  weather,
+  zoomMode,
+  onChangeTouchControlsMode,
+  onChangeAudioSettings,
+  onChangeTimeOverride,
+  onToggleWeather,
+  onToggleZoom,
+  onLeaveRoom,
+  onClose,
+}: SettingsModalProps) {
+  const canOverrideTime = isAdmin || runMode === 'local';
+
+  return (
+    <ModalShell
+      title="⚙️ Pengaturan"
+      subtitle={`Room: ${roomId} • ${players.length}/8 Penghuni • ${runMode === 'discord' ? 'Discord Activity' : 'Local Dev Mode'}`}
+      ariaLabel="Pengaturan Aplikasi"
+      maxWidth={480}
+      onClose={onClose}
+      footer={
+        <>
+          {runMode === 'local' && onLeaveRoom && (
+            <button
+              type="button"
+              className="ui-btn ui-btn-danger compact"
+              onClick={() => {
+                onClose();
+                onLeaveRoom();
+              }}
+            >
+              🚪 Keluar Room
+            </button>
           )}
+          <button type="button" className="ui-btn ui-btn-primary" onClick={onClose}>
+            ✓ Selesai
+          </button>
+        </>
+      }
+    >
+      <div className="settings-modal-stack">
+        {/* Kontrol Sentuh */}
+        <div className="settings-block">
+          <div className="settings-block-head">
+            <span>🎮 Kontrol Sentuh (Analog + Aksi Mobile)</span>
+            <span className={`settings-pill ${touchMode ? 'on' : 'off'}`}>
+              {touchMode ? 'Aktif' : 'Nonaktif'}
+            </span>
+          </div>
+          <div className="settings-seg-3" role="group" aria-label="Mode Kontrol Sentuh">
+            {TOUCH_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`ui-btn compact ${touchControlsMode === opt.id ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+                onClick={() => onChangeTouchControlsMode(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="modal-footer-sticky">
-          <button type="button" className="pixel-btn ghost" onClick={onClose}>
-            Batal
+        {/* Audio & Musik Lo-Fi */}
+        <div className="settings-block">
+          <div className="settings-block-head">
+            <span>🔊 Audio &amp; Musik Lo-Fi</span>
+            <div className="settings-inline-btns">
+              <button
+                type="button"
+                className={`ui-btn compact tiny-btn ${!audioSettings.muted ? 'ui-btn-secondary' : 'ui-btn-ghost'}`}
+                onClick={() => onChangeAudioSettings({ muted: !audioSettings.muted })}
+              >
+                {audioSettings.muted ? '🔇 Muted' : '🔊 Aktif'}
+              </button>
+              <button
+                type="button"
+                className={`ui-btn compact tiny-btn ${audioSettings.bgmEnabled && !audioSettings.muted ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+                onClick={() =>
+                  onChangeAudioSettings({
+                    bgmEnabled: !audioSettings.bgmEnabled,
+                    muted: false,
+                  })
+                }
+              >
+                {audioSettings.bgmEnabled ? '🎵 BGM ON' : '🎵 BGM OFF'}
+              </button>
+            </div>
+          </div>
+
+          <label className="audio-slider-row">
+            <span>BGM &amp; Ambience</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(audioSettings.bgmVolume * 100)}
+              onChange={(e) =>
+                onChangeAudioSettings({
+                  bgmVolume: Number(e.target.value) / 100,
+                  muted: false,
+                })
+              }
+            />
+            <span className="audio-pct">{Math.round(audioSettings.bgmVolume * 100)}%</span>
+          </label>
+          <label className="audio-slider-row">
+            <span>SFX Efek</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(audioSettings.sfxVolume * 100)}
+              onChange={(e) =>
+                onChangeAudioSettings({
+                  sfxVolume: Number(e.target.value) / 100,
+                  muted: false,
+                })
+              }
+            />
+            <span className="audio-pct">{Math.round(audioSettings.sfxVolume * 100)}%</span>
+          </label>
+        </div>
+
+        {/* Preview Siklus Waktu (Admin / Local Dev) */}
+        {canOverrideTime && (
+          <div className="settings-block">
+            <div className="settings-block-head">
+              <span>🕒 Preview Siklus Waktu ({isAdmin ? '👑 Admin' : 'Local Dev'})</span>
+            </div>
+            <div className="settings-seg-5">
+              {(['auto', 'pagi', 'siang', 'sore', 'malam'] as TimeOverrideMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`ui-btn compact tiny-btn ${timeOverride === m ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
+                  onClick={() => onChangeTimeOverride(m)}
+                >
+                  {m === 'auto' ? 'Auto' : m[0].toUpperCase() + m.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Cuaca & Skala Kamera */}
+        <div className="settings-two-btn-row">
+          <button
+            type="button"
+            className={`ui-btn compact ${weather === 'rain' ? 'ui-btn-accent' : 'ui-btn-secondary'}`}
+            onClick={onToggleWeather}
+          >
+            {weather === 'rain' ? '🌧️ Hujan → Cerah' : '☀️ Cerah → Hujan'}
           </button>
+          <button
+            type="button"
+            className={`ui-btn compact ${zoomMode === 'closeup' ? 'ui-btn-accent' : 'ui-btn-secondary'}`}
+            onClick={onToggleZoom}
+          >
+            {zoomMode === 'closeup' ? '🔎 Kamera: Close-Up' : '🔍 Kamera: Normal'}
+          </button>
+        </div>
+
+        {/* Ringkasan Penghuni Online */}
+        <div className="settings-block">
+          <div className="settings-block-head">
+            <span>👥 Penghuni Online ({players.length}/8)</span>
+          </div>
+          <div className="compact-roster-chips">
+            {players.map((p) => {
+              const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+              return (
+                <span key={p.id} className="compact-roster-chip">
+                  <span style={{ color: sm.color }}>
+                    {p.avatar.slot === 'ilkom_1' ? '👑' : ''}
+                    [{sm.badge}]
+                  </span>{' '}
+                  {p.nickname}
+                  {p.id === selfId ? ' (Kamu)' : ''} • Lv.{p.level ?? 1}
+                </span>
+              );
+            })}
+          </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
+  );
+}
+
+// =========================================================================
+// 8. MODAL PANEL ADMIN EKSKLUSIF [ILKOM 1]
+// =========================================================================
+interface AdminModalProps {
+  players: PlayerState[];
+  selfId: string | null;
+  onAdminKick: (targetPlayerId: string) => void;
+  onClose: () => void;
+}
+
+export function AdminModal({ players, selfId, onAdminKick, onClose }: AdminModalProps) {
+  const kickable = players.filter((p) => p.id !== selfId);
+
+  return (
+    <ModalShell
+      title="👑 Panel Admin [ILKOM 1]"
+      subtitle={`Kelola penghuni apartemen (${players.length}/8 online)`}
+      ariaLabel="Panel Admin Ruangan"
+      maxWidth={460}
+      onClose={onClose}
+      footer={
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+          Tutup
+        </button>
+      }
+    >
+      {kickable.length === 0 ? (
+        <div className="coliving-empty-note">
+          Belum ada penghuni lain di ruangan ini. Kamu dapat mengeluarkan penghuni lain dari sini
+          atau langsung klik karakter mereka di peta.
+        </div>
+      ) : (
+        <div className="admin-player-list">
+          {kickable.map((p) => {
+            const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_2;
+            return (
+              <div key={p.id} className="admin-player-row">
+                <span
+                  className="hud-major-badge"
+                  style={{
+                    color: sm.color,
+                    backgroundColor: sm.bg,
+                    borderColor: sm.color,
+                  }}
+                >
+                  {sm.badge}
+                </span>
+                <div className="admin-player-meta">
+                  <strong>{p.nickname}</strong>
+                  <small>
+                    {sm.roomName} • Lv.{p.level ?? 1}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-danger compact"
+                  onClick={() => onAdminKick(p.id)}
+                >
+                  🚪 Kick
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </ModalShell>
+  );
+}
+
+// =========================================================================
+// 9. MODAL MINIMAP (Dipakai di layar kecil / HP agar tidak menimpa HUD)
+// =========================================================================
+interface MinimapModalProps {
+  players: PlayerState[];
+  selfId: string | null;
+  currentZoneId: MapZoneId | null;
+  onNavigateZone: (zoneId: MapZoneId) => void;
+  onClose: () => void;
+}
+
+export function MinimapModal({
+  players,
+  selfId,
+  currentZoneId,
+  onNavigateZone,
+  onClose,
+}: MinimapModalProps) {
+  return (
+    <ModalShell
+      title={`🗺️ Denah Apartemen (${players.length}/8)`}
+      subtitle="Ketuk kamar, dapur, kebun, atau kolam untuk jalan otomatis (A*)"
+      ariaLabel="Minimap Apartemen"
+      maxWidth={440}
+      onClose={onClose}
+      footer={
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+          Tutup Peta
+        </button>
+      }
+    >
+      <MinimapRadar
+        players={players}
+        selfId={selfId}
+        currentZoneId={currentZoneId}
+        onNavigateZone={(z) => {
+          onNavigateZone(z);
+          onClose();
+        }}
+      />
+    </ModalShell>
   );
 }
