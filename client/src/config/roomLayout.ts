@@ -22,6 +22,7 @@ import type {
   SlotId,
   SlotMeta,
   WallSegment,
+  WorldZoneId,
 } from '../types';
 
 export { GRID_SIZE, ROOM_HEIGHT, ROOM_WIDTH, TILE_H, TILE_W } from '../engine/isoPrimitives';
@@ -62,6 +63,141 @@ export const RADIO_PROP = {
   promptAnchor: { gx: 13.65, gy: 13.5, gz: 26 },
   interactRadius: 1.75,
 };
+
+// =========================================================================
+// MULTI-ZONA DUNIA + PORTAL ROOFTOP & 4 AKTIVITAS SOSIAL RUANG TENGAH
+// =========================================================================
+export interface WorldZoneInfo {
+  id: WorldZoneId;
+  name: string;
+  icon: string;
+  desc: string;
+  color: string;
+  playable: boolean;
+}
+
+export const WORLD_ZONES: WorldZoneInfo[] = [
+  {
+    id: 'apartment',
+    name: 'Apartemen 8 Penghuni',
+    icon: '🏠',
+    desc: '8 kamar pribadi, Ruang Tengah, Dapur, Kebun, Ayam & Kolam',
+    color: '#f5b971',
+    playable: true,
+  },
+  {
+    id: 'rooftop',
+    name: 'Rooftop Apartemen',
+    icon: '🌃',
+    desc: 'Outdoor Cinema Pomodoro, Teropong Bintang, BBQ & Skyline Kota',
+    color: '#38bdf8',
+    playable: true,
+  },
+  {
+    id: 'street',
+    name: 'Jalanan Kompleks',
+    icon: '🛣️',
+    desc: 'Kafe malam, minimarket & tempat nongkrong (Segera Hadir)',
+    color: '#94a3b8',
+    playable: false,
+  },
+  {
+    id: 'beach',
+    name: 'Pantai Senja',
+    icon: '🏖️',
+    desc: 'Pasir hangat, dermaga laut & api unggun pantai (Segera Hadir)',
+    color: '#94a3b8',
+    playable: false,
+  },
+  {
+    id: 'forest',
+    name: 'Hutan Camping',
+    icon: '🌲',
+    desc: 'Tenda perkemahan, sungai & kunang-kunang (Segera Hadir)',
+    color: '#94a3b8',
+    playable: false,
+  },
+];
+
+export const WORLD_ZONE_BY_ID: Record<WorldZoneId, WorldZoneInfo> = Object.fromEntries(
+  WORLD_ZONES.map((z) => [z.id, z])
+) as Record<WorldZoneId, WorldZoneInfo>;
+
+export const APARTMENT_PORTALS = {
+  rooftopLift: {
+    footprint: { minX: 21.8, maxX: 24.2, minY: 10.12, maxY: 10.65 } as GridBox,
+    portalPad: { minX: 22.15, maxX: 23.85, minY: 10.75, maxY: 11.45 } as GridBox,
+    interactSpot: { gx: 23.0, gy: 11.75, direction: 'up_right' as Direction },
+    spawnAfterReturn: { gx: 23.0, gy: 12.15, direction: 'down_left' as Direction },
+    promptAnchor: { gx: 23.0, gy: 10.35, gz: 32 },
+    interactRadius: 1.75,
+  },
+};
+
+export const LOUNGE_SOCIAL_PROPS = {
+  whiteboard: {
+    footprint: { minX: 15.65, maxX: 18.25, minY: 10.12, maxY: 10.55 } as GridBox,
+    interactSpot: { gx: 16.95, gy: 11.2, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 16.95, gy: 10.3, gz: 26 },
+    interactRadius: 1.85,
+  },
+  mading: {
+    footprint: { minX: 27.65, maxX: 30.25, minY: 10.12, maxY: 10.55 } as GridBox,
+    interactSpot: { gx: 28.95, gy: 11.2, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 28.95, gy: 10.3, gz: 26 },
+    interactRadius: 1.85,
+  },
+  wheel: {
+    // Ditaruh tepat di atas Meja Kopi 2 (22.0..23.8, 15.2..16.3)
+    footprint: { minX: 22.0, maxX: 23.8, minY: 15.2, maxY: 16.3 } as GridBox,
+    interactSpot: { gx: 22.9, gy: 16.85, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 22.9, gy: 15.75, gz: 22 },
+    interactRadius: 2.0,
+  },
+  photoFrame: {
+    // Bingkai foto Ruang Tengah di dinding kanan antara pintu Geografi & B. Inggris
+    footprint: { minX: 34.45, maxX: 34.88, minY: 14.1, maxY: 15.9 } as GridBox,
+    interactSpot: { gx: 33.75, gy: 15.0, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 34.65, gy: 15.0, gz: 28 },
+    interactRadius: 1.85,
+  },
+};
+
+export const WHITEBOARD_W = 64;
+export const WHITEBOARD_H = 40;
+export const WHITEBOARD_PALETTE: Array<{ code: string; hex: string; name: string }> = [
+  { code: '0', hex: '#f8fafc', name: 'Hapus (Putih)' },
+  { code: '1', hex: '#1e1b2e', name: 'Hitam' },
+  { code: '2', hex: '#ef4444', name: 'Merah' },
+  { code: '3', hex: '#f97316', name: 'Oranye' },
+  { code: '4', hex: '#eab308', name: 'Kuning' },
+  { code: '5', hex: '#22c55e', name: 'Hijau' },
+  { code: '6', hex: '#06b6d4', name: 'Cyan' },
+  { code: '7', hex: '#3b82f6', name: 'Biru' },
+  { code: '8', hex: '#a855f7', name: 'Ungu' },
+  { code: '9', hex: '#ec4899', name: 'Pink' },
+  { code: 'a', hex: '#92400e', name: 'Coklat' },
+];
+export const WHITEBOARD_HEX_BY_CODE: Record<string, string> = Object.fromEntries(
+  WHITEBOARD_PALETTE.map((p) => [p.code, p.hex])
+);
+
+export const BBQ_RECIPES: Array<{
+  sourceItemId: 'ikan_nila' | 'ikan_mas' | 'udang' | 'jagung';
+  resultItemId: RecipeId;
+  label: string;
+  hungerRestore: number;
+}> = [
+  { sourceItemId: 'ikan_nila', resultItemId: 'ikan_bakar', label: 'Ikan Nila Bakar Kecap', hungerRestore: 56 },
+  { sourceItemId: 'ikan_mas', resultItemId: 'ikan_bakar', label: 'Ikan Mas Bakar Kecap', hungerRestore: 56 },
+  { sourceItemId: 'udang', resultItemId: 'udang_mentega', label: 'Udang Bakar Mentega', hungerRestore: 52 },
+  { sourceItemId: 'jagung', resultItemId: 'jagung_bakar', label: 'Jagung Bakar Mentega', hungerRestore: 36 },
+];
+
+export function isInApartmentRooftopPortalPad(gx: number, gy: number): boolean {
+  const p = APARTMENT_PORTALS.rooftopLift.portalPad;
+  return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
+}
 
 // =========================================================================
 // PROPERTI CO-LIVING & MINI-FARMING (48x48 SIMETRIS & LEGA)
@@ -218,6 +354,7 @@ export const ITEM_CATALOG: Record<ItemId, ItemMeta> = {
   sup_ikan: { id: 'sup_ikan', name: 'Sup Ikan Tomat', icon: '🍲', category: 'masakan', edible: true, hungerRestore: 65, isCookedDish: true },
   udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', category: 'masakan', edible: true, hungerRestore: 52, isCookedDish: true },
   smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', category: 'masakan', edible: true, hungerRestore: 38, isCookedDish: true },
+  jagung_bakar: { id: 'jagung_bakar', name: 'Jagung Bakar Mentega', icon: '🌽', category: 'masakan', edible: true, hungerRestore: 36, isCookedDish: true },
   // 8 Item Jurusan
   major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾', category: 'jurusan', accentColor: '#38bdf8' },
   major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️', category: 'jurusan', accentColor: '#fb923c' },
@@ -334,6 +471,14 @@ export const COOKING_RECIPES: RecipeDef[] = [
     hungerRestore: 38,
     desc: 'Stroberi + Susu',
     ingredients: { stroberi: 1, susu: 1 },
+  },
+  {
+    id: 'jagung_bakar',
+    name: 'Jagung Bakar Mentega',
+    icon: '🌽',
+    hungerRestore: 36,
+    desc: 'Jagung (Panggang di BBQ Rooftop / Kompor)',
+    ingredients: { jagung: 1 },
   },
 ];
 

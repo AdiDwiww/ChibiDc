@@ -11,9 +11,11 @@ import type {
   MapZoneId,
   PlayerState,
   QuickMode,
+  RpsChallengeInvite,
   SleepVoteState,
   SlotId,
   WeatherMode,
+  WorldZoneId,
 } from '../types';
 import type { ContextActionTarget } from './HangoutCanvas';
 import { MinimapRadar } from './MinimapRadar';
@@ -28,6 +30,7 @@ interface HudOverlayProps {
   connected: boolean;
   players: PlayerState[];
   selfId: string | null;
+  selfZoneId: WorldZoneId;
   selfSlot: SlotId;
   selfLevel: number;
   selfExp: number;
@@ -44,6 +47,7 @@ interface HudOverlayProps {
   bgmPlaying: boolean;
   zoomMode: CameraZoomMode;
   touchMode: boolean;
+  photoTaking?: boolean;
   isMicSimulated: boolean;
   selfSpeaking: boolean;
   viewportSize: { w: number; h: number };
@@ -54,6 +58,7 @@ interface HudOverlayProps {
   zoneBanner: { label: string; icon: string; color: string } | null;
   sleepVote: SleepVoteState | null;
   sleepCountdownSecs: number | null;
+  rpsInvite: RpsChallengeInvite | null;
   toasts: HudToast[];
   joystickVectorRef: MutableRefObject<JoystickVector>;
   onJoystickStart: () => void;
@@ -66,6 +71,11 @@ interface HudOverlayProps {
   onCloseOverlay: () => void;
   onToggleDesktopMinimap: () => void;
   onNavigateZone: (zoneId: MapZoneId) => void;
+  onNavigateRooftopSpot: (gx: number, gy: number) => void;
+  onTravelZone: (targetZoneId: WorldZoneId) => void;
+  onSamperinPlayer: (targetPlayerId: string) => void;
+  onRespondRps: (challengeId: string, accept: boolean) => void;
+  onTakePhoto: () => void;
   onToggleMute: () => void;
   onToggleZoom: () => void;
   onToggleSimMic: () => void;
@@ -78,6 +88,7 @@ export function HudOverlay({
   connected,
   players,
   selfId,
+  selfZoneId,
   selfSlot,
   selfLevel,
   selfExp,
@@ -94,6 +105,7 @@ export function HudOverlay({
   bgmPlaying,
   zoomMode,
   touchMode,
+  photoTaking = false,
   isMicSimulated,
   selfSpeaking,
   viewportSize,
@@ -104,6 +116,7 @@ export function HudOverlay({
   zoneBanner,
   sleepVote,
   sleepCountdownSecs,
+  rpsInvite,
   toasts,
   joystickVectorRef,
   onJoystickStart,
@@ -116,6 +129,11 @@ export function HudOverlay({
   onCloseOverlay,
   onToggleDesktopMinimap,
   onNavigateZone,
+  onNavigateRooftopSpot,
+  onTravelZone,
+  onSamperinPlayer,
+  onRespondRps,
+  onTakePhoto,
   onToggleMute,
   onToggleZoom,
   onToggleSimMic,
@@ -176,7 +194,7 @@ export function HudOverlay({
 
   return (
     <div
-      className={`hud-root ${touchMode ? 'is-touch' : 'is-desktop'} ${isCompactTop ? 'is-compact' : ''} ${isNarrowPortrait ? 'is-narrow-portrait' : ''}`}
+      className={`hud-root ${touchMode ? 'is-touch' : 'is-desktop'} ${isCompactTop ? 'is-compact' : ''} ${isNarrowPortrait ? 'is-narrow-portrait' : ''} ${photoTaking ? 'hud-hidden-for-photo' : ''}`}
       data-hud-root="true"
     >
       {/* ===================== BARIS ATAS: 3 ZONA TERSTRUKTUR ===================== */}
@@ -249,6 +267,7 @@ export function HudOverlay({
             aria-label={`Hari ${atmosphere.gameDay}, jam ${atmosphere.timeText}`}
           >
             <span className="time-day">
+              {selfZoneId === 'rooftop' ? '🌃 ' : ''}
               {isNarrowPortrait ? `H${atmosphere.gameDay}` : `Hari ${atmosphere.gameDay}`}
             </span>
             <span className="time-sep">•</span>
@@ -318,9 +337,13 @@ export function HudOverlay({
               <MinimapRadar
                 players={players}
                 selfId={selfId}
+                selfZoneId={selfZoneId}
                 currentZoneId={currentZoneId}
                 compact
                 onNavigateZone={onNavigateZone}
+                onNavigateRooftopSpot={onNavigateRooftopSpot}
+                onTravelZone={onTravelZone}
+                onSamperinPlayer={onSamperinPlayer}
                 onClose={onToggleDesktopMinimap}
               />
             </div>
@@ -364,6 +387,36 @@ export function HudOverlay({
                 ✕
               </button>
             </form>
+          )}
+
+          {/* Banner Ajakan Suit (Batu-Gunting-Kertas) */}
+          {rpsInvite && (
+            <div
+              className="hud-banner rps-invite-banner"
+              role="alert"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <span>
+                ✊✌️🖐️ <strong>{rpsInvite.fromNickname}</strong> mengajak Suit!
+              </span>
+              <div className="rps-invite-actions">
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-primary compact"
+                  onClick={() => onRespondRps(rpsInvite.challengeId, true)}
+                >
+                  Terima
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-ghost compact"
+                  onClick={() => onRespondRps(rpsInvite.challengeId, false)}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Banner Tidur Bersama (ala Minecraft) */}
@@ -623,6 +676,17 @@ export function HudOverlay({
               )}
             </button>
 
+            <button
+              type="button"
+              className="dock-pill-btn icon-priority"
+              onClick={onTakePhoto}
+              title="Mode Foto (📸) — Ambil PNG bersih & pajang di Bingkai Ruang Tengah"
+              aria-label="Mode Foto"
+            >
+              <span className="dock-ico">📸</span>
+              {!isNarrowDesktop && <span className="dock-txt">Foto</span>}
+            </button>
+
             {runMode === 'local' ? (
               <button
                 type="button"
@@ -766,6 +830,17 @@ export function HudOverlay({
                 >
                   📱
                 </button>
+                <button
+                  type="button"
+                  className="mobile-mini-btn"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onTakePhoto();
+                  }}
+                  aria-label="Mode Foto"
+                >
+                  📸
+                </button>
                 {runMode === 'local' && (
                   <button
                     type="button"
@@ -844,6 +919,14 @@ export function HudOverlay({
                     aria-label="Ganti Mode Ngobrol atau Main HP"
                   >
                     {currentState === 'mode_chat' ? '📱' : '🛋️'}
+                  </button>
+                  <button
+                    type="button"
+                    className="mobile-mini-btn"
+                    onClick={onTakePhoto}
+                    aria-label="Mode Foto"
+                  >
+                    📸
                   </button>
                   {runMode === 'local' && (
                     <button

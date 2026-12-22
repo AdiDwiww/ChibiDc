@@ -27,6 +27,7 @@ import type {
   TimeOverrideMode,
   TouchControlsMode,
   WeatherMode,
+  WorldZoneId,
 } from '../types';
 import { MinimapRadar } from './MinimapRadar';
 import { ModalShell } from './ModalShell';
@@ -1177,28 +1178,36 @@ export function AdminModal({ players, selfId, onAdminKick, onClose }: AdminModal
 }
 
 // =========================================================================
-// 9. MODAL MINIMAP (Dipakai di layar kecil / HP agar tidak menimpa HUD)
+// 9. MODAL MINIMAP & PETA DUNIA (Dipakai di layar kecil / HP agar tidak menimpa HUD)
 // =========================================================================
 interface MinimapModalProps {
   players: PlayerState[];
   selfId: string | null;
+  selfZoneId: WorldZoneId;
   currentZoneId: MapZoneId | null;
   onNavigateZone: (zoneId: MapZoneId) => void;
+  onNavigateRooftopSpot?: (gx: number, gy: number) => void;
+  onTravelZone: (targetZoneId: WorldZoneId) => void;
+  onSamperinPlayer: (targetPlayerId: string) => void;
   onClose: () => void;
 }
 
 export function MinimapModal({
   players,
   selfId,
+  selfZoneId,
   currentZoneId,
   onNavigateZone,
+  onNavigateRooftopSpot,
+  onTravelZone,
+  onSamperinPlayer,
   onClose,
 }: MinimapModalProps) {
   return (
     <ModalShell
-      title={`🗺️ Denah Apartemen (${players.length}/8)`}
-      subtitle="Ketuk kamar, dapur, kebun, atau kolam untuk jalan otomatis (A*)"
-      ariaLabel="Minimap Apartemen"
+      title={`🗺️ Denah & Peta Dunia (${players.length}/8)`}
+      subtitle="Ketuk area untuk jalan otomatis (A*) atau pindah zona di tab 🌍 Dunia"
+      ariaLabel="Minimap & Peta Dunia"
       maxWidth={440}
       onClose={onClose}
       footer={
@@ -1210,9 +1219,22 @@ export function MinimapModal({
       <MinimapRadar
         players={players}
         selfId={selfId}
+        selfZoneId={selfZoneId}
         currentZoneId={currentZoneId}
         onNavigateZone={(z) => {
           onNavigateZone(z);
+          onClose();
+        }}
+        onNavigateRooftopSpot={(gx, gy) => {
+          onNavigateRooftopSpot?.(gx, gy);
+          onClose();
+        }}
+        onTravelZone={(z) => {
+          onTravelZone(z);
+          onClose();
+        }}
+        onSamperinPlayer={(pid) => {
+          onSamperinPlayer(pid);
           onClose();
         }}
       />

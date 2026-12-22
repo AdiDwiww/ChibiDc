@@ -22,11 +22,23 @@ import { LocalLoginScreen } from './components/LocalLoginScreen';
 import type { JoystickVector } from './components/MobileTouchControls';
 import { ModalShell } from './components/ModalShell';
 import {
+  BbqModal,
+  FramedPhotoModal,
+  MadingModal,
+  PhotoPreviewModal,
+  PomodoroModal,
+  RpsMatchModal,
+  SpinWheelModal,
+  TelescopeModal,
+  WhiteboardModal,
+} from './components/WorldSocialModals';
+import {
   isNearDiningTable,
   MAJOR_GIFT_ITEMS,
   MAP_ZONES,
   pickRandomStationMessage,
   ROOM_STATIONS,
+  WORLD_ZONE_BY_ID,
 } from './config/roomLayout';
 import { getDayNightAtmosphere } from './engine/dayNight';
 import { soundManager } from './engine/soundManager';
@@ -63,10 +75,16 @@ import {
   type PlayerSpeakingUpdatedEvent,
   type PlayerStatsUpdatedEvent,
   type PlayerUpdatedEvent,
+  type PlayerZoneChangedEvent,
   type RoomStateEvent,
   type RoomWeatherUpdatedEvent,
+  type RpsChallengedEvent,
+  type RpsResultEvent,
+  type RpsStartedEvent,
   type SlotRejectedEvent,
   type SlotsUpdatedEvent,
+  type SocialUpdatedEvent,
+  type WhiteboardUpdatedEvent,
 } from './services/socket';
 import {
   detectTouchEnvironment,
@@ -100,17 +118,23 @@ import type {
   HudToast,
   InventoryItem,
   ItemId,
+  MadingColor,
   MapZoneId,
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
   RecipeId,
+  RpsActiveMatch,
+  RpsChallengeInvite,
+  RpsChoice,
   SleepVoteState,
   SlotId,
   SocialActionKind,
+  SocialWorldState,
   TimeOverrideMode,
   TouchControlsMode,
   WeatherMode,
+  WorldZoneId,
 } from './types';
 
 interface ActiveSession {
@@ -166,6 +190,12 @@ export default function App() {
   const [loginCustomizerOpen, setLoginCustomizerOpen] = useState(false);
 
   const [teleportNonce, setTeleportNonce] = useState(0);
+  const [teleportTarget, setTeleportTarget] = useState<{
+    nonce: number;
+    x: number;
+    y: number;
+    direction?: Direction;
+  } | null>(null);
   const [jumpCommandNonce, setJumpCommandNonce] = useState(0);
   const [triggerActionNonce, setTriggerActionNonce] = useState(0);
   const [cancelWalkNonce, setCancelWalkNonce] = useState(0);
@@ -202,6 +232,15 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherMode>('clear');
   const [cats, setCats] = useState<CatState[]>([]);
   const [coLiving, setCoLiving] = useState<CoLivingState | null>(null);
+  const [socialWorld, setSocialWorld] = useState<SocialWorldState | null>(null);
+  const [zoneTransitioning, setZoneTransitioning] = useState(false);
+  const [photoTaking, setPhotoTaking] = useState(false);
+  const [photoFlash, setPhotoFlash] = useState(false);
+  const [capturedPhoto, setCapturedPhoto] = useState<{ fullPng: string; thumbJpeg: string } | null>(
+    null
+  );
+  const [rpsInvite, setRpsInvite] = useState<RpsChallengeInvite | null>(null);
+  const [rpsMatch, setRpsMatch] = useState<RpsActiveMatch | null>(null);
   const [selfHunger, setSelfHunger] = useState<number>(85);
   const [selfHygiene, setSelfHygiene] = useState<number>(85);
   const [selfLevel, setSelfLevel] = useState<number>(1);
@@ -257,8 +296,14 @@ export default function App() {
   const [activeInteractions, setActiveInteractions] = useState<ActiveInteraction[]>([]);
   const [quickModeCommand, setQuickModeCommand] = useState<QuickModeCommand | null>(null);
   const [navigateZoneCommand, setNavigateZoneCommand] = useState<NavigateZoneCommand | null>(null);
+  const [navigateRooftopCommand, setNavigateRooftopCommand] = useState<{
+    id: number;
+    gx: number;
+    gy: number;
+  } | null>(null);
 
   const joystickVectorRef = useRef<JoystickVector>({ sx: 0, sy: 0 });
+  const capturePhotoRef = useRef<(() => { fullPng: string; thumbJpeg: string } | null) | null>(null);
   const socketRef = useRef<HangoutSocket | null>(null);
   const discordSessionRef = useRef<DiscordSession | null>(null);
   const avatarRef = useRef<AvatarConfig>(avatar);
@@ -275,8 +320,12 @@ export default function App() {
     () => players.find((p) => p.id === selfId) ?? null,
     [players, selfId]
   );
+  const selfZoneId: WorldZoneId = selfPlayer?.zoneId ?? 'apartment';
   const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
-  const nearDiningTable = selfPlayer ? isNearDiningTable(selfPlayer.x, selfPlayer.y) : false;
+  const nearDiningTable =
+    selfPlayer && selfZoneId === 'apartment'
+      ? isNearDiningTable(selfPlayer.x, selfPlayer.y)
+      : false;
 
   const openOverlay = useCallback((next: ActiveOverlay) => {
     if (next === 'inventory') soundManager.playBagOpen();
@@ -531,6 +580,7 @@ export default function App() {
       if (data.weather) setWeather(data.weather);
       if (Array.isArray(data.cats)) setCats(data.cats);
       if (data.coLiving) setCoLiving(data.coLiving);
+      if (data.social) setSocialWorld(data.social);
       if (Array.isArray(data.inventory)) setInventory(data.inventory);
       if (data.clock) setGameClock(data.clock);
       if (data.sleepVote) setSleepVote(data.sleepVote);
@@ -874,6 +924,93 @@ export default function App() {
       if (data.notice) pushToast(data.notice);
     });
 
+    socket.on('player:zone_changed', (data: PlayerZoneChangedEvent) => {
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.id === data.playerId
+            ? {
+                ...p,
+                zoneId: data.zoneId,
+                x: data.x,
+                y: data.y,
+                direction: data.direction,
+                state: 'idle',
+                sleepBedId: null,
+                seatId: null,
+                fishingBobber: null,
+              }
+            : p
+        )
+      );
+      if (data.playerId === socket.id) {
+        const nextNonce = Date.now() + Math.random();
+        setTeleportTarget({ nonce: nextNonce, x: data.x, y: data.y, direction: data.direction });
+        setTeleportNonce(nextNonce);
+        const zInfo = WORLD_ZONE_BY_ID[data.zoneId];
+        if (zInfo) {
+          setZoneBanner({ label: zInfo.name, icon: zInfo.icon, color: zInfo.color });
+          if (zoneBannerTimerRef.current) window.clearTimeout(zoneBannerTimerRef.current);
+          zoneBannerTimerRef.current = window.setTimeout(() => setZoneBanner(null), 2400);
+        }
+      }
+    });
+
+    socket.on('social:updated', (data: SocialUpdatedEvent) => {
+      if (data.social) setSocialWorld(data.social);
+      if (data.notice) pushToast(data.notice);
+    });
+
+    socket.on('whiteboard:updated', (data: WhiteboardUpdatedEvent) => {
+      if (!data?.whiteboardGrid) return;
+      setSocialWorld((prev) =>
+        prev ? { ...prev, whiteboardGrid: data.whiteboardGrid } : prev
+      );
+    });
+
+    socket.on('rps:challenged', (data: RpsChallengedEvent) => {
+      soundManager.playUiPop();
+      setRpsInvite(data);
+    });
+
+    socket.on('rps:declined', (data: { byNickname?: string }) => {
+      pushToast(`✊ ${data?.byNickname || 'Teman'} menolak ajakan Suit.`);
+    });
+
+    socket.on('rps:started', (data: RpsStartedEvent) => {
+      setRpsInvite(null);
+      setRpsMatch(data);
+      setActiveOverlay('rps');
+      soundManager.playRpsTick();
+    });
+
+    socket.on('rps:result', (data: RpsResultEvent) => {
+      setRpsMatch(null);
+      setActiveOverlay((prev) => (prev === 'rps' ? 'none' : prev));
+      const iconOf = (c: RpsChoice) => (c === 'rock' ? '✊' : c === 'scissors' ? '✌️' : '🖐️');
+      const aWin = data.winnerId === data.playerAId;
+      const bWin = data.winnerId === data.playerBId;
+      pushPlayerBubble(
+        data.playerAId,
+        `${iconOf(data.choiceA)} ${data.winnerId === null ? 'Seri!' : aWin ? 'Menang! 🎉' : 'Kalah 😅'}`,
+        4200,
+        aWin ? '#4ade80' : '#fbbf24'
+      );
+      pushPlayerBubble(
+        data.playerBId,
+        `${iconOf(data.choiceB)} ${data.winnerId === null ? 'Seri!' : bWin ? 'Menang! 🎉' : 'Kalah 😅'}`,
+        4200,
+        bWin ? '#4ade80' : '#fbbf24'
+      );
+      if (data.playerAId === socket.id || data.playerBId === socket.id) {
+        soundManager.playRpsResult(data.winnerId === socket.id);
+      }
+      pushToast(
+        data.winnerNickname
+          ? `✊ ${data.winnerNickname} menang Suit (${iconOf(data.choiceA)} vs ${iconOf(data.choiceB)}) +10 EXP!`
+          : `✊ Suit ${data.playerANickname} vs ${data.playerBNickname} berakhir SERI! (${iconOf(data.choiceA)})`
+      );
+    });
+
     socket.on('coop:fed', (data: CoopFedEvent) => {
       setLastCoopFedEvent({ ...data, nonce: Date.now() + Math.random() });
       soundManager.playChickenCluck();
@@ -1004,6 +1141,7 @@ export default function App() {
         const alive = prev.filter((t) => nowEpoch - t.createdAt < TOAST_DURATION_MS);
         return alive.length === prev.length ? prev : alive;
       });
+      setRpsInvite((prev) => (prev && prev.expiresAt <= nowEpoch ? null : prev));
 
       setChatBubbles((prev) => {
         let changed = false;
@@ -1214,6 +1352,164 @@ export default function App() {
 
   const handleNavigateZone = useCallback((zoneId: MapZoneId) => {
     setNavigateZoneCommand({ id: Date.now(), zoneId });
+  }, []);
+
+  const handleNavigateRooftopSpot = useCallback((gx: number, gy: number) => {
+    setNavigateRooftopCommand({ id: Date.now(), gx, gy });
+  }, []);
+
+  // Multi-Zona Fast Travel & "⚡ Samperin" dengan transisi fade halus 250ms + SFX pintu/lift
+  const runZoneFadeTravel = useCallback(
+    (payload: { targetZoneId: WorldZoneId; targetPlayerId?: string }) => {
+      if (!socketRef.current?.connected) return;
+      soundManager.playDoorTransition();
+      setActiveOverlay('none');
+      setZoneTransitioning(true);
+      window.setTimeout(() => {
+        socketRef.current?.emit('zone:travel', payload);
+        window.setTimeout(() => {
+          setZoneTransitioning(false);
+        }, 250);
+      }, 180);
+    },
+    []
+  );
+
+  const handleTravelZone = useCallback(
+    (targetZoneId: WorldZoneId) => {
+      runZoneFadeTravel({ targetZoneId });
+    },
+    [runZoneFadeTravel]
+  );
+
+  const handleSamperinPlayer = useCallback(
+    (targetPlayerId: string) => {
+      const target = players.find((p) => p.id === targetPlayerId);
+      runZoneFadeTravel({
+        targetZoneId: target?.zoneId ?? 'apartment',
+        targetPlayerId,
+      });
+    },
+    [players, runZoneFadeTravel]
+  );
+
+  // Rooftop & Lounge Social Activity Handlers
+  const handleOpenPomodoro = useCallback(() => openOverlay('pomodoro'), [openOverlay]);
+  const handleOpenTelescope = useCallback(() => {
+    soundManager.playTelescopeChime();
+    if (socketRef.current?.connected) socketRef.current.emit('telescope:observe', {});
+    openOverlay('telescope');
+  }, [openOverlay]);
+  const handleObserveTelescopeAgain = useCallback(() => {
+    if (socketRef.current?.connected) socketRef.current.emit('telescope:observe', {});
+  }, []);
+  const handleOpenBbq = useCallback(() => openOverlay('bbq'), [openOverlay]);
+  const handleOpenWhiteboard = useCallback(() => openOverlay('whiteboard'), [openOverlay]);
+  const handleOpenMading = useCallback(() => openOverlay('mading'), [openOverlay]);
+  const handleOpenWheel = useCallback(() => openOverlay('wheel'), [openOverlay]);
+  const handleOpenPhotoFrame = useCallback(() => openOverlay('framedPhoto'), [openOverlay]);
+
+  const handlePomodoroAction = useCallback(
+    (action: 'start' | 'pause' | 'reset', minutes?: 15 | 25 | 50) => {
+      if (!socketRef.current?.connected) return;
+      socketRef.current.emit('pomodoro:action', { action, minutes });
+    },
+    []
+  );
+
+  const handleBbqGrill = useCallback((sourceItemId: 'ikan_nila' | 'ikan_mas' | 'udang' | 'jagung') => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('bbq:grill', { sourceItemId });
+  }, []);
+
+  const handleWhiteboardStroke = useCallback(
+    (cells: Array<{ x: number; y: number; color: string }>) => {
+      if (!socketRef.current?.connected || cells.length === 0) return;
+      socketRef.current.emit('whiteboard:stroke', { cells });
+    },
+    []
+  );
+
+  const handleWhiteboardUndo = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('whiteboard:undo', {});
+  }, []);
+
+  const handleWhiteboardClear = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('whiteboard:clear', {});
+  }, []);
+
+  const handleMadingAdd = useCallback((text: string, color: MadingColor) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('mading:add', { text, color });
+  }, []);
+
+  const handleMadingDelete = useCallback((noteId: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('mading:delete', { noteId });
+  }, []);
+
+  const handleWheelSpin = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('wheel:spin', {});
+  }, []);
+
+  const handleWheelUpdateOptions = useCallback((options: string[]) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('wheel:update_options', { options });
+  }, []);
+
+  const handleChallengeRps = useCallback(
+    (targetPlayerId: string) => {
+      if (!socketRef.current?.connected) return;
+      soundManager.playUiPop();
+      socketRef.current.emit('rps:challenge', { targetPlayerId });
+      pushToast('✊ Mengirim ajakan Suit...');
+    },
+    [pushToast]
+  );
+
+  const handleRespondRps = useCallback((challengeId: string, accept: boolean) => {
+    setRpsInvite(null);
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('rps:respond', { challengeId, accept });
+  }, []);
+
+  const handlePickRps = useCallback((matchId: string, choice: RpsChoice) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('rps:pick', { matchId, choice });
+  }, []);
+
+  const handleTimeoutRps = useCallback((matchId: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('rps:timeout', { matchId });
+  }, []);
+
+  // Mode Foto (📸): Sembunyikan HUD sesaat -> SFX shutter + flash putih -> tangkap PNG bersih!
+  const handleTakePhoto = useCallback(() => {
+    setActiveOverlay('none');
+    setPhotoTaking(true);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        soundManager.playCameraShutter();
+        setPhotoFlash(true);
+        const snap = capturePhotoRef.current?.() ?? null;
+        window.setTimeout(() => {
+          setPhotoFlash(false);
+          setPhotoTaking(false);
+          if (snap) {
+            setCapturedPhoto(snap);
+            setActiveOverlay('photoPreview');
+          }
+        }, 180);
+      });
+    });
+  }, []);
+
+  const handleFramePhoto = useCallback((thumbJpeg: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('photo:frame', { dataUrl: thumbJpeg });
   }, []);
 
   const handleSendEmote = useCallback((emote: string) => {
@@ -1453,6 +1749,8 @@ export default function App() {
         players={players}
         cats={cats}
         coLiving={coLiving}
+        social={socialWorld}
+        selfZoneId={selfZoneId}
         inventory={inventory}
         selfId={selfId}
         isAdmin={isAdmin}
@@ -1468,12 +1766,15 @@ export default function App() {
         touchMode={touchMode}
         activeOverlay={activeOverlay}
         joystickVectorRef={joystickVectorRef}
+        capturePhotoRef={capturePhotoRef}
         teleportNonce={teleportNonce}
+        teleportTarget={teleportTarget}
         jumpCommandNonce={jumpCommandNonce}
         triggerActionNonce={triggerActionNonce}
         cancelWalkNonce={cancelWalkNonce}
         quickModeCommand={quickModeCommand}
         navigateZoneCommand={navigateZoneCommand}
+        navigateRooftopCommand={navigateRooftopCommand}
         cookingAnimTrigger={cookingAnimTrigger}
         lastJumpEvent={lastJumpEvent}
         lastSocialEvent={lastSocialEvent}
@@ -1493,6 +1794,7 @@ export default function App() {
         onLocalJump={handleLocalJump}
         onTriggerInteract={handleTriggerInteract}
         onTriggerSocial={handleTriggerSocial}
+        onChallengeRps={handleChallengeRps}
         onOpenSocialItemPicker={handleOpenSocialItemPicker}
         onAdminKick={handleAdminKick}
         onPetCat={handlePetCat}
@@ -1509,6 +1811,14 @@ export default function App() {
         onCollectEggs={handleCollectEggs}
         onFinishFishing={handleFinishFishing}
         onShowerComplete={handleShowerComplete}
+        onTravelZone={handleTravelZone}
+        onOpenPomodoro={handleOpenPomodoro}
+        onOpenTelescope={handleOpenTelescope}
+        onOpenBbq={handleOpenBbq}
+        onOpenWhiteboard={handleOpenWhiteboard}
+        onOpenMading={handleOpenMading}
+        onOpenWheel={handleOpenWheel}
+        onOpenPhotoFrame={handleOpenPhotoFrame}
       />
 
       {/* ARSITEKTUR HUD 6 ZONA (Full-Viewport Flex/Grid, Zero Overlap!) */}
@@ -1517,6 +1827,7 @@ export default function App() {
         connected={connected}
         players={players}
         selfId={selfId}
+        selfZoneId={selfZoneId}
         selfSlot={selfPlayer?.avatar.slot ?? avatar.slot}
         selfLevel={selfLevel}
         selfExp={selfExp}
@@ -1533,6 +1844,7 @@ export default function App() {
         bgmPlaying={audioSettings.bgmEnabled && !audioSettings.muted}
         zoomMode={zoomMode}
         touchMode={touchMode}
+        photoTaking={photoTaking}
         isMicSimulated={isMicSimulated}
         selfSpeaking={selfSpeaking}
         viewportSize={viewportSize}
@@ -1543,6 +1855,7 @@ export default function App() {
         zoneBanner={zoneBanner}
         sleepVote={sleepVote}
         sleepCountdownSecs={sleepCountdownSecs}
+        rpsInvite={rpsInvite}
         toasts={toasts}
         joystickVectorRef={joystickVectorRef}
         onJoystickStart={() => {
@@ -1558,6 +1871,11 @@ export default function App() {
         onCloseOverlay={closeOverlay}
         onToggleDesktopMinimap={() => setDesktopMinimapOpen((p) => !p)}
         onNavigateZone={handleNavigateZone}
+        onNavigateRooftopSpot={handleNavigateRooftopSpot}
+        onTravelZone={handleTravelZone}
+        onSamperinPlayer={handleSamperinPlayer}
+        onRespondRps={handleRespondRps}
+        onTakePhoto={handleTakePhoto}
         onToggleMute={() => handleChangeAudioSettings({ muted: !audioSettings.muted })}
         onToggleZoom={handleToggleZoom}
         onToggleSimMic={handleToggleSimMic}
@@ -1694,11 +2012,108 @@ export default function App() {
         <MinimapModal
           players={players}
           selfId={selfId}
+          selfZoneId={selfZoneId}
           currentZoneId={currentZoneId}
           onNavigateZone={handleNavigateZone}
+          onNavigateRooftopSpot={handleNavigateRooftopSpot}
+          onTravelZone={handleTravelZone}
+          onSamperinPlayer={handleSamperinPlayer}
           onClose={closeOverlay}
         />
       )}
+
+      {/* MODAL ROOFTOP & 4 AKTIVITAS SOSIAL RUANG TENGAH (Universal ModalShell!) */}
+      {activeOverlay === 'pomodoro' && socialWorld && (
+        <PomodoroModal
+          pomodoro={socialWorld.pomodoro}
+          onAction={handlePomodoroAction}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'telescope' && (
+        <TelescopeModal
+          onObserveAgain={handleObserveTelescopeAgain}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'bbq' && (
+        <BbqModal
+          inventory={inventory}
+          onGrill={handleBbqGrill}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'whiteboard' && socialWorld && (
+        <WhiteboardModal
+          grid={socialWorld.whiteboardGrid}
+          onStroke={handleWhiteboardStroke}
+          onUndo={handleWhiteboardUndo}
+          onClear={handleWhiteboardClear}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'mading' && socialWorld && (
+        <MadingModal
+          notes={socialWorld.mading}
+          selfSlot={selfPlayer?.avatar.slot ?? avatar.slot}
+          onAddNote={handleMadingAdd}
+          onDeleteNote={handleMadingDelete}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'wheel' && socialWorld && (
+        <SpinWheelModal
+          wheel={socialWorld.wheel}
+          onSpin={handleWheelSpin}
+          onUpdateOptions={handleWheelUpdateOptions}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'photoPreview' && capturedPhoto && (
+        <PhotoPreviewModal
+          fullPng={capturedPhoto.fullPng}
+          thumbJpeg={capturedPhoto.thumbJpeg}
+          gameDay={computedClock.gameDay}
+          onFramePhoto={handleFramePhoto}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'framedPhoto' && (
+        <FramedPhotoModal
+          framedPhoto={socialWorld?.framedPhoto ?? null}
+          onTakePhoto={handleTakePhoto}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'rps' && rpsMatch && (
+        <RpsMatchModal
+          match={rpsMatch}
+          onPick={handlePickRps}
+          onTimeout={handleTimeoutRps}
+          onClose={() => {
+            setRpsMatch(null);
+            closeOverlay();
+          }}
+        />
+      )}
+
+      {/* Transisi Fade Halus 250ms Pindah Zona & Flash Kamera Mode Foto */}
+      <div
+        className={`zone-fade-overlay ${zoneTransitioning ? 'active' : ''}`}
+        aria-hidden="true"
+      />
+      <div
+        className={`camera-flash-overlay ${photoFlash ? 'active' : ''}`}
+        aria-hidden="true"
+      />
     </div>
   );
 }

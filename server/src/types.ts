@@ -1,4 +1,5 @@
 export type Direction = 'down_left' | 'down_right' | 'up_left' | 'up_right';
+export type WorldZoneId = 'apartment' | 'rooftop' | 'street' | 'beach' | 'forest';
 
 export type SlotId =
   | 'ilkom_1'
@@ -80,7 +81,8 @@ export type RecipeId =
   | 'ikan_bakar'
   | 'sup_ikan'
   | 'udang_mentega'
-  | 'smoothie_stroberi';
+  | 'smoothie_stroberi'
+  | 'jagung_bakar';
 
 export type MajorItemId =
   | 'major_ilkom_1'
@@ -181,8 +183,55 @@ export interface SlotProgressState {
   exp: number;
 }
 
+export interface PomodoroState {
+  running: boolean;
+  durationSec: number;
+  remainingSec: number;
+  startedAt: number | null;
+  startedBy?: string;
+}
+
+export type MadingColor = 'yellow' | 'pink' | 'blue' | 'green' | 'lavender';
+
+export interface MadingNote {
+  id: string;
+  text: string;
+  color: MadingColor;
+  authorNickname: string;
+  authorSlot: SlotId;
+  gameDay: number;
+  createdAt: number;
+}
+
+export interface SpinWheelState {
+  options: string[];
+  spinning: boolean;
+  spinStartedAt: number;
+  targetAngleDeg: number;
+  lastWinner: string | null;
+  spunBy?: string;
+}
+
+export interface FramedPhotoState {
+  dataUrl: string;
+  takenBy: string;
+  gameDay: number;
+  takenAt: number;
+}
+
+export interface SocialWorldState {
+  pomodoro: PomodoroState;
+  whiteboardGrid: string;
+  mading: MadingNote[];
+  wheel: SpinWheelState;
+  framedPhoto: FramedPhotoState | null;
+}
+
+export type RpsChoice = 'rock' | 'scissors' | 'paper';
+
 export interface PersistedRoomData {
   coLiving: CoLivingState;
+  social?: SocialWorldState;
   gameDay: number;
   gameMinutes: number;
   weather: WeatherMode;
@@ -212,6 +261,7 @@ export interface PlayerState {
   discordUserId?: string;
   nickname: string;
   roomId: string;
+  zoneId: WorldZoneId;
   x: number;
   y: number;
   direction: Direction;
@@ -344,4 +394,53 @@ export interface PlayerFeedPayload {
 
 export interface AdminKickPayload {
   targetPlayerId: string;
+}
+
+export interface ZoneTravelPayload {
+  targetZoneId: WorldZoneId;
+  targetPlayerId?: string;
+}
+
+export interface PomodoroActionPayload {
+  action: 'start' | 'pause' | 'reset';
+  minutes?: 15 | 25 | 50;
+}
+
+export interface BbqGrillPayload {
+  sourceItemId: 'ikan_nila' | 'ikan_mas' | 'udang' | 'jagung';
+}
+
+export interface WhiteboardStrokePayload {
+  cells: Array<{ x: number; y: number; color: string }>;
+}
+
+export interface MadingAddPayload {
+  text: string;
+  color: MadingColor;
+}
+
+export interface MadingDeletePayload {
+  noteId: string;
+}
+
+export interface WheelUpdatePayload {
+  options: string[];
+}
+
+export interface PhotoFramePayload {
+  dataUrl: string;
+}
+
+export interface RpsChallengePayload {
+  targetPlayerId: string;
+}
+
+export interface RpsRespondPayload {
+  challengeId: string;
+  accept: boolean;
+}
+
+export interface RpsPickPayload {
+  matchId: string;
+  choice: RpsChoice;
 }

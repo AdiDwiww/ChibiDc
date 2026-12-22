@@ -888,7 +888,7 @@ a,
 }
 
 .minimap-panel.inline-docked {
-  width: 188px;
+  width: 224px;
 }
 
 .minimap-panel.in-modal {
@@ -2570,4 +2570,725 @@ a,
     background: rgba(255, 255, 255, 0);
     opacity: 0;
   }
+}
+
+
+/* =========================================================================
+   MULTI-ZONA DUNIA, ROOFTOP & 4 AKTIVITAS SOSIAL RUANG TENGAH
+   ========================================================================= */
+.hud-root.hud-hidden-for-photo {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.zone-fade-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: #0d0a16;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms ease;
+}
+
+.zone-fade-overlay.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.camera-flash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 98;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease-out;
+}
+
+.camera-flash-overlay.active {
+  opacity: 0.92;
+}
+
+/* Minimap 2-Tab Strip (🗺️ Denah | 🌍 Dunia) + World Map & ⚡ Samperin */
+.minimap-tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.minimap-tab-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.minimap-tab-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: var(--text-main);
+}
+
+.minimap-canvas-box.rooftop-mini {
+  background: linear-gradient(180deg, #161d38 0%, #262e4d 100%);
+}
+
+.world-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 215px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.minimap-panel.in-modal .world-map-list {
+  max-height: 50dvh;
+}
+
+.world-zone-card {
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.world-zone-card.current {
+  border-color: rgba(254, 240, 138, 0.6);
+  background: rgba(254, 240, 138, 0.08);
+}
+
+.world-zone-card.locked {
+  opacity: 0.62;
+}
+
+.world-zone-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.world-zone-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.world-zone-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.world-zone-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.22);
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.world-zone-soon {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.world-zone-friends {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.world-friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.world-friend-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.world-friend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.samperin-btn {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: rgba(14, 165, 233, 0.22);
+  color: #e0f2fe;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.samperin-btn:hover {
+  background: rgba(14, 165, 233, 0.4);
+}
+
+/* Banner Ajakan Suit di Zona 2B (Tengah Atas) */
+.rps-invite-banner {
+  pointer-events: auto;
+  border-color: #c084fc !important;
+  gap: 8px;
+}
+
+.rps-invite-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 1. Pomodoro Modal */
+.pomo-display-card {
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1.5px solid rgba(56, 189, 248, 0.35);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pomo-big-clock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 40px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: var(--accent-gold);
+  line-height: 1;
+}
+
+.pomo-big-clock.running {
+  color: #7dd3fc;
+}
+
+.pomo-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.pomo-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  transition: width 0.35s linear;
+}
+
+.pomo-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.pomo-presets,
+.pomo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* 2. Telescope Modal */
+.telescope-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+
+.telescope-canvas {
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 280 / 150;
+  border-radius: 10px;
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  image-rendering: pixelated;
+}
+
+.telescope-info {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.telescope-info strong {
+  display: block;
+  font-size: 13px;
+  color: var(--accent-gold);
+  margin-bottom: 4px;
+}
+
+.telescope-latin {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+.telescope-info p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+/* 3. BBQ Modal */
+.bbq-recipe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bbq-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(251, 146, 60, 0.35);
+}
+
+.bbq-row.missing {
+  opacity: 0.65;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.bbq-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bbq-arrow {
+  color: #fb923c;
+  font-weight: 900;
+  font-size: 12px;
+}
+
+.bbq-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bbq-info strong {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bbq-info small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* 4. Whiteboard Modal */
+.wb-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wb-canvas-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.wb-canvas {
+  width: 100%;
+  max-width: 480px;
+  max-height: 46dvh;
+  aspect-ratio: 64 / 40;
+  border-radius: 8px;
+  border: 2px solid #94a3b8;
+  background: #f8fafc;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.wb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wb-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wb-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  color: #1e1b2e;
+  font-weight: 900;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.wb-swatch.active {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 2px rgba(254, 240, 138, 0.45);
+  transform: scale(1.08);
+}
+
+.wb-brush-group,
+.wb-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-footer-actions {
+  margin-right: auto;
+}
+
+/* 5. Mading Sticky Notes Modal */
+.mading-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mading-form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mading-color-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mading-color-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+
+.mading-color-dot.active {
+  border-color: #ffffff;
+  transform: scale(1.15);
+}
+
+.mading-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 9px;
+}
+
+.mading-note {
+  position: relative;
+  padding: 12px 10px 8px;
+  border-radius: 6px;
+  color: #1e1b2e;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 78px;
+}
+
+.mading-note.color-yellow { background: #fef08a; }
+.mading-note.color-pink { background: #fbcfe8; }
+.mading-note.color-blue { background: #bae6fd; }
+.mading-note.color-green { background: #bbf7d0; }
+.mading-note.color-lavender { background: #e9d5ff; }
+
+.mading-note-pin {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 999px;
+  background: #dc2626;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.mading-note-text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.mading-note-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(30, 27, 46, 0.72);
+}
+
+.mading-del-btn {
+  border: none;
+  background: rgba(0, 0, 0, 0.14);
+  color: inherit;
+  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mading-del-btn:hover {
+  background: rgba(239, 68, 68, 0.78);
+  color: #ffffff;
+}
+
+/* 6. Spin the Wheel Modal */
+.wheel-modal-grid {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 560px) {
+  .wheel-modal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wheel-canvas-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.wheel-canvas {
+  width: 200px;
+  height: 200px;
+  max-width: 100%;
+}
+
+@media (max-height: 440px) {
+  .wheel-canvas {
+    width: 158px;
+    height: 158px;
+  }
+}
+
+.wheel-winner-pill {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(254, 240, 138, 0.15);
+  border: 1.5px solid var(--accent-gold);
+  text-align: center;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wheel-winner-pill small {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.wheel-options-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wheel-add-form {
+  display: flex;
+  gap: 6px;
+}
+
+.wheel-add-form .ui-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.wheel-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.wheel-option-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+}
+
+.wheel-opt-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.wheel-opt-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 7. Photo Preview & Framed Photo Modal */
+.photo-preview-frame {
+  display: flex;
+  justify-content: center;
+  background: #0d0b14;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  padding: 6px;
+}
+
+.photo-preview-img {
+  width: 100%;
+  max-height: 52dvh;
+  object-fit: contain;
+  image-rendering: pixelated;
+  border-radius: 6px;
+}
+
+/* 8. Suit (Batu-Gunting-Kertas) Modal */
+.rps-countdown-box {
+  text-align: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(192, 132, 252, 0.12);
+  border: 1.5px solid rgba(192, 132, 252, 0.42);
+}
+
+.rps-timer-num {
+  font-size: 36px;
+  font-weight: 900;
+  color: var(--accent-gold);
+  line-height: 1.05;
+}
+
+.rps-timer-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.rps-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.rps-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.rps-choice-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--accent-gold);
+  background: rgba(254, 240, 138, 0.12);
+}
+
+.rps-choice-btn.selected {
+  border-color: #4ade80;
+  background: rgba(74, 222, 128, 0.2);
+}
+
+.rps-choice-btn:disabled:not(.selected) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rps-choice-icon {
+  font-size: 28px;
+  line-height: 1;
 }

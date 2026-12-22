@@ -1,12 +1,23 @@
-import { FISH_POND_PROP, MAP_ZONE_LIST, POOL_WATER_BOUNDS, SLOTS } from '../config/roomLayout';
-import type { MapZoneId, PlayerState } from '../types';
+import { useState } from 'react';
+import {
+  FISH_POND_PROP,
+  MAP_ZONE_LIST,
+  POOL_WATER_BOUNDS,
+  SLOTS,
+  WORLD_ZONES,
+} from '../config/roomLayout';
+import type { MapZoneId, PlayerState, WorldZoneId } from '../types';
 
 interface MinimapRadarProps {
   players: PlayerState[];
   selfId: string | null;
+  selfZoneId: WorldZoneId;
   currentZoneId: MapZoneId | null;
   compact?: boolean;
   onNavigateZone: (zoneId: MapZoneId) => void;
+  onNavigateRooftopSpot?: (gx: number, gy: number) => void;
+  onTravelZone: (targetZoneId: WorldZoneId) => void;
+  onSamperinPlayer: (targetPlayerId: string) => void;
   onClose?: () => void;
 }
 
@@ -25,110 +36,263 @@ function toPctY(gy: number): number {
   return Math.max(0, Math.min(100, ((gy - MAP_MIN_Y) / SPAN_Y) * 100));
 }
 
+const ROOFTOP_MINI_SPOTS: Array<{
+  id: string;
+  label: string;
+  color: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  gx: number;
+  gy: number;
+}> = [
+  { id: 'lift', label: '🛗 LIFT', color: '#38bdf8', left: 42, top: 6, width: 18, height: 14, gx: 13.0, gy: 6.4 },
+  { id: 'cinema', label: '🎬 CINEMA', color: '#818cf8', left: 10, top: 24, width: 42, height: 34, gx: 7.5, gy: 10.6 },
+  { id: 'bbq', label: '🔥 BBQ', color: '#fb923c', left: 66, top: 24, width: 26, height: 24, gx: 19.6, gy: 8.6 },
+  { id: 'telescope', label: '🔭 BINTANG', color: '#facc15', left: 68, top: 54, width: 24, height: 24, gx: 20.6, gy: 15.8 },
+  { id: 'photo', label: '📸 SKYLINE', color: '#4ade80', left: 16, top: 66, width: 46, height: 24, gx: 10.5, gy: 16.0 },
+];
+
 /**
- * Panel Minimap 17 Zona murni (tanpa position: absolute/fixed liar).
+ * Panel Minimap & Peta Dunia Multi-Zona (2 Tab di dalam 1 panel: 🗺️ Denah | 🌍 Peta Dunia).
  * Dirender langsung di dalam Zona 3 (Kanan Atas) pada layar besar (>= 1024x600),
  * atau di dalam ModalShell pada layar kecil / HP agar tidak pernah menutupi tombol HUD.
  */
 export function MinimapRadar({
   players,
   selfId,
+  selfZoneId,
   currentZoneId,
   compact = false,
   onNavigateZone,
+  onNavigateRooftopSpot,
+  onTravelZone,
+  onSamperinPlayer,
   onClose,
 }: MinimapRadarProps) {
+  const [tab, setTab] = useState<'floorplan' | 'world'>('floorplan');
+  const zonePlayers = players.filter((p) => (p.zoneId ?? 'apartment') === selfZoneId);
+
   return (
     <aside
       className={`minimap-panel ${compact ? 'inline-docked' : 'in-modal'}`}
-      aria-label="Minimap Radar Apartemen 8 Kamar"
+      aria-label="Minimap Radar & Peta Dunia"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {compact && (
-        <div className="minimap-panel-head">
-          <span className="minimap-title">🗺️ DENAH ({players.length}/8)</span>
-          {onClose && (
-            <button
-              type="button"
-              className="minimap-hide-btn"
-              onClick={onClose}
-              title="Sembunyikan minimap"
-              aria-label="Sembunyikan minimap"
-            >
-              —
-            </button>
-          )}
+      <div className="minimap-panel-head">
+        <div className="minimap-tab-strip" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'floorplan'}
+            className={`minimap-tab-btn ${tab === 'floorplan' ? 'active' : ''}`}
+            onClick={() => setTab('floorplan')}
+          >
+            🗺️ Denah
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'world'}
+            className={`minimap-tab-btn ${tab === 'world' ? 'active' : ''}`}
+            onClick={() => setTab('world')}
+          >
+            🌍 Dunia
+          </button>
         </div>
-      )}
-
-      <div className="minimap-canvas-box">
-        {MAP_ZONE_LIST.map((zone) => {
-          const left = toPctX(zone.bounds.minX);
-          const top = toPctY(zone.bounds.minY);
-          const width = ((zone.bounds.maxX - zone.bounds.minX) / SPAN_X) * 100;
-          const height = ((zone.bounds.maxY - zone.bounds.minY) / SPAN_Y) * 100;
-          const isCurrent = currentZoneId === zone.id;
-
-          return (
-            <button
-              key={zone.id}
-              type="button"
-              className={`minimap-zone-btn ${isCurrent ? 'current' : ''} ${zone.isIndoor ? 'indoor' : 'outdoor'}`}
-              style={{
-                left: `${left}%`,
-                top: `${top}%`,
-                width: `${width}%`,
-                height: `${height}%`,
-                ['--z-color' as string]: zone.color,
-              }}
-              onClick={() => onNavigateZone(zone.id)}
-              title={`Jalan otomatis ke ${zone.label}`}
-            >
-              <span className="minimap-zone-label">{zone.shortLabel}</span>
-            </button>
-          );
-        })}
-
-        <div
-          className="minimap-water-rect"
-          style={{
-            left: `${toPctX(POOL_WATER_BOUNDS.minX)}%`,
-            top: `${toPctY(POOL_WATER_BOUNDS.minY)}%`,
-            width: `${((POOL_WATER_BOUNDS.maxX - POOL_WATER_BOUNDS.minX) / SPAN_X) * 100}%`,
-            height: `${((POOL_WATER_BOUNDS.maxY - POOL_WATER_BOUNDS.minY) / SPAN_Y) * 100}%`,
-          }}
-        />
-
-        <div
-          className="minimap-water-rect fish-pond"
-          style={{
-            left: `${toPctX(FISH_POND_PROP.waterBounds.minX)}%`,
-            top: `${toPctY(FISH_POND_PROP.waterBounds.minY)}%`,
-            width: `${((FISH_POND_PROP.waterBounds.maxX - FISH_POND_PROP.waterBounds.minX) / SPAN_X) * 100}%`,
-            height: `${((FISH_POND_PROP.waterBounds.maxY - FISH_POND_PROP.waterBounds.minY) / SPAN_Y) * 100}%`,
-          }}
-        />
-
-        {players.map((p) => {
-          const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
-          const isSelf = p.id === selfId;
-          return (
-            <div
-              key={p.id}
-              className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
-              style={{
-                left: `${toPctX(p.x)}%`,
-                top: `${toPctY(p.y)}%`,
-                backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
-              }}
-              title={`${p.nickname} [${slotMeta.badge}]${p.isSpeaking ? ' • Bicara' : ''}${p.state === 'sleep' ? ' • Tidur' : ''}`}
-            />
-          );
-        })}
+        {compact && onClose && (
+          <button
+            type="button"
+            className="minimap-hide-btn"
+            onClick={onClose}
+            title="Sembunyikan minimap"
+            aria-label="Sembunyikan minimap"
+          >
+            —
+          </button>
+        )}
       </div>
 
-      <div className="minimap-footer">Klik / tap area untuk berjalan otomatis (A*)</div>
+      {tab === 'floorplan' ? (
+        selfZoneId === 'rooftop' ? (
+          <>
+            <div className="minimap-canvas-box rooftop-mini">
+              {ROOFTOP_MINI_SPOTS.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="minimap-zone-btn outdoor"
+                  style={{
+                    left: `${sp.left}%`,
+                    top: `${sp.top}%`,
+                    width: `${sp.width}%`,
+                    height: `${sp.height}%`,
+                    ['--z-color' as string]: sp.color,
+                  }}
+                  onClick={() => onNavigateRooftopSpot?.(sp.gx, sp.gy)}
+                  title={`Jalan ke ${sp.label}`}
+                >
+                  <span className="minimap-zone-label">{sp.label}</span>
+                </button>
+              ))}
+              {zonePlayers.map((p) => {
+                const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                const isSelf = p.id === selfId;
+                const px = Math.max(4, Math.min(96, ((p.x - 1.5) / 23) * 100));
+                const py = Math.max(4, Math.min(96, ((p.y - 3.0) / 17.5) * 100));
+                return (
+                  <div
+                    key={p.id}
+                    className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+                    style={{
+                      left: `${px}%`,
+                      top: `${py}%`,
+                      backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
+                    }}
+                    title={`${p.nickname} [${slotMeta.badge}]`}
+                  />
+                );
+              })}
+            </div>
+            <div className="minimap-footer">🌃 Rooftop ({zonePlayers.length} di sini) • Klik spot / tab Dunia</div>
+          </>
+        ) : (
+          <>
+            <div className="minimap-canvas-box">
+              {MAP_ZONE_LIST.map((zone) => {
+                const left = toPctX(zone.bounds.minX);
+                const top = toPctY(zone.bounds.minY);
+                const width = ((zone.bounds.maxX - zone.bounds.minX) / SPAN_X) * 100;
+                const height = ((zone.bounds.maxY - zone.bounds.minY) / SPAN_Y) * 100;
+                const isCurrent = currentZoneId === zone.id;
+
+                return (
+                  <button
+                    key={zone.id}
+                    type="button"
+                    className={`minimap-zone-btn ${isCurrent ? 'current' : ''} ${zone.isIndoor ? 'indoor' : 'outdoor'}`}
+                    style={{
+                      left: `${left}%`,
+                      top: `${top}%`,
+                      width: `${width}%`,
+                      height: `${height}%`,
+                      ['--z-color' as string]: zone.color,
+                    }}
+                    onClick={() => onNavigateZone(zone.id)}
+                    title={`Jalan otomatis ke ${zone.label}`}
+                  >
+                    <span className="minimap-zone-label">{zone.shortLabel}</span>
+                  </button>
+                );
+              })}
+
+              <div
+                className="minimap-water-rect"
+                style={{
+                  left: `${toPctX(POOL_WATER_BOUNDS.minX)}%`,
+                  top: `${toPctY(POOL_WATER_BOUNDS.minY)}%`,
+                  width: `${((POOL_WATER_BOUNDS.maxX - POOL_WATER_BOUNDS.minX) / SPAN_X) * 100}%`,
+                  height: `${((POOL_WATER_BOUNDS.maxY - POOL_WATER_BOUNDS.minY) / SPAN_Y) * 100}%`,
+                }}
+              />
+
+              <div
+                className="minimap-water-rect fish-pond"
+                style={{
+                  left: `${toPctX(FISH_POND_PROP.waterBounds.minX)}%`,
+                  top: `${toPctY(FISH_POND_PROP.waterBounds.minY)}%`,
+                  width: `${((FISH_POND_PROP.waterBounds.maxX - FISH_POND_PROP.waterBounds.minX) / SPAN_X) * 100}%`,
+                  height: `${((FISH_POND_PROP.waterBounds.maxY - FISH_POND_PROP.waterBounds.minY) / SPAN_Y) * 100}%`,
+                }}
+              />
+
+              {zonePlayers.map((p) => {
+                const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                const isSelf = p.id === selfId;
+                return (
+                  <div
+                    key={p.id}
+                    className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+                    style={{
+                      left: `${toPctX(p.x)}%`,
+                      top: `${toPctY(p.y)}%`,
+                      backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
+                    }}
+                    title={`${p.nickname} [${slotMeta.badge}]${p.isSpeaking ? ' • Bicara' : ''}${p.state === 'sleep' ? ' • Tidur' : ''}`}
+                  />
+                );
+              })}
+            </div>
+            <div className="minimap-footer">Klik / tap area untuk berjalan otomatis (A*)</div>
+          </>
+        )
+      ) : (
+        <div className="world-map-list">
+          {WORLD_ZONES.map((wz) => {
+            const herePlayers = players.filter((p) => (p.zoneId ?? 'apartment') === wz.id);
+            const isHere = selfZoneId === wz.id;
+            return (
+              <div
+                key={wz.id}
+                className={`world-zone-card ${isHere ? 'current' : ''} ${!wz.playable ? 'locked' : ''}`}
+              >
+                <div className="world-zone-top">
+                  <div className="world-zone-title" title={wz.name}>
+                    <span>{wz.icon}</span>
+                    <strong>{compact ? wz.name.split(' ')[0] : wz.name}</strong>
+                    <span className="world-zone-count">{herePlayers.length}</span>
+                  </div>
+                  {wz.playable ? (
+                    <button
+                      type="button"
+                      className={`ui-btn compact ${isHere ? 'ui-btn-ghost' : 'ui-btn-primary'}`}
+                      disabled={isHere}
+                      onClick={() => onTravelZone(wz.id)}
+                    >
+                      {isHere ? 'Di Sini' : 'Pindah'}
+                    </button>
+                  ) : (
+                    <span className="world-zone-soon">Segera</span>
+                  )}
+                </div>
+
+                {herePlayers.length > 0 && (
+                  <div className="world-zone-friends">
+                    {herePlayers.map((fp) => {
+                      const sm = SLOTS[fp.avatar.slot] ?? SLOTS.ilkom_1;
+                      const isSelf = fp.id === selfId;
+                      return (
+                        <div key={fp.id} className="world-friend-row">
+                          <span className="world-friend-name">
+                            <span
+                              className="world-friend-dot"
+                              style={{ backgroundColor: sm.color }}
+                            />
+                            {fp.nickname}
+                            {isSelf ? ' (Kamu)' : ''}
+                          </span>
+                          {!isSelf && wz.playable && (
+                            <button
+                              type="button"
+                              className="samperin-btn"
+                              onClick={() => onSamperinPlayer(fp.id)}
+                              title={`Fast travel langsung ke ${fp.nickname}`}
+                            >
+                              ⚡ Samperin
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </aside>
   );
 }

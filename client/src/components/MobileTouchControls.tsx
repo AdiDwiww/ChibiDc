@@ -92,6 +92,33 @@ export function getMobileActionMeta(
   if (prompt.kind === 'player') {
     return { icon: '🤝', label: prompt.nickname.slice(0, 8), color: '#a5f3fc' };
   }
+  if (prompt.kind === 'rooftop_lift') {
+    return { icon: '🛗', label: 'Rooftop', color: '#38bdf8' };
+  }
+  if (prompt.kind === 'apartment_lift') {
+    return { icon: '🛗', label: 'Turun', color: '#38bdf8' };
+  }
+  if (prompt.kind === 'whiteboard') {
+    return { icon: '🎨', label: 'Gambar', color: '#f472b6' };
+  }
+  if (prompt.kind === 'mading') {
+    return { icon: '📌', label: 'Mading', color: '#fde047' };
+  }
+  if (prompt.kind === 'wheel') {
+    return { icon: '🎡', label: 'Spin', color: '#c084fc' };
+  }
+  if (prompt.kind === 'photo_frame') {
+    return { icon: '🖼️', label: 'Foto', color: '#fbbf24' };
+  }
+  if (prompt.kind === 'cinema') {
+    return { icon: '🎬', label: 'Fokus', color: '#818cf8' };
+  }
+  if (prompt.kind === 'telescope') {
+    return { icon: '🔭', label: 'Bintang', color: '#facc15' };
+  }
+  if (prompt.kind === 'bbq') {
+    return { icon: '🔥', label: 'BBQ', color: '#fb923c' };
+  }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
     icon: short?.icon ?? prompt.icon,

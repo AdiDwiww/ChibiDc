@@ -10,6 +10,7 @@ import { isValidSlot, RoomManager, sanitizeRoomId, VALID_SOCIAL_KINDS } from './
 import type {
   AdminKickPayload,
   AvatarUpdatePayload,
+  BbqGrillPayload,
   CatPetPayload,
   CharacterState,
   ChatPayload,
@@ -23,15 +24,26 @@ import type {
   InventoryItemQtyPayload,
   JoinRoomPayload,
   KitchenCookPayload,
+  MadingAddPayload,
+  MadingDeletePayload,
   MovePayload,
+  PhotoFramePayload,
   PlayerFeedPayload,
   PlayerGiftItemPayload,
   PlayerStatsPayload,
+  PomodoroActionPayload,
+  RpsChallengePayload,
+  RpsPickPayload,
+  RpsRespondPayload,
   SocialPayload,
   SpeakingPayload,
   TableEatPayload,
   TablePlacePayload,
   WeatherPayload,
+  WheelUpdatePayload,
+  WhiteboardStrokePayload,
+  WorldZoneId,
+  ZoneTravelPayload,
 } from './types.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -149,6 +161,20 @@ const io = new Server(httpServer, {
   path: '/socket.io',
 });
 
+function emitToSameZone(
+  roomId: string,
+  zoneId: WorldZoneId,
+  event: string,
+  data: unknown,
+  excludeSocketId?: string
+): void {
+  const peers = roomManager.getPlayersInZone(roomId, zoneId);
+  for (const peer of peers) {
+    if (excludeSocketId && peer.id === excludeSocketId) continue;
+    io.to(peer.id).emit(event, data);
+  }
+}
+
 io.on('connection', (socket) => {
   socket.on('room:join', (payload: JoinRoomPayload) => {
     if (!payload || typeof payload !== 'object') return;
@@ -190,6 +216,7 @@ io.on('connection', (socket) => {
       weather: roomManager.getRoomWeather(player.roomId),
       cats: roomManager.getRoomCats(player.roomId),
       coLiving: roomManager.getRoomCoLiving(player.roomId),
+      social: roomManager.getRoomSocial(player.roomId),
       inventory,
       clock,
       sleepVote,
@@ -215,16 +242,22 @@ io.on('connection', (socket) => {
     if (!res) return;
     const { player: updated, sleepChanged, sleepVote } = res;
 
-    socket.to(updated.roomId).emit('player:updated', {
-      playerId: updated.id,
-      x: updated.x,
-      y: updated.y,
-      direction: updated.direction,
-      state: updated.state,
-      sleepBedId: updated.sleepBedId ?? null,
-      seatId: updated.seatId ?? null,
-      fishingBobber: updated.fishingBobber ?? null,
-    });
+    emitToSameZone(
+      updated.roomId,
+      updated.zoneId,
+      'player:updated',
+      {
+        playerId: updated.id,
+        x: updated.x,
+        y: updated.y,
+        direction: updated.direction,
+        state: updated.state,
+        sleepBedId: updated.sleepBedId ?? null,
+        seatId: updated.seatId ?? null,
+        fishingBobber: updated.fishingBobber ?? null,
+      },
+      socket.id
+    );
 
     if (sleepChanged) {
       io.to(updated.roomId).emit('sleep:vote_status', sleepVote);
@@ -260,6 +293,14 @@ io.on('connection', (socket) => {
       io.to(player.roomId).emit('player:held_updated', {
         playerId: player.id,
         heldItem: player.heldItem ?? null,
+      });
+      io.to(player.roomId).emit('player:zone_changed', {
+        playerId: player.id,
+        nickname: player.nickname,
+        zoneId: player.zoneId,
+        x: player.x,
+        y: player.y,
+        direction: player.direction,
       });
       io.to(player.roomId).emit('player:updated', {
         playerId: player.id,
@@ -341,7 +382,7 @@ io.on('connection', (socket) => {
     const award = roomManager.awardInteractStation(socket.id, payload.stationId);
     const updated = moved.player;
 
-    io.to(updated.roomId).emit('player:interaction_triggered', {
+    emitToSameZone(updated.roomId, updated.zoneId, 'player:interaction_triggered', {
       playerId: updated.id,
       stationId: payload.stationId,
       heldItemId: updated.heldItemId ?? undefined,
@@ -369,19 +410,25 @@ io.on('connection', (socket) => {
   socket.on('player:jump', () => {
     const player = roomManager.getPlayer(socket.id);
     if (!player || player.state === 'sleep') return;
-    socket.to(player.roomId).emit('player:jumped', {
-      playerId: player.id,
-      timestamp: Date.now(),
-    });
+    emitToSameZone(
+      player.roomId,
+      player.zoneId,
+      'player:jumped',
+      {
+        playerId: player.id,
+        timestamp: Date.now(),
+      },
+      socket.id
+    );
   });
 
   socket.on('player:social', (payload: SocialPayload) => {
     const from = roomManager.getPlayer(socket.id);
     if (!from || !payload || !VALID_SOCIAL_KINDS.has(payload.kind)) return;
     const target = roomManager.getRoomPlayer(from.roomId, payload.targetPlayerId);
-    if (!target || target.id === from.id) return;
+    if (!target || target.id === from.id || target.zoneId !== from.zoneId) return;
 
-    io.to(from.roomId).emit('player:social_triggered', {
+    emitToSameZone(from.roomId, from.zoneId, 'player:social_triggered', {
       kind: payload.kind,
       fromPlayerId: from.id,
       toPlayerId: target.id,
@@ -407,7 +454,7 @@ io.on('connection', (socket) => {
       playerId: res.from.id,
       heldItem: res.from.heldItem ?? null,
     });
-    io.to(res.roomId).emit('player:item_gifted', {
+    emitToSameZone(res.roomId, res.from.zoneId, 'player:item_gifted', {
       fromPlayerId: res.from.id,
       toPlayerId: res.target.id,
       fromNickname: res.from.nickname,
@@ -438,7 +485,7 @@ io.on('connection', (socket) => {
       hunger: res.target.hunger,
       hygiene: res.target.hygiene,
     });
-    io.to(res.roomId).emit('player:fed_friend', {
+    emitToSameZone(res.roomId, res.from.zoneId, 'player:fed_friend', {
       fromPlayerId: res.from.id,
       toPlayerId: res.target.id,
       fromNickname: res.from.nickname,
@@ -835,6 +882,191 @@ io.on('connection', (socket) => {
       coLiving: res.coLiving,
       notice: res.notice,
     });
+  });
+
+  // =========================================================================
+  // MULTI-ZONA DUNIA + ROOFTOP (POMODORO, TELESCOPE, BBQ) + SOSIAL LOUNGE
+  // =========================================================================
+  socket.on('zone:travel', (payload: ZoneTravelPayload) => {
+    if (!payload) return;
+    const res = roomManager.travelZone(socket.id, payload.targetZoneId, payload.targetPlayerId);
+    if (!res) return;
+    io.to(res.roomId).emit('player:zone_changed', {
+      playerId: res.player.id,
+      nickname: res.player.nickname,
+      zoneId: res.player.zoneId,
+      fromZoneId: res.fromZoneId,
+      x: res.player.x,
+      y: res.player.y,
+      direction: res.player.direction,
+    });
+    if (res.sleepChanged) {
+      io.to(res.roomId).emit('sleep:vote_status', res.sleepVote);
+    }
+  });
+
+  socket.on('pomodoro:action', (payload: PomodoroActionPayload) => {
+    if (!payload) return;
+    const res = roomManager.handlePomodoro(socket.id, payload.action, payload.minutes);
+    if (!res) return;
+    io.to(res.roomId).emit('social:updated', { social: res.social, notice: res.notice });
+  });
+
+  socket.on('telescope:observe', () => {
+    const res = roomManager.observeTelescope(socket.id);
+    if (!res) return;
+    if (res.expAward) {
+      io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    }
+  });
+
+  socket.on('bbq:grill', (payload: BbqGrillPayload) => {
+    if (!payload) return;
+    const res = roomManager.grillBbq(socket.id, payload.sourceItemId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    io.to(res.roomId).emit('coliving:updated', {
+      coLiving: roomManager.getRoomCoLiving(res.roomId),
+      notice: res.notice,
+    });
+  });
+
+  socket.on('whiteboard:stroke', (payload: WhiteboardStrokePayload) => {
+    if (!payload || !Array.isArray(payload.cells)) return;
+    const res = roomManager.applyWhiteboardStroke(socket.id, payload.cells, true);
+    if (!res) return;
+    io.to(res.roomId).emit('whiteboard:updated', {
+      whiteboardGrid: res.whiteboardGrid,
+      byNickname: res.byNickname,
+    });
+  });
+
+  socket.on('whiteboard:undo', () => {
+    const res = roomManager.undoWhiteboard(socket.id);
+    if (!res) return;
+    io.to(res.roomId).emit('whiteboard:updated', {
+      whiteboardGrid: res.whiteboardGrid,
+      byNickname: res.byNickname,
+    });
+  });
+
+  socket.on('whiteboard:clear', () => {
+    const res = roomManager.clearWhiteboard(socket.id);
+    if (!res) return;
+    io.to(res.roomId).emit('whiteboard:updated', {
+      whiteboardGrid: res.whiteboardGrid,
+      byNickname: res.byNickname,
+    });
+  });
+
+  socket.on('mading:add', (payload: MadingAddPayload) => {
+    if (!payload) return;
+    const res = roomManager.addMadingNote(socket.id, payload.text, payload.color);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('social:updated', { social: res.social, notice: res.notice });
+  });
+
+  socket.on('mading:delete', (payload: MadingDeletePayload) => {
+    if (!payload) return;
+    const res = roomManager.deleteMadingNote(socket.id, payload.noteId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('admin:error', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('social:updated', { social: res.social });
+  });
+
+  socket.on('wheel:update_options', (payload: WheelUpdatePayload) => {
+    if (!payload || !Array.isArray(payload.options)) return;
+    const res = roomManager.updateWheelOptions(socket.id, payload.options);
+    if (!res) return;
+    io.to(res.roomId).emit('social:updated', { social: res.social });
+  });
+
+  socket.on('wheel:spin', () => {
+    const res = roomManager.spinWheel(socket.id);
+    if (!res) return;
+    io.to(res.roomId).emit('social:updated', { social: res.social });
+  });
+
+  socket.on('photo:frame', (payload: PhotoFramePayload) => {
+    if (!payload || typeof payload.dataUrl !== 'string') return;
+    const res = roomManager.setFramedPhoto(socket.id, payload.dataUrl);
+    if (!res) return;
+    io.to(res.roomId).emit('social:updated', { social: res.social, notice: res.notice });
+  });
+
+  socket.on('rps:challenge', (payload: RpsChallengePayload) => {
+    if (!payload) return;
+    const ch = roomManager.createRpsChallenge(socket.id, payload.targetPlayerId);
+    if (!ch) return;
+    io.to(ch.toPlayerId).emit('rps:challenged', {
+      challengeId: ch.challengeId,
+      fromPlayerId: ch.fromPlayerId,
+      fromNickname: ch.fromNickname,
+      expiresAt: ch.expiresAt,
+    });
+  });
+
+  socket.on('rps:respond', (payload: RpsRespondPayload) => {
+    if (!payload) return;
+    const res = roomManager.respondRpsChallenge(socket.id, payload.challengeId, Boolean(payload.accept));
+    if (!res) return;
+    if (!res.accepted) {
+      io.to(res.challenge.fromPlayerId).emit('rps:declined', {
+        byNickname: res.challenge.toNickname,
+      });
+      return;
+    }
+    const m = res.match;
+    io.to(m.playerAId).emit('rps:started', {
+      matchId: m.matchId,
+      opponentId: m.playerBId,
+      opponentNickname: m.playerBNickname,
+      endsAt: m.endsAt,
+    });
+    io.to(m.playerBId).emit('rps:started', {
+      matchId: m.matchId,
+      opponentId: m.playerAId,
+      opponentNickname: m.playerANickname,
+      endsAt: m.endsAt,
+    });
+    setTimeout(() => {
+      const done = roomManager.resolveRpsTimeout(m.matchId);
+      if (!done) return;
+      io.to(done.roomId).emit('rps:result', done.result);
+      if (done.expAward) io.to(done.roomId).emit('player:exp_gained', done.expAward);
+    }, 3750);
+  });
+
+  socket.on('rps:pick', (payload: RpsPickPayload) => {
+    if (!payload) return;
+    const done = roomManager.pickRpsChoice(socket.id, payload.matchId, payload.choice);
+    if (!done) return;
+    io.to(done.roomId).emit('rps:result', done.result);
+    if (done.expAward) io.to(done.roomId).emit('player:exp_gained', done.expAward);
+  });
+
+  socket.on('rps:timeout', (payload: { matchId?: string }) => {
+    if (!payload?.matchId) return;
+    const done = roomManager.resolveRpsTimeout(payload.matchId);
+    if (!done) return;
+    io.to(done.roomId).emit('rps:result', done.result);
+    if (done.expAward) io.to(done.roomId).emit('player:exp_gained', done.expAward);
   });
 
   socket.on('disconnect', () => {

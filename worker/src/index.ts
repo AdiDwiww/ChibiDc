@@ -25,6 +25,9 @@ type WeatherMode = 'clear' | 'rain';
 type SocialActionKind = 'highfive' | 'poke' | 'headpat' | 'pillow' | 'splash' | 'gift';
 type CatId = 'mochi' | 'oreo';
 type CatBehavior = 'walk' | 'sit' | 'sleep';
+type WorldZoneId = 'apartment' | 'rooftop' | 'street' | 'beach' | 'forest';
+type MadingColor = 'yellow' | 'pink' | 'blue' | 'green' | 'lavender';
+type RpsChoice = 'rock' | 'paper' | 'scissors';
 
 type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
 type IngredientId =
@@ -43,7 +46,8 @@ type RecipeId =
   | 'ikan_bakar'
   | 'sup_ikan'
   | 'udang_mentega'
-  | 'smoothie_stroberi';
+  | 'smoothie_stroberi'
+  | 'jagung_bakar';
 type MajorItemId =
   | 'major_ilkom_1'
   | 'major_ilkom_2'
@@ -147,8 +151,51 @@ interface SlotProgressState {
   exp: number;
 }
 
+interface PomodoroState {
+  running: boolean;
+  durationSec: number;
+  remainingSec: number;
+  startedAt: number | null;
+  startedBy?: string;
+}
+
+interface MadingNote {
+  id: string;
+  text: string;
+  color: MadingColor;
+  authorNickname: string;
+  authorSlot: SlotId;
+  gameDay: number;
+  createdAt: number;
+}
+
+interface SpinWheelState {
+  options: string[];
+  spinning: boolean;
+  spinStartedAt: number;
+  targetAngleDeg: number;
+  lastWinner: string | null;
+  spunBy?: string;
+}
+
+interface FramedPhotoState {
+  dataUrl: string;
+  takenBy: string;
+  takenAt: number;
+  gameDay: number;
+}
+
+interface SocialWorldState {
+  pomodoro: PomodoroState;
+  whiteboardGrid: string;
+  mading: MadingNote[];
+  wheel: SpinWheelState;
+  framedPhoto: FramedPhotoState | null;
+}
+
 interface WorkerWorldState {
   coLiving: CoLivingState;
+  social?: SocialWorldState;
   lastStapleRestockAt: number;
   gameDay: number;
   gameMinutes: number;
@@ -193,6 +240,7 @@ interface AvatarConfig {
 interface PlayerState {
   id: string;
   roomId: string;
+  zoneId: WorldZoneId;
   nickname: string;
   discordUserId?: string;
   x: number;
@@ -360,6 +408,7 @@ const WORKER_ITEMS: Record<ItemId, WorkerItemInfo> = {
   sup_ikan: { id: 'sup_ikan', name: 'Sup Ikan Tomat', icon: '🍲', edible: true, hungerRestore: 65, isCookedDish: true },
   udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', edible: true, hungerRestore: 52, isCookedDish: true },
   smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', edible: true, hungerRestore: 38, isCookedDish: true },
+  jagung_bakar: { id: 'jagung_bakar', name: 'Jagung Bakar Mentega', icon: '🌽', edible: true, hungerRestore: 36, isCookedDish: true },
   major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾' },
   major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️' },
   major_ilkom_3: { id: 'major_ilkom_3', name: 'Boba Lavender', icon: '🧋', edible: true, hungerRestore: 22 },
@@ -386,7 +435,32 @@ const WORKER_RECIPES: Record<RecipeId, WorkerRecipeRule> = {
   sup_ikan: { id: 'sup_ikan', name: 'Sup Ikan Tomat', icon: '🍲', hungerRestore: 65, requiresAnyFish: true, ingredients: { tomat: 1, bayam: 1 } },
   udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', hungerRestore: 52, ingredients: { udang: 1, jagung: 1 } },
   smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', hungerRestore: 38, ingredients: { stroberi: 1, susu: 1 } },
+  jagung_bakar: { id: 'jagung_bakar', name: 'Jagung Bakar Mentega', icon: '🌽', hungerRestore: 36, ingredients: { jagung: 1 } },
 };
+
+const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop']);
+const WHITEBOARD_W = 64;
+const WHITEBOARD_H = 40;
+const WHITEBOARD_LEN = WHITEBOARD_W * WHITEBOARD_H;
+const VALID_WB_CODES = new Set(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a']);
+const VALID_MADING_COLORS = new Set<MadingColor>(['yellow', 'pink', 'blue', 'green', 'lavender']);
+const DEFAULT_WHEEL_OPTIONS = ['Valorant', 'Mobile Legends', 'Minecraft', 'Among Us', 'Truth or Dare', 'Nonton Film'];
+const BBQ_SOURCE_TO_RECIPE: Record<'ikan_nila' | 'ikan_mas' | 'udang' | 'jagung', RecipeId> = {
+  ikan_nila: 'ikan_bakar',
+  ikan_mas: 'ikan_bakar',
+  udang: 'udang_mentega',
+  jagung: 'jagung_bakar',
+};
+
+function createInitialSocial(): SocialWorldState {
+  return {
+    pomodoro: { running: false, durationSec: 1500, remainingSec: 1500, startedAt: null },
+    whiteboardGrid: '0'.repeat(WHITEBOARD_LEN),
+    mading: [],
+    wheel: { options: [...DEFAULT_WHEEL_OPTIONS], spinning: false, spinStartedAt: 0, targetAngleDeg: 0, lastWinner: null },
+    framedPhoto: null,
+  };
+}
 
 const SLOT_DISPLAY_NAMES: Record<SlotId, string> = {
   ilkom_1: 'Ilkom 1',
@@ -512,10 +586,12 @@ function sanitizeAvatar(input?: Partial<AvatarConfig>): AvatarConfig {
     accessory: input?.accessory && VALID_ACCESSORIES.has(input.accessory) ? input.accessory : DEFAULT_AVATAR.accessory,
   };
 }
-function clampGridX(x: number): number {
+function clampGridX(x: number, zoneId: WorldZoneId = 'apartment'): number {
+  if (zoneId === 'rooftop') return Number.isFinite(x) ? roundCoord(Math.max(1.5, Math.min(24.5, x))) : 13;
   return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(44.5, x))) : 23;
 }
-function clampGridY(y: number): number {
+function clampGridY(y: number, zoneId: WorldZoneId = 'apartment'): number {
+  if (zoneId === 'rooftop') return Number.isFinite(y) ? roundCoord(Math.max(3.2, Math.min(20.5, y))) : 10;
   return Number.isFinite(y) ? roundCoord(Math.max(4.2, Math.min(43.5, y))) : 16;
 }
 function directionFromDelta(dx: number, dy: number, prev: Direction): Direction {
@@ -569,6 +645,7 @@ function createInitialWorld(): WorkerWorldState {
       diningTable: createEmptyDiningTable(),
       fishingRecords: [],
     },
+    social: createInitialSocial(),
     lastStapleRestockAt: now,
     gameDay: 1,
     gameMinutes: 540,
@@ -585,11 +662,24 @@ export class HangoutRoom extends DurableObject<Env> {
   private worldCache: WorkerWorldState | null = null;
   private giveCooldown = new Map<string, number>();
   private interactCooldown = new Map<string, number>();
+  private telescopeCooldown = new Map<string, number>();
+  private whiteboardHistory: string[] = [];
+  private rpsChallenges = new Map<string, { challengeId: string; fromId: string; fromNick: string; toId: string; toNick: string; expiresAt: number }>();
+  private rpsMatches = new Map<string, { matchId: string; aId: string; aNick: string; bId: string; bNick: string; picks: Partial<Record<string, RpsChoice>>; endsAt: number; resolved: boolean }>();
 
   private async ensureWorld(): Promise<WorkerWorldState> {
     if (!this.worldCache) {
       const saved = await this.ctx.storage.get<WorkerWorldState>('world_v2');
       if (saved && saved.coLiving && Array.isArray(saved.coLiving.diningTable) && saved.coLiving.diningTable.length === 8) {
+        if (!saved.social) saved.social = createInitialSocial();
+        if (!saved.social.whiteboardGrid || saved.social.whiteboardGrid.length !== WHITEBOARD_LEN) {
+          saved.social.whiteboardGrid = '0'.repeat(WHITEBOARD_LEN);
+        }
+        if (!Array.isArray(saved.social.mading)) saved.social.mading = [];
+        if (!saved.social.wheel || !Array.isArray(saved.social.wheel.options)) {
+          saved.social.wheel = createInitialSocial().wheel;
+        }
+        if (!saved.social.pomodoro) saved.social.pomodoro = createInitialSocial().pomodoro;
         this.worldCache = saved;
       } else {
         this.worldCache = createInitialWorld();
@@ -597,6 +687,20 @@ export class HangoutRoom extends DurableObject<Env> {
     }
     this.advanceClock(this.worldCache);
     return this.worldCache;
+  }
+
+  private getSocial(w: WorkerWorldState): SocialWorldState {
+    if (!w.social) w.social = createInitialSocial();
+    const now = Date.now();
+    const p = w.social.pomodoro;
+    if (p.running && p.startedAt) {
+      const rem = Math.max(0, p.remainingSec - Math.floor((now - p.startedAt) / 1000));
+      if (rem === 0) { p.running = false; p.remainingSec = 0; p.startedAt = null; }
+    }
+    if (w.social.wheel.spinning && now - w.social.wheel.spinStartedAt >= 4300) {
+      w.social.wheel.spinning = false;
+    }
+    return w.social;
   }
 
   private advanceClock(w: WorkerWorldState): void {
@@ -891,6 +995,15 @@ export class HangoutRoom extends DurableObject<Env> {
       try { client.send(raw); } catch { /* closed */ }
     }
   }
+  private broadcastZone(zoneId: WorldZoneId, type: string, data: unknown, excludeWs?: WebSocket): void {
+    const raw = JSON.stringify({ type, data });
+    for (const client of this.ctx.getWebSockets()) {
+      if (excludeWs && client === excludeWs) continue;
+      const att = this.getAttachment(client);
+      if (!att?.player || (att.player.zoneId ?? 'apartment') !== zoneId) continue;
+      try { client.send(raw); } catch { /* closed */ }
+    }
+  }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -952,6 +1065,7 @@ export class HangoutRoom extends DurableObject<Env> {
       const player: PlayerState = {
         id: att.playerId,
         roomId,
+        zoneId: 'apartment',
         nickname,
         discordUserId: typeof payload.discordUserId === 'string' && payload.discordUserId ? payload.discordUserId : undefined,
         x: spawn.x,
@@ -984,6 +1098,7 @@ export class HangoutRoom extends DurableObject<Env> {
         weather: w.weather,
         cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub),
         coLiving: w.coLiving,
+        social: this.getSocial(w),
         inventory: inv,
         clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: Date.now() },
         sleepVote: this.getSleepVote(w),
@@ -1000,8 +1115,9 @@ export class HangoutRoom extends DurableObject<Env> {
 
     if (type === 'player:move') {
       const wasSleeping = player.state === 'sleep';
-      player.x = clampGridX(Number(payload.x));
-      player.y = clampGridY(Number(payload.y));
+      const z = player.zoneId ?? 'apartment';
+      player.x = clampGridX(Number(payload.x), z);
+      player.y = clampGridY(Number(payload.y), z);
       if (VALID_DIRECTIONS.has(payload.direction as Direction)) player.direction = payload.direction as Direction;
       if (VALID_STATES.has(payload.state as CharacterState)) player.state = payload.state as CharacterState;
       player.sleepBedId = player.state === 'sleep' ? (isValidSlot(payload.sleepBedId) ? payload.sleepBedId : player.avatar.slot) : null;
@@ -1012,7 +1128,7 @@ export class HangoutRoom extends DurableObject<Env> {
           ? { gx: roundCoord(fb.gx!), gy: roundCoord(fb.gy!) }
           : null;
       this.setAttachment(ws, att);
-      this.broadcast('player:updated', {
+      this.broadcastZone(z, 'player:updated', {
         playerId: player.id,
         x: player.x,
         y: player.y,
@@ -1042,6 +1158,7 @@ export class HangoutRoom extends DurableObject<Env> {
           return;
         }
         const spawn = SLOT_SPAWN_SPOTS[next.slot];
+        player.zoneId = 'apartment';
         player.x = spawn.x; player.y = spawn.y; player.direction = spawn.dir;
         player.state = 'idle'; player.sleepBedId = null; player.seatId = null;
         player.heldItem = null; player.heldItemId = null;
@@ -1055,6 +1172,7 @@ export class HangoutRoom extends DurableObject<Env> {
         this.sendTo(ws, 'inventory:updated', { inventory: this.ensureInv(w, next.slot) });
         this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
         this.broadcast('player:held_updated', { playerId: player.id, heldItem: null });
+        this.broadcast('player:zone_changed', { playerId: player.id, nickname: player.nickname, zoneId: player.zoneId, x: player.x, y: player.y, direction: player.direction });
         this.broadcast('player:updated', { playerId: player.id, x: player.x, y: player.y, direction: player.direction, state: player.state, sleepBedId: null, seatId: null, teleported: true });
       }
       return;
@@ -1099,7 +1217,7 @@ export class HangoutRoom extends DurableObject<Env> {
       if (added) { player.heldItemId = stationId; player.heldItem = majorItem; }
       this.setAttachment(ws, att);
 
-      this.broadcast('player:interaction_triggered', {
+      this.broadcastZone(player.zoneId ?? 'apartment', 'player:interaction_triggered', {
         playerId: player.id, stationId, heldItemId: player.heldItemId ?? undefined, heldItem: player.heldItem ?? null,
         message, x: player.x, y: player.y, direction: player.direction, state: player.state, durationMs: 4600, timestamp: Date.now(),
       });
@@ -1116,7 +1234,7 @@ export class HangoutRoom extends DurableObject<Env> {
 
     if (type === 'player:jump') {
       if (player.state === 'sleep') return;
-      this.broadcast('player:jumped', { playerId: player.id, timestamp: Date.now() }, ws);
+      this.broadcastZone(player.zoneId ?? 'apartment', 'player:jumped', { playerId: player.id, timestamp: Date.now() }, ws);
       return;
     }
 
@@ -1125,8 +1243,8 @@ export class HangoutRoom extends DurableObject<Env> {
       const targetPlayerId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
       if (!VALID_SOCIAL_KINDS.has(kind) || !targetPlayerId || targetPlayerId === player.id) return;
       const target = this.getActivePlayers().find((p) => p.id === targetPlayerId);
-      if (!target) return;
-      this.broadcast('player:social_triggered', { kind, fromPlayerId: player.id, toPlayerId: target.id, fromNickname: player.nickname, toNickname: target.nickname, timestamp: Date.now() });
+      if (!target || (target.zoneId ?? 'apartment') !== (player.zoneId ?? 'apartment')) return;
+      this.broadcastZone(player.zoneId ?? 'apartment', 'player:social_triggered', { kind, fromPlayerId: player.id, toPlayerId: target.id, fromNickname: player.nickname, toNickname: target.nickname, timestamp: Date.now() });
       return;
     }
 
@@ -1156,7 +1274,7 @@ export class HangoutRoom extends DurableObject<Env> {
       this.sendTo(ws, 'inventory:updated', { inventory: fromBag });
       this.sendTo(targetEntry.ws, 'inventory:updated', { inventory: toBag });
       this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
-      this.broadcast('player:item_gifted', {
+      this.broadcastZone(player.zoneId ?? 'apartment', 'player:item_gifted', {
         fromPlayerId: player.id, toPlayerId: targetEntry.att.player.id,
         fromNickname: player.nickname, toNickname: targetEntry.att.player.nickname,
         itemId, itemName: item.name, icon: item.icon, timestamp: Date.now(),
@@ -1193,7 +1311,7 @@ export class HangoutRoom extends DurableObject<Env> {
       this.sendTo(ws, 'inventory:updated', { inventory: fromBag });
       this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
       this.broadcast('player:stats_updated', { playerId: targetEntry.att.player.id, hunger: targetEntry.att.player.hunger, hygiene: targetEntry.att.player.hygiene });
-      this.broadcast('player:fed_friend', {
+      this.broadcastZone(player.zoneId ?? 'apartment', 'player:fed_friend', {
         fromPlayerId: player.id, toPlayerId: targetEntry.att.player.id,
         fromNickname: player.nickname, toNickname: targetEntry.att.player.nickname,
         itemId, itemName: item.name, icon: item.icon, hungerRestore: restore, isRawFish: Boolean(item.isRawFish), timestamp: Date.now(),
@@ -1681,6 +1799,310 @@ export class HangoutRoom extends DurableObject<Env> {
         coLiving: w.coLiving,
         notice: cleared > 0 ? `🧼 ${player.nickname} membereskan ${cleared} piring kosong & cuci tangan (+25 Bersih)!` : `🧼 ${player.nickname} mencuci tangan di Wastafel (+25 Bersih)!`,
       });
+      return;
+    }
+
+    // === MULTI-ZONA DUNIA, ROOFTOP, & 4 AKTIVITAS SOSIAL RUANG TENGAH ===
+    if (type === 'zone:travel') {
+      const targetPlayerId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      let destZone = payload.targetZoneId as WorldZoneId;
+      let destX = 23.0;
+      let destY = 12.15;
+      if (targetPlayerId && targetPlayerId !== player.id) {
+        const friend = this.getActivePlayers().find((p) => p.id === targetPlayerId);
+        if (!friend) return;
+        destZone = friend.zoneId ?? 'apartment';
+        destX = destZone === 'rooftop' ? roundCoord(Math.max(2.6, Math.min(23.4, friend.x + 0.75))) : roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
+        destY = destZone === 'rooftop' ? roundCoord(Math.max(5.8, Math.min(18.8, friend.y + 0.45))) : roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
+      } else {
+        if (!PLAYABLE_ZONES.has(destZone)) return;
+        if (destZone === 'rooftop') { destX = 13.0; destY = 6.35; }
+        else { destX = 23.0; destY = (player.zoneId ?? 'apartment') === 'rooftop' ? 12.15 : 17.8; }
+      }
+      const fromZoneId = player.zoneId ?? 'apartment';
+      const wasSleeping = player.state === 'sleep';
+      player.zoneId = destZone;
+      player.x = destX;
+      player.y = destY;
+      player.direction = 'down_left';
+      player.state = 'idle';
+      player.sleepBedId = null;
+      player.seatId = null;
+      player.fishingBobber = null;
+      this.setAttachment(ws, att);
+      this.broadcast('player:zone_changed', {
+        playerId: player.id, nickname: player.nickname, zoneId: destZone, fromZoneId, x: player.x, y: player.y, direction: player.direction,
+      });
+      if (wasSleeping) {
+        const w = await this.ensureWorld();
+        await this.evaluateSleepAndSchedule(w);
+        await this.saveWorld(w);
+      }
+      return;
+    }
+
+    if (type === 'pomodoro:action') {
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      const p = s.pomodoro;
+      const now = Date.now();
+      const liveRem = () => (p.running && p.startedAt ? Math.max(0, p.remainingSec - Math.floor((now - p.startedAt) / 1000)) : p.remainingSec);
+      const act = payload.action;
+      const mins = payload.minutes === 15 || payload.minutes === 25 || payload.minutes === 50 ? payload.minutes : null;
+      let notice = '';
+      if (act === 'start') {
+        if (mins) { p.durationSec = mins * 60; p.remainingSec = mins * 60; }
+        else { const r = liveRem(); p.remainingSec = r <= 0 ? p.durationSec : r; }
+        p.running = true; p.startedAt = now; p.startedBy = player.nickname;
+        notice = `🎬 ${player.nickname} memulai Timer Fokus Rooftop (${Math.round(p.durationSec / 60)} menit)!`;
+      } else if (act === 'pause') {
+        p.remainingSec = liveRem(); p.running = false; p.startedAt = null;
+        notice = `⏸️ ${player.nickname} menjeda Timer Fokus Rooftop.`;
+      } else if (act === 'reset') {
+        const dur = mins ? mins * 60 : p.durationSec;
+        p.durationSec = dur; p.remainingSec = dur; p.running = false; p.startedAt = null;
+        notice = `🔄 ${player.nickname} mereset Timer Fokus ke ${Math.round(dur / 60)} menit.`;
+      } else { return; }
+      await this.saveWorld(w);
+      this.broadcast('social:updated', { social: s, notice });
+      return;
+    }
+
+    if (type === 'telescope:observe') {
+      const now = Date.now();
+      if (now - (this.telescopeCooldown.get(player.id) ?? 0) >= 30_000) {
+        this.telescopeCooldown.set(player.id, now);
+        const w = await this.ensureWorld();
+        this.awardExp(w, ws, att, 10);
+        await this.saveWorld(w);
+      }
+      return;
+    }
+
+    if (type === 'bbq:grill') {
+      const src = payload.sourceItemId as 'ikan_nila' | 'ikan_mas' | 'udang' | 'jagung';
+      const resultId = BBQ_SOURCE_TO_RECIPE[src];
+      if (!resultId) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!bag.some((i) => i.itemId === src && i.qty >= 1)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Kamu tidak punya bahan tersebut di Tas Pribadi!' });
+        return;
+      }
+      const sim = bag.map((i) => ({ ...i }));
+      this.removeInv(sim, src, 1);
+      if (!this.canAdd(sim, resultId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Kosongkan 1 slot dulu sebelum memanggang BBQ.' });
+        return;
+      }
+      this.removeInv(bag, src, 1);
+      this.addInv(bag, resultId, 1);
+      if (player.heldItem === src && !bag.some((i) => i.itemId === src)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+      const item = WORKER_ITEMS[resultId];
+      this.awardExp(w, ws, att, 20);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+1 ${item.icon} ${item.name}` });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `🔥 ${player.nickname} memanggang ${item.icon} ${item.name} di BBQ Rooftop!` });
+      return;
+    }
+
+    if (type === 'whiteboard:stroke') {
+      const cells = Array.isArray(payload.cells) ? (payload.cells as Array<{ x: number; y: number; color: string }>) : [];
+      if (cells.length === 0) return;
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      const prev = s.whiteboardGrid.length === WHITEBOARD_LEN ? s.whiteboardGrid : '0'.repeat(WHITEBOARD_LEN);
+      const chars = prev.split('');
+      let changed = false;
+      for (let i = 0; i < Math.min(cells.length, 400); i++) {
+        const c = cells[i];
+        if (!c || typeof c.x !== 'number' || typeof c.y !== 'number') continue;
+        const x = Math.floor(c.x); const y = Math.floor(c.y);
+        if (x < 0 || x >= WHITEBOARD_W || y < 0 || y >= WHITEBOARD_H) continue;
+        const code = typeof c.color === 'string' && VALID_WB_CODES.has(c.color) ? c.color : '1';
+        const idx = y * WHITEBOARD_W + x;
+        if (chars[idx] !== code) { chars[idx] = code; changed = true; }
+      }
+      if (!changed) return;
+      this.whiteboardHistory.push(prev);
+      if (this.whiteboardHistory.length > 20) this.whiteboardHistory.shift();
+      s.whiteboardGrid = chars.join('');
+      await this.saveWorld(w);
+      this.broadcast('whiteboard:updated', { whiteboardGrid: s.whiteboardGrid, byNickname: player.nickname });
+      return;
+    }
+
+    if (type === 'whiteboard:undo') {
+      if (this.whiteboardHistory.length === 0) return;
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      s.whiteboardGrid = this.whiteboardHistory.pop()!;
+      await this.saveWorld(w);
+      this.broadcast('whiteboard:updated', { whiteboardGrid: s.whiteboardGrid, byNickname: player.nickname });
+      return;
+    }
+
+    if (type === 'whiteboard:clear') {
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      this.whiteboardHistory.push(s.whiteboardGrid);
+      if (this.whiteboardHistory.length > 20) this.whiteboardHistory.shift();
+      s.whiteboardGrid = '0'.repeat(WHITEBOARD_LEN);
+      await this.saveWorld(w);
+      this.broadcast('whiteboard:updated', { whiteboardGrid: s.whiteboardGrid, byNickname: player.nickname });
+      return;
+    }
+
+    if (type === 'mading:add') {
+      const text = typeof payload.text === 'string' ? payload.text.trim().replace(/\s+/g, ' ').slice(0, 140) : '';
+      if (!text) return;
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      if (s.mading.length >= 16) {
+        this.sendTo(ws, 'inventory:full', { message: 'Papan Mading penuh (maks 16 catatan)! Hapus catatan lama dulu.' });
+        return;
+      }
+      const color: MadingColor = VALID_MADING_COLORS.has(payload.color as MadingColor) ? (payload.color as MadingColor) : 'yellow';
+      s.mading.unshift({
+        id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        text, color, authorNickname: player.nickname, authorSlot: player.avatar.slot, gameDay: w.gameDay, createdAt: Date.now(),
+      });
+      await this.saveWorld(w);
+      this.broadcast('social:updated', { social: s, notice: `📌 ${player.nickname} menempel catatan baru di Papan Mading!` });
+      return;
+    }
+
+    if (type === 'mading:delete') {
+      const noteId = typeof payload.noteId === 'string' ? payload.noteId : '';
+      if (!noteId) return;
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      const idx = s.mading.findIndex((n) => n.id === noteId);
+      if (idx === -1) return;
+      if (s.mading[idx].authorSlot !== player.avatar.slot && player.avatar.slot !== 'ilkom_1') {
+        this.sendTo(ws, 'admin:error', { message: 'Hanya penulis catatan atau Admin [ILKOM 1] yang dapat menghapus.' });
+        return;
+      }
+      s.mading.splice(idx, 1);
+      await this.saveWorld(w);
+      this.broadcast('social:updated', { social: s });
+      return;
+    }
+
+    if (type === 'wheel:update_options') {
+      const opts = Array.isArray(payload.options)
+        ? (payload.options as unknown[]).map((o) => (typeof o === 'string' ? o.trim().replace(/\s+/g, ' ').slice(0, 28) : '')).filter(Boolean).slice(0, 12)
+        : [];
+      if (opts.length < 2) return;
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      s.wheel.options = opts;
+      s.wheel.spinning = false;
+      await this.saveWorld(w);
+      this.broadcast('social:updated', { social: s });
+      return;
+    }
+
+    if (type === 'wheel:spin') {
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      const now = Date.now();
+      if (s.wheel.spinning && now - s.wheel.spinStartedAt < 4000) return;
+      const count = s.wheel.options.length;
+      if (count < 2) return;
+      const winnerIdx = Math.floor(Math.random() * count);
+      const segDeg = 360 / count;
+      const jitter = (Math.random() - 0.5) * segDeg * 0.55;
+      const finalAngle = ((270 - (winnerIdx * segDeg + segDeg / 2) + jitter) % 360 + 360) % 360;
+      s.wheel.spinning = true;
+      s.wheel.spinStartedAt = now;
+      s.wheel.targetAngleDeg = Math.round(5 * 360 + finalAngle);
+      s.wheel.lastWinner = s.wheel.options[winnerIdx];
+      s.wheel.spunBy = player.nickname;
+      await this.saveWorld(w);
+      this.broadcast('social:updated', { social: s });
+      return;
+    }
+
+    if (type === 'photo:frame') {
+      const dataUrl = typeof payload.dataUrl === 'string' ? payload.dataUrl : '';
+      if (!dataUrl.startsWith('data:image/') || dataUrl.length > 90_000) return;
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      s.framedPhoto = { dataUrl, takenBy: player.nickname, takenAt: Date.now(), gameDay: w.gameDay };
+      await this.saveWorld(w);
+      this.broadcast('social:updated', { social: s, notice: `📸 ${player.nickname} memajang foto baru di Bingkai Ruang Tengah!` });
+      return;
+    }
+
+    if (type === 'rps:challenge') {
+      const targetId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!targetId || targetId === player.id) return;
+      const target = this.findSocketByPlayerId(targetId);
+      if (!target?.att.player) return;
+      const now = Date.now();
+      const cid = `rps_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      this.rpsChallenges.set(cid, { challengeId: cid, fromId: player.id, fromNick: player.nickname, toId: targetId, toNick: target.att.player.nickname, expiresAt: now + 15_000 });
+      this.sendTo(target.ws, 'rps:challenged', { challengeId: cid, fromPlayerId: player.id, fromNickname: player.nickname, expiresAt: now + 15_000 });
+      return;
+    }
+
+    if (type === 'rps:respond') {
+      const cid = typeof payload.challengeId === 'string' ? payload.challengeId : '';
+      const ch = this.rpsChallenges.get(cid);
+      if (!ch || ch.toId !== player.id) return;
+      this.rpsChallenges.delete(cid);
+      const fromEntry = this.findSocketByPlayerId(ch.fromId);
+      if (!payload.accept) {
+        if (fromEntry) this.sendTo(fromEntry.ws, 'rps:declined', { byNickname: ch.toNick });
+        return;
+      }
+      const now = Date.now();
+      const matchId = `m_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const endsAt = now + 3500;
+      this.rpsMatches.set(matchId, { matchId, aId: ch.fromId, aNick: ch.fromNick, bId: ch.toId, bNick: ch.toNick, picks: {}, endsAt, resolved: false });
+      if (fromEntry) this.sendTo(fromEntry.ws, 'rps:started', { matchId, opponentId: ch.toId, opponentNickname: ch.toNick, endsAt });
+      this.sendTo(ws, 'rps:started', { matchId, opponentId: ch.fromId, opponentNickname: ch.fromNick, endsAt });
+      return;
+    }
+
+    if (type === 'rps:pick' || type === 'rps:timeout') {
+      const matchId = typeof payload.matchId === 'string' ? payload.matchId : '';
+      const match = this.rpsMatches.get(matchId);
+      if (!match || match.resolved) return;
+      if (type === 'rps:pick') {
+        const c = payload.choice as RpsChoice;
+        if ((player.id !== match.aId && player.id !== match.bId) || (c !== 'rock' && c !== 'scissors' && c !== 'paper')) return;
+        match.picks[player.id] = c;
+        if (!match.picks[match.aId] || !match.picks[match.bId]) return;
+      }
+      match.resolved = true;
+      this.rpsMatches.delete(matchId);
+      const pool: RpsChoice[] = ['rock', 'scissors', 'paper'];
+      const choiceA = match.picks[match.aId] ?? pool[Math.floor(Math.random() * 3)];
+      const choiceB = match.picks[match.bId] ?? pool[Math.floor(Math.random() * 3)];
+      let winnerId: string | null = null;
+      let winnerNickname: string | null = null;
+      if (choiceA !== choiceB) {
+        const aWins = (choiceA === 'rock' && choiceB === 'scissors') || (choiceA === 'scissors' && choiceB === 'paper') || (choiceA === 'paper' && choiceB === 'rock');
+        winnerId = aWins ? match.aId : match.bId;
+        winnerNickname = aWins ? match.aNick : match.bNick;
+      }
+      this.broadcast('rps:result', {
+        matchId, playerAId: match.aId, playerANickname: match.aNick, choiceA,
+        playerBId: match.bId, playerBNickname: match.bNick, choiceB, winnerId, winnerNickname, timestamp: Date.now(),
+      });
+      if (winnerId) {
+        const winEntry = this.findSocketByPlayerId(winnerId);
+        if (winEntry) {
+          const w = await this.ensureWorld();
+          this.awardExp(w, winEntry.ws, winEntry.att, 10);
+          await this.saveWorld(w);
+        }
+      }
       return;
     }
   }

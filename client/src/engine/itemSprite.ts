@@ -349,6 +349,24 @@ function drawItemPixels(ctx: CanvasRenderingContext2D, id: SpriteItemKey): void 
       break;
     }
 
+    case 'jagung_bakar': {
+      // Jagung bakar mentega keemasan tusuk kayu + garis panggangan + uap tipis
+      px(ctx, 3, 12, 3, 2, '#b45309'); // gagang tusuk kayu kiri bawah
+      px(ctx, 5, 6, 7, 6, '#facc15'); // tongkol jagung panggang
+      px(ctx, 6, 5, 6, 5, '#fbbf24');
+      px(ctx, 8, 4, 4, 4, '#f59e0b');
+      // Garis panggangan karamel & kilau mentega
+      px(ctx, 6, 7, 2, 1, '#92400e');
+      px(ctx, 9, 6, 2, 1, '#92400e');
+      px(ctx, 8, 9, 2, 1, '#92400e');
+      px(ctx, 7, 6, 1, 1, '#fef9c3');
+      px(ctx, 10, 8, 1, 1, '#fef9c3');
+      // Uap tipis hangat
+      px(ctx, 6, 2, 1, 2, 'rgba(255,255,255,0.85)');
+      px(ctx, 10, 1, 1, 2, 'rgba(255,255,255,0.85)');
+      break;
+    }
+
     case 'empty_plate': {
       // Piring kosong menunggu dibersihkan di Wastafel
       px(ctx, 2, 8, 12, 5, '#e2e8f0');

@@ -1,4 +1,5 @@
 import {
+  APARTMENT_PORTALS,
   BED_LIST,
   BED_SPOTS,
   CAMPFIRE_POS,
@@ -11,6 +12,7 @@ import {
   INDOOR_ROOM_IDS,
   isInPoolWater,
   KITCHEN_PROPS,
+  LOUNGE_SOCIAL_PROPS,
   MAP_ZONES,
   POOL_WATER_BOUNDS,
   RADIO_PROP,
@@ -21,6 +23,9 @@ import {
   TILE_H,
   TILE_W,
   WALL_SEGMENTS,
+  WHITEBOARD_H,
+  WHITEBOARD_HEX_BY_CODE,
+  WHITEBOARD_W,
 } from '../config/roomLayout';
 import type {
   ActiveInteraction,
@@ -33,6 +38,7 @@ import type {
   MapZoneId,
   PlayerState,
   SlotId,
+  SocialWorldState,
   WeatherMode,
 } from '../types';
 import { CAT_SPRITE_SIZE, getCatSpriteFrame } from './catSprite';
@@ -122,6 +128,82 @@ type TileKind =
 
 let tileAtlas: Record<TileKind, HTMLCanvasElement> | null = null;
 let lightmapCanvas: HTMLCanvasElement | null = null;
+
+// Cache ringan thumbnail Whiteboard 64x40 & Foto Bingkai Ruang Tengah (O(1) per frame!)
+let cachedWbGrid = '';
+let cachedWbCanvas: HTMLCanvasElement | null = null;
+let cachedPhotoUrl = '';
+let cachedPhotoImg: HTMLImageElement | null = null;
+let cachedPhotoReady = false;
+
+function getWhiteboardThumbnailCanvas(grid: string): HTMLCanvasElement {
+  if (!cachedWbCanvas) {
+    cachedWbCanvas = document.createElement('canvas');
+    cachedWbCanvas.width = WHITEBOARD_W;
+    cachedWbCanvas.height = WHITEBOARD_H;
+  }
+  if (cachedWbGrid === grid) return cachedWbCanvas;
+  cachedWbGrid = grid;
+  const cctx = cachedWbCanvas.getContext('2d')!;
+  cctx.fillStyle = '#f8fafc';
+  cctx.fillRect(0, 0, WHITEBOARD_W, WHITEBOARD_H);
+  const len = Math.min(grid.length, WHITEBOARD_W * WHITEBOARD_H);
+  for (let i = 0; i < len; i++) {
+    const ch = grid[i];
+    if (ch === '0') continue;
+    const hex = WHITEBOARD_HEX_BY_CODE[ch];
+    if (!hex) continue;
+    cctx.fillStyle = hex;
+    cctx.fillRect(i % WHITEBOARD_W, Math.floor(i / WHITEBOARD_W), 1, 1);
+  }
+  return cachedWbCanvas;
+}
+
+function getFramedPhotoImage(dataUrl: string | null | undefined): HTMLImageElement | null {
+  if (!dataUrl) {
+    cachedPhotoUrl = '';
+    cachedPhotoImg = null;
+    cachedPhotoReady = false;
+    return null;
+  }
+  if (cachedPhotoUrl !== dataUrl) {
+    cachedPhotoUrl = dataUrl;
+    cachedPhotoReady = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cachedPhotoUrl === dataUrl) {
+        cachedPhotoReady = true;
+      }
+    };
+    img.src = dataUrl;
+    cachedPhotoImg = img;
+  }
+  return cachedPhotoReady && cachedPhotoImg ? cachedPhotoImg : null;
+}
+
+/** Gambar canvas/image dengan proyeksi miring isometrik agar rata mengikuti dinding 2.5D */
+function drawIsoProjectedImage(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLCanvasElement | HTMLImageElement,
+  topLeft: { x: number; y: number },
+  topRight: { x: number; y: number },
+  bottomLeft: { x: number; y: number }
+): void {
+  const srcW = source instanceof HTMLCanvasElement ? source.width : source.naturalWidth || source.width;
+  const srcH = source instanceof HTMLCanvasElement ? source.height : source.naturalHeight || source.height;
+  if (srcW <= 0 || srcH <= 0) return;
+
+  const a = (topRight.x - topLeft.x) / srcW;
+  const b = (topRight.y - topLeft.y) / srcW;
+  const c = (bottomLeft.x - topLeft.x) / srcH;
+  const d = (bottomLeft.y - topLeft.y) / srcH;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.transform(a, b, c, d, topLeft.x, topLeft.y);
+  ctx.drawImage(source, 0, 0, srcW, srcH);
+  ctx.restore();
+}
 
 interface LightSource {
   gx: number;
@@ -860,8 +942,10 @@ function buildLayer3StandingObjects(
   weather: WeatherMode,
   bgmPlaying: boolean,
   coLiving: CoLivingState | null,
+  social: SocialWorldState | null,
   stoveActive: boolean,
-  activeShowerIds: Set<'shower_1' | 'shower_2'>
+  activeShowerIds: Set<'shower_1' | 'shower_2'>,
+  nowMs: number
 ): IsoSortableItem[] {
   const items: IsoSortableItem[] = [];
   const marginX = 95;
@@ -1604,24 +1688,237 @@ function buildLayer3StandingObjects(
         rightColor: '#593620',
         shadowAlpha: 0.24,
       });
-      drawIsoPrism(ctx, {
-        baseGrid: makeGridOctagon(cx + 0.5, 15.72, 0.16),
-        gz: 8,
-        dh: 3,
-        topColor: '#5c3520',
-        leftColor: '#f8fafc',
-        rightColor: '#cbd5e1',
-      });
-      drawIsoPrism(ctx, {
-        baseGrid: makeGridOctagon(cx + 1.2, 15.78, 0.24),
-        gz: 8,
-        dh: 2,
-        topColor: '#fbbf24',
-        leftColor: '#e2e8f0',
-        rightColor: '#cbd5e1',
-      });
+      if (id === 'coffee_1') {
+        drawIsoPrism(ctx, {
+          baseGrid: makeGridOctagon(cx + 0.5, 15.72, 0.16),
+          gz: 8,
+          dh: 3,
+          topColor: '#5c3520',
+          leftColor: '#f8fafc',
+          rightColor: '#cbd5e1',
+        });
+        drawIsoPrism(ctx, {
+          baseGrid: makeGridOctagon(cx + 1.2, 15.78, 0.24),
+          gz: 8,
+          dh: 2,
+          topColor: '#fbbf24',
+          leftColor: '#e2e8f0',
+          rightColor: '#cbd5e1',
+        });
+      } else {
+        // Spin the Wheel di atas Meja Kopi 2!
+        const wheelState = social?.wheel;
+        const wc = gridToIso(cx + 0.9, 15.75, 16);
+        const wBase = gridToIso(cx + 0.9, 15.75, 8);
+        // Tiang penyangga kayu
+        drawPixelLine(ctx, wBase.x - 4, wBase.y, wc.x, wc.y, '#593620');
+        drawPixelLine(ctx, wBase.x + 4, wBase.y, wc.x, wc.y, '#7a4d2f');
+        ctx.fillStyle = '#593620';
+        ctx.fillRect(Math.round(wBase.x) - 5, Math.round(wBase.y) - 1, 10, 3);
+
+        // Hitung rotasi roda real-time (sinkron spinStartedAt)
+        let angleRad = 0;
+        if (wheelState) {
+          if (wheelState.spinning && wheelState.spinStartedAt > 0) {
+            const t = Math.max(0, Math.min(1, (nowMs - wheelState.spinStartedAt) / 4000));
+            const easeOut = 1 - Math.pow(1 - t, 3);
+            angleRad = ((wheelState.targetAngleDeg * easeOut) * Math.PI) / 180;
+          } else {
+            angleRad = ((wheelState.targetAngleDeg % 360) * Math.PI) / 180;
+          }
+        }
+        const segColors = ['#f87171', '#fbbf24', '#4ade80', '#38bdf8', '#c084fc', '#fb923c'];
+        const segCount = Math.max(4, Math.min(8, wheelState?.options.length ?? 6));
+        const r = 8;
+        ctx.save();
+        ctx.translate(Math.round(wc.x), Math.round(wc.y));
+        ctx.fillStyle = ISO_OUTLINE;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        for (let i = 0; i < segCount; i++) {
+          const a0 = angleRad + (i * Math.PI * 2) / segCount;
+          const a1 = angleRad + ((i + 1) * Math.PI * 2) / segCount;
+          ctx.fillStyle = segColors[i % segColors.length];
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, r, a0, a1);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Pusat hub & jarum penunjuk atas
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(-1.5, -1.5, 3, 3);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-2, -r - 3, 4, 3);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-1, -r - 2, 2, 1);
+        ctx.restore();
+      }
     });
   }
+
+  // --- 4B. LIFT ACCESS ROOFTOP + 3 PAPAN SOSIAL RUANG TENGAH ---
+  // 1) Lift / Tangga Akses Rooftop (tengah dinding belakang Lounge: 21.8..24.2, y=10.12..10.65)
+  push('rooftop_lift', APARTMENT_PORTALS.rooftopLift.footprint, (ctx) => {
+    const f = APARTMENT_PORTALS.rooftopLift.footprint;
+    drawIsoBox(ctx, {
+      gx: f.minX,
+      gy: f.minY,
+      gz: 0,
+      dw: f.maxX - f.minX,
+      dd: f.maxY - f.minY,
+      dh: 30,
+      topColor: '#475569',
+      leftColor: '#334155',
+      rightColor: '#1e293b',
+      highlightColor: '#94a3b8',
+      shadowAlpha: 0.22,
+    });
+    // Pintu ganda lift metalik
+    drawIsoWallPanel(ctx, 'right', f.minX + 0.28, f.maxX - 0.28, 1, 22, f.maxY + 0.01, '#cbd5e1', ISO_OUTLINE);
+    const midTop = gridToIso((f.minX + f.maxX) / 2, f.maxY + 0.02, 22);
+    const midBot = gridToIso((f.minX + f.maxX) / 2, f.maxY + 0.02, 1);
+    drawPixelLine(ctx, midTop.x, midTop.y, midBot.x, midBot.y, '#334155');
+    // Indikator panah cyan menyala di atas pintu lift
+    drawIsoWallPanel(ctx, 'right', f.minX + 0.72, f.maxX - 0.72, 24, 28, f.maxY + 0.02, '#0f172a', '#38bdf8');
+    const arrowPt = gridToIso((f.minX + f.maxX) / 2, f.maxY + 0.04, 26);
+    const blink = Math.floor(timeSec * 2.5) % 2 === 0;
+    ctx.fillStyle = blink ? '#38bdf8' : '#7dd3fc';
+    ctx.fillRect(Math.round(arrowPt.x) - 1, Math.round(arrowPt.y) - 1, 3, 2);
+    ctx.fillRect(Math.round(arrowPt.x), Math.round(arrowPt.y) - 2, 1, 1);
+    // Tombol panggil lift di sisi kanan
+    const btnPt = gridToIso(f.maxX - 0.14, f.maxY + 0.03, 12);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(Math.round(btnPt.x), Math.round(btnPt.y), 2, 2);
+  });
+
+  // 2) Whiteboard Coret-Coret Real-Time (dinding Lounge kiri-tengah: 15.65..18.25)
+  push('lounge_whiteboard', LOUNGE_SOCIAL_PROPS.whiteboard.footprint, (ctx) => {
+    const f = LOUNGE_SOCIAL_PROPS.whiteboard.footprint;
+    drawIsoBox(ctx, {
+      gx: f.minX,
+      gy: f.minY,
+      gz: 7,
+      dw: f.maxX - f.minX,
+      dd: 0.24,
+      dh: 18,
+      topColor: '#94a3b8',
+      leftColor: '#64748b',
+      rightColor: '#475569',
+      shadowAlpha: 0.12,
+    });
+    // Permukaan papan putih + thumbnail hasil gambar real-time 64x40!
+    const fy = f.minY + 0.25;
+    drawIsoWallPanel(ctx, 'right', f.minX + 0.1, f.maxX - 0.1, 8.5, 23.5, fy, '#f8fafc', ISO_OUTLINE);
+    const wbCanvas = getWhiteboardThumbnailCanvas(social?.whiteboardGrid ?? '');
+    drawIsoProjectedImage(
+      ctx,
+      wbCanvas,
+      gridToIso(f.minX + 0.14, fy + 0.01, 23.1),
+      gridToIso(f.maxX - 0.14, fy + 0.01, 23.1),
+      gridToIso(f.minX + 0.14, fy + 0.01, 8.9)
+    );
+    // Rak spidol warna-warni di bawah papan
+    drawIsoBox(ctx, {
+      gx: f.minX + 0.35,
+      gy: f.minY + 0.18,
+      gz: 6.5,
+      dw: 1.8,
+      dd: 0.22,
+      dh: 1.5,
+      topColor: '#cbd5e1',
+      leftColor: '#94a3b8',
+      rightColor: '#64748b',
+    });
+    for (const [mx, mc] of [
+      [f.minX + 0.55, '#ef4444'],
+      [f.minX + 0.95, '#3b82f6'],
+      [f.minX + 1.35, '#22c55e'],
+    ] as const) {
+      const mp = gridToIso(mx, fy + 0.08, 8);
+      ctx.fillStyle = mc;
+      ctx.fillRect(Math.round(mp.x), Math.round(mp.y), 3, 1);
+    }
+  });
+
+  // 3) Papan Mading / Sticky Notes Permanen (dinding Lounge kanan-tengah: 27.65..30.25)
+  push('lounge_mading', LOUNGE_SOCIAL_PROPS.mading.footprint, (ctx) => {
+    const f = LOUNGE_SOCIAL_PROPS.mading.footprint;
+    drawIsoBox(ctx, {
+      gx: f.minX,
+      gy: f.minY,
+      gz: 7,
+      dw: f.maxX - f.minX,
+      dd: 0.24,
+      dh: 18,
+      topColor: '#9c6644',
+      leftColor: '#7f4f24',
+      rightColor: '#582f0e',
+      shadowAlpha: 0.12,
+    });
+    const fy = f.minY + 0.25;
+    drawIsoWallPanel(ctx, 'right', f.minX + 0.12, f.maxX - 0.12, 8.5, 23.5, fy, '#c68b59', ISO_OUTLINE);
+    // Tampilkan sticky notes mini sesuai catatan yang tertempel!
+    const noteColorHex: Record<string, string> = {
+      yellow: '#fef08a',
+      pink: '#fbcfe8',
+      blue: '#bae6fd',
+      green: '#bbf7d0',
+      lavender: '#e9d5ff',
+    };
+    const notes = social?.mading ?? [];
+    const displayCount = notes.length > 0 ? Math.min(12, notes.length) : 3;
+    const defaultCols = ['#fef08a', '#fbcfe8', '#bae6fd'];
+    for (let i = 0; i < displayCount; i++) {
+      const col = i % 4;
+      const row = Math.floor(i / 4);
+      const nx = f.minX + 0.26 + col * 0.56;
+      const nz = 19.6 - row * 4.4;
+      const fill = notes.length > 0 ? (noteColorHex[notes[i].color] ?? '#fef08a') : defaultCols[i % 3];
+      drawIsoWallPanel(ctx, 'right', nx, nx + 0.44, nz, nz + 3.4, fy + 0.02, fill, '#5c3a21');
+      // Pin merah kecil di atas note
+      const pinPt = gridToIso(nx + 0.22, fy + 0.03, nz + 3.1);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(Math.round(pinPt.x), Math.round(pinPt.y), 1, 1);
+    }
+  });
+
+  // 4) Bingkai Foto Ruang Tengah (dinding kanan Lounge: 34.45..34.88, y: 14.1..15.9)
+  push('lounge_photo_frame', LOUNGE_SOCIAL_PROPS.photoFrame.footprint, (ctx) => {
+    const f = LOUNGE_SOCIAL_PROPS.photoFrame.footprint;
+    drawIsoBox(ctx, {
+      gx: f.minX + 0.18,
+      gy: f.minY,
+      gz: 9,
+      dw: 0.22,
+      dd: f.maxY - f.minY,
+      dh: 16,
+      topColor: '#b07b4c',
+      leftColor: '#8d5b3c',
+      rightColor: '#5c3a21',
+      shadowAlpha: 0.12,
+    });
+    const fx = f.minX + 0.17;
+    drawIsoWallPanel(ctx, 'left', f.minY + 0.12, f.maxY - 0.12, 10.5, 23.5, fx, '#1e293b', ISO_OUTLINE);
+    const img = getFramedPhotoImage(social?.framedPhoto?.dataUrl);
+    if (img) {
+      drawIsoProjectedImage(
+        ctx,
+        img,
+        gridToIso(fx - 0.01, f.minY + 0.16, 23.1),
+        gridToIso(fx - 0.01, f.maxY - 0.16, 23.1),
+        gridToIso(fx - 0.01, f.minY + 0.16, 10.9)
+      );
+    } else {
+      // Ilustrasi default pemandangan senja hangat sebelum ada foto dipajang
+      drawIsoWallPanel(ctx, 'left', f.minY + 0.16, f.maxY - 0.16, 17, 23.1, fx - 0.01, '#f97316', null);
+      drawIsoWallPanel(ctx, 'left', f.minY + 0.16, f.maxY - 0.16, 10.9, 17, fx - 0.01, '#3b82f6', null);
+      const sunPt = gridToIso(fx - 0.02, (f.minY + f.maxY) / 2, 19);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(Math.round(sunPt.x) - 2, Math.round(sunPt.y) - 2, 4, 4);
+    }
+  });
   push('tv_console', { minX: 27.2, maxX: 29.6, minY: 13.1, maxY: 14.2 }, (ctx) => {
     drawIsoBox(ctx, {
       gx: 27.25,
@@ -2467,7 +2764,8 @@ export function renderApartmentWorldFrame(
   particles: ParticleSystem,
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
-  nowMs: number
+  nowMs: number,
+  social: SocialWorldState | null = null
 ): void {
   const atlas = getTileAtlas();
   const timeSec = nowMs / 1000;
@@ -2708,6 +3006,18 @@ export function renderApartmentWorldFrame(
       fillCrispPolygon(ctx, mPoly, col);
       strokeCrispPolygon(ctx, mPoly, ISO_OUTLINE);
     }
+
+    // Glowing Portal Pad depan Lift Rooftop
+    const pad = APARTMENT_PORTALS.rooftopLift.portalPad;
+    const padPulse = 0.22 + (Math.sin(timeSec * 3.4) + 1) * 0.1;
+    const padPoly = [
+      gridToIso(pad.minX, pad.minY, 0.2),
+      gridToIso(pad.maxX, pad.minY, 0.2),
+      gridToIso(pad.maxX, pad.maxY, 0.2),
+      gridToIso(pad.minX, pad.maxY, 0.2),
+    ];
+    fillCrispPolygon(ctx, padPoly, `rgba(56, 189, 248, ${padPulse.toFixed(2)})`);
+    strokeCrispPolygon(ctx, padPoly, '#38bdf8');
   }
 
   if (highlightBox) {
@@ -2799,8 +3109,10 @@ export function renderApartmentWorldFrame(
     weather,
     bgmPlaying,
     coLiving,
+    social,
     stoveActive,
-    activeShowerIds
+    activeShowerIds,
+    nowMs
   );
   const spriteProvider = getChibiSpriteProvider();
 
@@ -3177,7 +3489,10 @@ export function renderApartmentWorldFrame(
     { gx: 30.5, gy: 5.4, gz: 28, cutoutRadius: 48, cutoutStrength: 0.8, glowRadius: 44, glowRgb: [186, 230, 253], glowAlpha: 0.2 * boost },
     { gx: 5.8, gy: 16.4, gz: 18, cutoutRadius: 40, cutoutStrength: 0.72, glowRadius: 36, glowRgb: [45, 212, 191], glowAlpha: 0.19 * boost },
     { gx: 5.76, gy: 10.64, gz: 16, cutoutRadius: 34, cutoutStrength: 0.62, glowRadius: 32, glowRgb: [134, 239, 172], glowAlpha: 0.14 * boost },
-    { gx: 40.12, gy: 15.55, gz: 26, cutoutRadius: 56, cutoutStrength: 0.85, glowRadius: 50, glowRgb: [255, 210, 138], glowAlpha: 0.18 * boost }
+    { gx: 40.12, gy: 15.55, gz: 26, cutoutRadius: 56, cutoutStrength: 0.85, glowRadius: 50, glowRgb: [255, 210, 138], glowAlpha: 0.18 * boost },
+    // Cahaya lembut Lift Rooftop & Bingkai Foto Ruang Tengah
+    { gx: 23.0, gy: 10.6, gz: 22, cutoutRadius: 52, cutoutStrength: 0.72, glowRadius: 46, glowRgb: [56, 189, 248], glowAlpha: 0.16 * boost },
+    { gx: 34.4, gy: 15.0, gz: 18, cutoutRadius: 44, cutoutStrength: 0.65, glowRadius: 38, glowRgb: [255, 224, 168], glowAlpha: 0.14 * boost }
   );
 
   if (stoveActive) {

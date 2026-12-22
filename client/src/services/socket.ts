@@ -13,10 +13,13 @@ import type {
   OccupiedSlotsMap,
   PlayerState,
   RecipeId,
+  RpsChoice,
   SleepVoteState,
   SlotId,
   SocialActionKind,
+  SocialWorldState,
   WeatherMode,
+  WorldZoneId,
 } from '../types';
 
 export interface RoomStateEvent {
@@ -27,6 +30,7 @@ export interface RoomStateEvent {
   weather?: WeatherMode;
   cats?: CatState[];
   coLiving?: CoLivingState;
+  social?: SocialWorldState;
   inventory?: InventoryItem[];
   clock?: GameClockState;
   sleepVote?: SleepVoteState;
@@ -250,6 +254,53 @@ export interface MorningSkipEvent {
   coLiving: CoLivingState;
   wokenPlayers: Array<{ playerId: string; x: number; y: number }>;
   clock: GameClockState;
+}
+
+export interface PlayerZoneChangedEvent {
+  playerId: string;
+  nickname: string;
+  zoneId: WorldZoneId;
+  fromZoneId?: WorldZoneId;
+  x: number;
+  y: number;
+  direction: Direction;
+}
+
+export interface SocialUpdatedEvent {
+  social: SocialWorldState;
+  notice?: string;
+}
+
+export interface WhiteboardUpdatedEvent {
+  whiteboardGrid: string;
+  byNickname: string;
+}
+
+export interface RpsChallengedEvent {
+  challengeId: string;
+  fromPlayerId: string;
+  fromNickname: string;
+  expiresAt: number;
+}
+
+export interface RpsStartedEvent {
+  matchId: string;
+  opponentId: string;
+  opponentNickname: string;
+  endsAt: number;
+}
+
+export interface RpsResultEvent {
+  matchId: string;
+  playerAId: string;
+  playerANickname: string;
+  choiceA: RpsChoice;
+  playerBId: string;
+  playerBNickname: string;
+  choiceB: RpsChoice;
+  winnerId: string | null;
+  winnerNickname: string | null;
+  timestamp: number;
 }
 
 export async function fetchRoomSlots(

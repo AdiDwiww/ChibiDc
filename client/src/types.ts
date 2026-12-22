@@ -22,6 +22,8 @@ export type HairStyle =
 
 export type OutfitStyle = 'hoodie' | 'shirt' | 'cardigan' | 'lab_coat' | 'jacket';
 
+export type WorldZoneId = 'apartment' | 'rooftop' | 'street' | 'beach' | 'forest';
+
 export type MapZoneId =
   | SlotId
   | 'lounge'
@@ -132,7 +134,8 @@ export type RecipeId =
   | 'ikan_bakar'
   | 'sup_ikan'
   | 'udang_mentega'
-  | 'smoothie_stroberi';
+  | 'smoothie_stroberi'
+  | 'jagung_bakar';
 
 export type MajorItemId =
   | 'major_ilkom_1'
@@ -252,6 +255,7 @@ export interface PlayerState {
   discordUserId?: string;
   nickname: string;
   roomId: string;
+  zoneId?: WorldZoneId;
   x: number;
   y: number;
   direction: Direction;
@@ -404,10 +408,92 @@ export type ActiveOverlay =
   | 'minimapMobile'
   | 'seed'
   | 'socialPicker'
-  | 'radio';
+  | 'radio'
+  | 'pomodoro'
+  | 'telescope'
+  | 'bbq'
+  | 'whiteboard'
+  | 'mading'
+  | 'wheel'
+  | 'photoPreview'
+  | 'framedPhoto'
+  | 'rps';
 
 export interface HudToast {
   id: string;
   text: string;
   createdAt: number;
+}
+
+export interface PomodoroState {
+  running: boolean;
+  durationSec: number; // 900 | 1500 | 3000 (15 / 25 / 50 menit)
+  remainingSec: number;
+  startedAt: number | null;
+  startedBy?: string;
+}
+
+export type MadingColor = 'yellow' | 'pink' | 'blue' | 'green' | 'lavender';
+
+export interface MadingNote {
+  id: string;
+  text: string;
+  color: MadingColor;
+  authorNickname: string;
+  authorSlot: SlotId;
+  gameDay: number;
+  createdAt: number;
+}
+
+export interface SpinWheelState {
+  options: string[];
+  spinning: boolean;
+  spinStartedAt: number;
+  targetAngleDeg: number;
+  lastWinner: string | null;
+  spunBy?: string;
+}
+
+export interface FramedPhotoState {
+  dataUrl: string;
+  takenBy: string;
+  gameDay: number;
+  takenAt: number;
+}
+
+export interface SocialWorldState {
+  pomodoro: PomodoroState;
+  whiteboardGrid: string; // 64*40 = 2560 char palette indices ('0'..'a')
+  mading: MadingNote[];
+  wheel: SpinWheelState;
+  framedPhoto: FramedPhotoState | null;
+}
+
+export type RpsChoice = 'rock' | 'scissors' | 'paper';
+
+export interface RpsChallengeInvite {
+  challengeId: string;
+  fromPlayerId: string;
+  fromNickname: string;
+  expiresAt: number;
+}
+
+export interface RpsActiveMatch {
+  matchId: string;
+  opponentId: string;
+  opponentNickname: string;
+  endsAt: number;
+}
+
+export interface RpsResultData {
+  matchId: string;
+  playerAId: string;
+  playerANickname: string;
+  choiceA: RpsChoice;
+  playerBId: string;
+  playerBNickname: string;
+  choiceB: RpsChoice;
+  winnerId: string | null; // null = seri
+  winnerNickname: string | null;
+  timestamp: number;
 }
