@@ -1,4 +1,4 @@
-import type { AudioSettings, CatId, SlotId, WeatherMode, WorldZoneId } from '../types';
+import type { AudioSettings, BandInstrumentId, CatId, SlotId, WeatherMode, WorldZoneId } from '../types';
 
 export type FloorSurface = 'wood' | 'grass' | 'water';
 
@@ -1143,6 +1143,171 @@ class SoundManager {
     notes.forEach((n, i) => {
       this.playTone(n, n * 1.01, 0.42, 'sine', 0.13, i * 0.075);
     });
+  }
+
+  // =========================================================================
+  // SUDUT BAND / JAM SESSION (5 INSTRUMEN SYNTH PROCEDURAL) & SFX 4 MINI-GAME
+  // =========================================================================
+  public playBandNote(instrument: BandInstrumentId, noteIndex: number): void {
+    if (this.settings.muted || this.settings.bandMuted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    const sfx = this.sfxBus;
+    if (!ctx || !sfx) return;
+
+    const idx = Math.max(0, Math.min(7, Math.floor(noteIndex)));
+    // Tangga nada C Mayor hangat (C4..C5)
+    const majorHz = [261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25];
+    const now = ctx.currentTime;
+
+    if (instrument === 'guitar') {
+      // Petikan gitar akustik/elektrik hangat (triangle + sawtooth lowpass decay)
+      const freq = majorHz[idx];
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const flt = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc1.type = 'triangle';
+      osc2.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(freq, now);
+      osc2.frequency.setValueAtTime(freq * 2, now);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(2400, now);
+      flt.frequency.exponentialRampToValueAtTime(520, now + 0.35);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.52);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.25;
+      osc1.connect(flt);
+      osc2.connect(g2);
+      g2.connect(flt);
+      flt.connect(g);
+      g.connect(sfx);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.55);
+      osc2.stop(now + 0.55);
+      return;
+    }
+
+    if (instrument === 'keyboard') {
+      // Electric Rhodes Piano lembut (sine fundamental + bell harmonic + vibrato)
+      const freq = majorHz[idx];
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const g = ctx.createGain();
+      const gBell = ctx.createGain();
+      osc1.type = 'sine';
+      osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, now);
+      osc2.frequency.setValueAtTime(freq * 3, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.65);
+      gBell.gain.setValueAtTime(0.07, now);
+      gBell.gain.exponentialRampToValueAtTime(0.0005, now + 0.16);
+      osc1.connect(g);
+      osc2.connect(gBell);
+      gBell.connect(g);
+      g.connect(sfx);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.68);
+      osc2.stop(now + 0.2);
+      return;
+    }
+
+    if (instrument === 'bass') {
+      // Bass elektrik dalam (1 oktaf di bawah gitar, lowpass punchy)
+      const freq = majorHz[idx] * 0.5;
+      const osc = ctx.createOscillator();
+      const flt = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(520, now);
+      flt.frequency.exponentialRampToValueAtTime(160, now + 0.3);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.32, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(sfx);
+      osc.start(now);
+      osc.stop(now + 0.48);
+      return;
+    }
+
+    if (instrument === 'drums') {
+      // 8-Pad Drum Kit Procedural: 0 Kick, 1 Snare, 2 HiHat, 3 OpenHat, 4 LowTom, 5 HighTom, 6 Crash, 7 Clap
+      if (idx === 0) {
+        this.playTone(145, 42, 0.19, 'sine', 0.38, 0);
+        this.playTone(90, 34, 0.14, 'triangle', 0.22, 0);
+      } else if (idx === 1) {
+        this.playTone(210, 110, 0.09, 'triangle', 0.24, 0);
+        this.playNoiseBurst('highpass', 1600, 900, 1.0, 0.15, 0.26, 0);
+      } else if (idx === 2) {
+        this.playNoiseBurst('highpass', 6200, 5000, 1.8, 0.055, 0.18, 0);
+      } else if (idx === 3) {
+        this.playNoiseBurst('highpass', 5200, 3800, 1.4, 0.24, 0.19, 0);
+      } else if (idx === 4) {
+        this.playTone(135, 76, 0.2, 'sine', 0.3, 0);
+      } else if (idx === 5) {
+        this.playTone(225, 130, 0.17, 'sine', 0.28, 0);
+      } else if (idx === 6) {
+        this.playNoiseBurst('bandpass', 4200, 2600, 0.8, 0.52, 0.22, 0);
+      } else {
+        this.playNoiseBurst('bandpass', 1900, 1200, 1.5, 0.05, 0.22, 0);
+        this.playNoiseBurst('bandpass', 1750, 1050, 1.4, 0.11, 0.2, 0.028);
+      }
+      return;
+    }
+
+    // Marakas (8 pola kocokan / aksen shaker bervariasi)
+    const bright = 3200 + idx * 420;
+    this.playNoiseBurst('bandpass', bright, bright * 0.72, 2.2, 0.075, 0.18, 0);
+    if (idx % 2 === 1) {
+      this.playNoiseBurst('bandpass', bright * 1.15, bright * 0.85, 2.4, 0.055, 0.13, 0.075);
+    }
+  }
+
+  public playHideSeekBell(): void {
+    this.playTone(880, 880, 0.28, 'sine', 0.2, 0);
+    this.playTone(1318.5, 1318.5, 0.34, 'sine', 0.16, 0.08);
+    this.playTone(1760, 1760, 0.42, 'sine', 0.12, 0.16);
+  }
+
+  public playHideSeekCatch(): void {
+    this.playTone(523.25, 783.99, 0.12, 'triangle', 0.22, 0);
+    this.playTone(783.99, 1046.5, 0.16, 'triangle', 0.22, 0.09);
+  }
+
+  public playGarticCorrect(): void {
+    [523.25, 659.25, 783.99, 1046.5].forEach((n, i) =>
+      this.playTone(n, n, 0.18, 'triangle', 0.17, i * 0.06)
+    );
+  }
+
+  public playRaceCountdown(isGo: boolean): void {
+    if (isGo) {
+      this.playTone(880, 1174.66, 0.28, 'triangle', 0.24, 0);
+      this.playTone(1318.5, 1318.5, 0.32, 'sine', 0.18, 0.05);
+    } else {
+      this.playTone(440, 440, 0.15, 'square', 0.12, 0);
+    }
+  }
+
+  public playRaceCheckpoint(): void {
+    this.playTone(659.25, 880, 0.09, 'triangle', 0.18, 0);
+    this.playTone(987.77, 1174.66, 0.12, 'sine', 0.14, 0.05);
+  }
+
+  public playRaceFinish(): void {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((n, i) =>
+      this.playTone(n, n, 0.24, 'triangle', 0.18, i * 0.06)
+    );
   }
 }
 

@@ -142,6 +142,12 @@ import {
   isCaveBlockedGrid,
   isInCaveExitPortalPad,
 } from '../config/crystalCaveLayout';
+import {
+  BAND_INSTRUMENTS,
+  getBandInstrumentFromSeatId,
+  RACE_TRACKS,
+} from '../config/minigameConfig';
+import type { ActiveRaceOverlay } from '../engine/minigameRenderer';
 import type { DayNightAtmosphere } from '../engine/dayNight';
 import { gridToIso, isoToGrid } from '../engine/isoPrimitives';
 import {
@@ -170,6 +176,7 @@ import type {
   CatPettedEvent,
   CoopFedEvent,
   FishCaughtEvent,
+  MusicNotePlayedEvent,
   PlayerExpGainedEvent,
   PlayerFedFriendEvent,
   PlayerItemGiftedEvent,
@@ -179,6 +186,7 @@ import type {
 import type {
   ActiveInteraction,
   ActiveOverlay,
+  BandInstrumentId,
   CameraZoomMode,
   CatId,
   CatState,
@@ -193,9 +201,11 @@ import type {
   GridBox,
   InventoryItem,
   MapZoneId,
+  MinigameWorldState,
   NatureWorldState,
   PlayerState,
   QuickMode,
+  RaceTrackId,
   RecipeId,
   SlotId,
   SocialActionKind,
@@ -205,6 +215,7 @@ import type {
   WorldZoneId,
 } from '../types';
 import { PixelItemIcon } from './CoLivingModals';
+import type { LocalRaceHudState } from './HudOverlay';
 import type { JoystickVector } from './MobileTouchControls';
 
 export interface QuickModeCommand {
@@ -320,6 +331,10 @@ export type ContextActionTarget =
       icon: string;
       color: string;
     }
+  | { kind: 'hide_seek_bell'; id: 'hide_seek_bell'; label: string; icon: string; color: string }
+  | { kind: 'hide_seek_catch'; id: string; nickname: string; label: string; icon: string; color: string }
+  | { kind: 'race_board_street'; id: 'race_board_street'; label: string; icon: string; color: string }
+  | { kind: 'race_board_beach'; id: 'race_board_beach'; label: string; icon: string; color: string }
   | { kind: 'player'; id: string; nickname: string; label: string; icon: string; color: string };
 
 interface HangoutCanvasProps {
@@ -329,6 +344,8 @@ interface HangoutCanvasProps {
   social: SocialWorldState | null;
   economy: EconomyWorldState | null;
   nature: NatureWorldState | null;
+  minigames: MinigameWorldState | null;
+  localRaceHud: LocalRaceHudState | null;
   selfZoneId: WorldZoneId;
   nightMarketOpen: boolean;
   onScooter: boolean;
@@ -372,6 +389,7 @@ interface HangoutCanvasProps {
   lastCatPetEvent: (CatPettedEvent & { nonce: number }) | null;
   lastCoopFedEvent: (CoopFedEvent & { nonce: number }) | null;
   lastFishCaughtEvent: (FishCaughtEvent & { nonce: number }) | null;
+  lastMusicNoteEvent: (MusicNotePlayedEvent & { nonce: number }) | null;
   morningSkipBanner: { gameDay: number; startedAt: number } | null;
   onActivePromptChange: (prompt: ContextActionTarget | null) => void;
   onZoneChange: (zoneId: MapZoneId | null) => void;
@@ -435,6 +453,12 @@ interface HangoutCanvasProps {
   onOpenRingToss: () => void;
   onOpenFireworksShop: () => void;
   onDiscoverCrystalCave: (from: 'beach' | 'forest') => void;
+  onOpenHideSeek: () => void;
+  onCatchHideSeek: (targetPlayerId: string) => void;
+  onOpenRace: (trackId: RaceTrackId) => void;
+  onPlayBandNote: (instrument: BandInstrumentId, noteIndex: number) => void;
+  onCheckpointReached: (nextIdx: number) => void;
+  onRaceFinished: (trackId: RaceTrackId, raceId: string, timeMs: number) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -484,7 +508,10 @@ interface WalkPlan {
     | 'nm_ringtoss'
     | 'nm_fireworks'
     | 'forest_cave_crevice'
-    | 'cave_exit';
+    | 'cave_exit'
+    | 'hide_seek_bell'
+    | 'race_board_street'
+    | 'race_board_beach';
   arrivalAquariumSlot?: SlotId;
   arrivalBeachPierFish?: boolean;
   arrivalBeachBoat?: boolean;
@@ -565,6 +592,8 @@ export function HangoutCanvas({
   social,
   economy,
   nature,
+  minigames,
+  localRaceHud,
   selfZoneId,
   nightMarketOpen,
   onScooter,
@@ -608,6 +637,7 @@ export function HangoutCanvas({
   lastCatPetEvent,
   lastCoopFedEvent,
   lastFishCaughtEvent,
+  lastMusicNoteEvent,
   morningSkipBanner,
   onActivePromptChange,
   onZoneChange,
@@ -661,6 +691,12 @@ export function HangoutCanvas({
   onOpenRingToss,
   onOpenFireworksShop,
   onDiscoverCrystalCave,
+  onOpenHideSeek,
+  onCatchHideSeek,
+  onOpenRace,
+  onPlayBandNote,
+  onCheckpointReached,
+  onRaceFinished,
   onNotify,
 }: HangoutCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -694,6 +730,9 @@ export function HangoutCanvas({
   const socialRef = useRef<SocialWorldState | null>(social);
   const economyRef = useRef<EconomyWorldState | null>(economy);
   const natureRef = useRef<NatureWorldState | null>(nature);
+  const minigamesRef = useRef<MinigameWorldState | null>(minigames);
+  const localRaceHudRef = useRef<LocalRaceHudState | null>(localRaceHud);
+  const finishedRaceIdRef = useRef<string | null>(null);
   const boatRenderPosRef = useRef<{ gx: number; gy: number }>({ gx: 20.6, gy: 20.6 });
   const lastBoatSyncRef = useRef<number>(0);
   const boatPaddleCooldownRef = useRef<number>(0);
@@ -803,6 +842,12 @@ export function HangoutCanvas({
   const onOpenRingTossRef = useRef(onOpenRingToss);
   const onOpenFireworksShopRef = useRef(onOpenFireworksShop);
   const onDiscoverCrystalCaveRef = useRef(onDiscoverCrystalCave);
+  const onOpenHideSeekRef = useRef(onOpenHideSeek);
+  const onCatchHideSeekRef = useRef(onCatchHideSeek);
+  const onOpenRaceRef = useRef(onOpenRace);
+  const onPlayBandNoteRef = useRef(onPlayBandNote);
+  const onCheckpointReachedRef = useRef(onCheckpointReached);
+  const onRaceFinishedRef = useRef(onRaceFinished);
   const onNotifyRef = useRef(onNotify);
 
   onLocalMoveRef.current = onLocalMove;
@@ -852,11 +897,19 @@ export function HangoutCanvas({
   onOpenRingTossRef.current = onOpenRingToss;
   onOpenFireworksShopRef.current = onOpenFireworksShop;
   onDiscoverCrystalCaveRef.current = onDiscoverCrystalCave;
+  onOpenHideSeekRef.current = onOpenHideSeek;
+  onCatchHideSeekRef.current = onCatchHideSeek;
+  onOpenRaceRef.current = onOpenRace;
+  onPlayBandNoteRef.current = onPlayBandNote;
+  onCheckpointReachedRef.current = onCheckpointReached;
+  onRaceFinishedRef.current = onRaceFinished;
   onNotifyRef.current = onNotify;
   coLivingRef.current = coLiving;
   socialRef.current = social;
   economyRef.current = economy;
   natureRef.current = nature;
+  minigamesRef.current = minigames;
+  localRaceHudRef.current = localRaceHud;
   selfZoneIdRef.current = selfZoneId;
   nightMarketOpenRef.current = nightMarketOpen;
   onScooterRef.current = onScooter;
@@ -906,6 +959,70 @@ export function HangoutCanvas({
   const [nearbyTarget, setNearbyTarget] = useState<ContextActionTarget | null>(null);
   const [socialMenuAnchor, setSocialMenuAnchor] = useState<SocialMenuAnchor | null>(null);
   const [clampedMenuPos, setClampedMenuPos] = useState<{ left: number; top: number } | null>(null);
+  const [raceSplash, setRaceSplash] = useState<string | null>(null);
+  const [blindfoldSecs, setBlindfoldSecs] = useState<number>(0);
+
+  // Musik Band Real-Time: bunyikan synthesizer Web Audio & partikel not balok 🎵
+  useEffect(() => {
+    if (!lastMusicNoteEvent) return;
+    soundManager.playBandNote(lastMusicNoteEvent.instrument, lastMusicNoteEvent.noteIndex);
+    const p = renderPlayersRef.current.get(lastMusicNoteEvent.playerId);
+    if (p && (p.zoneId ?? 'apartment') === selfZoneIdRef.current) {
+      const iso = gridToIso(p.renderGx, p.renderGy, 28);
+      const col = BAND_INSTRUMENTS[lastMusicNoteEvent.instrument]?.color ?? '#f472b6';
+      particlesRef.current?.emitBandNote(iso.x, iso.y, col);
+    }
+  }, [lastMusicNoteEvent]);
+
+  // Countdown 3-2-1-GO! saat Balap Skuter dimulai
+  useEffect(() => {
+    if (!localRaceHud) {
+      setRaceSplash(null);
+      return;
+    }
+    let lastBeep = -1;
+    const tick = () => {
+      const rem = localRaceHud.countdownEndsAt - Date.now();
+      if (rem > 0) {
+        const sec = Math.min(3, Math.max(1, Math.ceil(rem / 1000)));
+        setRaceSplash(String(sec));
+        if (sec !== lastBeep) {
+          lastBeep = sec;
+          soundManager.playRaceCountdown(false);
+        }
+      } else if (rem > -950) {
+        setRaceSplash('GO! 🏁');
+        if (lastBeep !== 0) {
+          lastBeep = 0;
+          soundManager.playRaceCountdown(true);
+        }
+      } else {
+        setRaceSplash(null);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 120);
+    return () => window.clearInterval(id);
+  }, [localRaceHud?.raceId, localRaceHud?.countdownEndsAt]);
+
+  // Countdown blindfold 15 detik khusus Pencari Petak Umpet
+  const isSeekerBlindfolded = Boolean(
+    minigames?.hideSeek?.active &&
+      minigames.hideSeek.phase === 'hiding' &&
+      minigames.hideSeek.seekerId === selfId
+  );
+  useEffect(() => {
+    if (!isSeekerBlindfolded || !minigames?.hideSeek) {
+      setBlindfoldSecs(0);
+      return;
+    }
+    const upd = () => {
+      setBlindfoldSecs(Math.max(1, Math.ceil((minigames.hideSeek!.hideEndsAt - Date.now()) / 1000)));
+    };
+    upd();
+    const id = window.setInterval(upd, 250);
+    return () => window.clearInterval(id);
+  }, [isSeekerBlindfolded, minigames?.hideSeek?.hideEndsAt]);
 
   selfIdRef.current = selfId;
   emotesRef.current = emotes;
@@ -2020,7 +2137,10 @@ export function HangoutCanvas({
         target.kind === 'nm_ringtoss' ||
         target.kind === 'nm_fireworks' ||
         target.kind === 'forest_cave_crevice' ||
-        target.kind === 'cave_exit') &&
+        target.kind === 'cave_exit' ||
+        target.kind === 'hide_seek_bell' ||
+        target.kind === 'race_board_street' ||
+        target.kind === 'race_board_beach') &&
       self
     ) {
       const triggerArrival = (kind: typeof target.kind) => {
@@ -2059,6 +2179,9 @@ export function HangoutCanvas({
         else if (kind === 'cafe_shop') onOpenDecorShopRef.current();
         else if (kind === 'minimarket_shop') onOpenMinimarketRef.current();
         else if (kind === 'claw_machine') onOpenClawMachineRef.current();
+        else if (kind === 'hide_seek_bell') onOpenHideSeekRef.current();
+        else if (kind === 'race_board_street') onOpenRaceRef.current('street');
+        else if (kind === 'race_board_beach') onOpenRaceRef.current('beach');
       };
       const metaMap = {
         rooftop_lift: APARTMENT_PORTALS.rooftopLift,
@@ -2089,6 +2212,9 @@ export function HangoutCanvas({
         nm_fireworks: NIGHT_MARKET_PROPS.fireworksStall,
         forest_cave_crevice: FOREST_PROPS.secretCaveCrevice,
         cave_exit: CAVE_PROPS.exitPortal,
+        hide_seek_bell: LOUNGE_SOCIAL_PROPS.hideSeekBell,
+        race_board_street: STREET_PROPS.raceStartBoard,
+        race_board_beach: BEACH_PROPS.raceStartBoard,
       };
       const meta = metaMap[target.kind];
       const sp = meta.interactSpot;
@@ -2241,6 +2367,9 @@ export function HangoutCanvas({
           clickMarkerRef.current = { gx: aqAnchor.gx, gy: aqAnchor.gy, createdAt: performance.now() };
         }
       }
+    } else if (target.kind === 'hide_seek_catch') {
+      soundManager.playHideSeekCatch();
+      onCatchHideSeekRef.current(target.id);
     } else if (target.kind === 'player') {
       soundManager.playUiPop();
       const pos = getPlayerScreenAnchor(target.id);
@@ -2471,6 +2600,17 @@ export function HangoutCanvas({
         return;
       }
 
+      // Tombol angka 1-8 memainkan nada Band saat duduk di alat musik Panggung Band!
+      if (key >= '1' && key <= '8' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
+        const bandInst = getBandInstrumentFromSeatId(self?.seatId);
+        if (bandInst) {
+          e.preventDefault();
+          onPlayBandNoteRef.current(bandInst, Number(key) - 1);
+          return;
+        }
+      }
+
       if (key === 'e' && !e.repeat) {
         const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
         if (self?.state === 'sleep') {
@@ -2601,6 +2741,20 @@ export function HangoutCanvas({
             }
           }
 
+          const hsNow = minigamesRef.current?.hideSeek;
+          const raceNow = localRaceHudRef.current;
+          const nowEpoch = Date.now();
+          const isInActiveRaceHere = Boolean(raceNow && raceNow.trackId === selfZoneIdRef.current);
+          const isMovementLocked = Boolean(
+            (hsNow?.active && hsNow.phase === 'hiding' && hsNow.seekerId === currentSelfId) ||
+              (isInActiveRaceHere && raceNow && nowEpoch < raceNow.countdownEndsAt)
+          );
+          if (isMovementLocked) {
+            sxInput = 0;
+            syInput = 0;
+            walkPlanRef.current = null;
+          }
+
           const prevGx = selfPlayer.renderGx;
           const prevGy = selfPlayer.renderGy;
           const prevState = selfPlayer.state;
@@ -2616,6 +2770,7 @@ export function HangoutCanvas({
                 isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy)));
 
           // Auto-turun skuter saat masuk indoor, berenang, dermaga, Onsen, tidur, duduk, atau Rooftop
+          // (Kecuali sedang dalam Balap Skuter: auto-pinjam skuter walau masih Lv. 1!)
           const currentAptZone = isApartment
             ? getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy)
             : null;
@@ -2627,7 +2782,9 @@ export function HangoutCanvas({
               !currentlySwimming &&
               !isOnBeachPier(selfPlayer.renderGx, selfPlayer.renderGy)) ||
             (isForest && !isInForestOnsen(selfPlayer.renderGx, selfPlayer.renderGy));
-          if (
+          if (isInActiveRaceHere) {
+            selfPlayer.onScooter = true;
+          } else if (
             onScooterRef.current &&
             (!isOutdoorForScooter ||
               selfPlayer.state === 'sleep' ||
@@ -2894,6 +3051,9 @@ export function HangoutCanvas({
                   else if (spKind === 'cafe_shop') onOpenDecorShopRef.current();
                   else if (spKind === 'minimarket_shop') onOpenMinimarketRef.current();
                   else if (spKind === 'claw_machine') onOpenClawMachineRef.current();
+                  else if (spKind === 'hide_seek_bell') onOpenHideSeekRef.current();
+                  else if (spKind === 'race_board_street') onOpenRaceRef.current('street');
+                  else if (spKind === 'race_board_beach') onOpenRaceRef.current('beach');
                 } else if (plan.arrivalBeachPierFish || plan.arrivalCavePoolFish) {
                   startOrReelFishingNow(selfPlayer);
                 } else if (plan.arrivalCarousel) {
@@ -3297,9 +3457,70 @@ export function HangoutCanvas({
             selfPlayer.fishingBobber = null;
           }
 
-          // Deteksi objek interaktif terdekat (Cabang Rooftop vs Apartemen)
+          // Cek 8 Checkpoint Berurutan Sirkuit Balap Skuter!
+          if (isInActiveRaceHere && raceNow && nowEpoch >= raceNow.countdownEndsAt) {
+            const track = RACE_TRACKS[raceNow.trackId];
+            const cp = track.checkpoints[raceNow.nextCheckpointIndex];
+            if (cp && Math.hypot(selfPlayer.renderGx - cp.gx, selfPlayer.renderGy - cp.gy) <= cp.radius) {
+              const cpIso = gridToIso(cp.gx, cp.gy, 10);
+              if (raceNow.nextCheckpointIndex + 1 >= track.checkpoints.length) {
+                if (finishedRaceIdRef.current !== raceNow.raceId) {
+                  finishedRaceIdRef.current = raceNow.raceId;
+                  soundManager.playRaceFinish();
+                  particles.emitHighFiveStars(cpIso.x, cpIso.y);
+                  onRaceFinishedRef.current(
+                    raceNow.trackId,
+                    raceNow.raceId,
+                    Math.max(4000, nowEpoch - raceNow.startedAt)
+                  );
+                }
+              } else {
+                soundManager.playRaceCheckpoint();
+                particles.emitHighFiveStars(cpIso.x, cpIso.y);
+                onCheckpointReachedRef.current(raceNow.nextCheckpointIndex + 1);
+              }
+            }
+          }
+
+          // Deteksi objek interaktif terdekat (Prioritas #1: Seeker Petak Umpet [E] Tangkap!)
           let nextContext: ContextActionTarget | null = null;
-          if (isRooftop) {
+          let caughtPromptFound = false;
+          if (hsNow?.active && hsNow.phase === 'seeking' && hsNow.seekerId === currentSelfId) {
+            let bestTarget: RenderablePlayer | null = null;
+            let bestDist = 2.55;
+            for (const other of activeZonePlayers) {
+              if (
+                other.id === currentSelfId ||
+                !hsNow.hiderIds.includes(other.id) ||
+                hsNow.foundIds.includes(other.id)
+              ) {
+                continue;
+              }
+              const d = Math.hypot(
+                selfPlayer.renderGx - other.renderGx,
+                selfPlayer.renderGy - other.renderGy
+              );
+              if (d <= bestDist) {
+                bestDist = d;
+                bestTarget = other;
+              }
+            }
+            if (bestTarget) {
+              nextContext = {
+                kind: 'hide_seek_catch',
+                id: bestTarget.id,
+                nickname: bestTarget.nickname,
+                label: `Tangkap ${bestTarget.nickname}!`,
+                icon: '🖐️',
+                color: '#ef4444',
+              };
+              caughtPromptFound = true;
+            }
+          }
+
+          if (caughtPromptFound) {
+            // Prioritas tertinggi: tangkap hider di depan mata
+          } else if (isRooftop) {
             if (
               Math.hypot(
                 selfPlayer.renderGx - ROOFTOP_PROPS.elevator.interactSpot.gx,
@@ -3419,6 +3640,19 @@ export function HangoutCanvas({
               };
             } else if (
               Math.hypot(
+                selfPlayer.renderGx - BEACH_PROPS.raceStartBoard.interactSpot.gx,
+                selfPlayer.renderGy - BEACH_PROPS.raceStartBoard.interactSpot.gy
+              ) <= BEACH_PROPS.raceStartBoard.interactRadius
+            ) {
+              nextContext = {
+                kind: 'race_board_beach',
+                id: 'race_board_beach',
+                label: 'Mulai Balap Pantai 🏁',
+                icon: '🏁',
+                color: '#facc15',
+              };
+            } else if (
+              Math.hypot(
                 selfPlayer.renderGx - STREET_PROPS.minimarket.interactSpot.gx,
                 selfPlayer.renderGy - STREET_PROPS.minimarket.interactSpot.gy
               ) <= STREET_PROPS.minimarket.interactRadius
@@ -3485,6 +3719,19 @@ export function HangoutCanvas({
                 icon: '🏮',
                 color: nightMarketOpenRef.current ? '#f97316' : '#94a3b8',
               };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.raceStartBoard.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.raceStartBoard.interactSpot.gy
+              ) <= STREET_PROPS.raceStartBoard.interactRadius
+            ) {
+              nextContext = {
+                kind: 'race_board_street',
+                id: 'race_board_street',
+                label: 'Mulai Balap Skuter 🏁',
+                icon: '🏁',
+                color: '#facc15',
+              };
             } else {
               let nearFriend: RenderablePlayer | null = null;
               let nearFriendDist = 2.6;
@@ -3546,6 +3793,19 @@ export function HangoutCanvas({
                 id: 'beach_shipping_bin',
                 label: 'Kotak Jual Pantai (Shipping Bin)',
                 icon: '📦',
+                color: '#facc15',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - BEACH_PROPS.raceStartBoard.interactSpot.gx,
+                selfPlayer.renderGy - BEACH_PROPS.raceStartBoard.interactSpot.gy
+              ) <= BEACH_PROPS.raceStartBoard.interactRadius
+            ) {
+              nextContext = {
+                kind: 'race_board_beach',
+                id: 'race_board_beach',
+                label: 'Mulai Balap Pantai 🏁',
+                icon: '🏁',
                 color: '#facc15',
               };
             } else if (
@@ -4165,6 +4425,19 @@ export function HangoutCanvas({
                   };
                 } else if (
                   Math.hypot(
+                    selfPlayer.renderGx - LOUNGE_SOCIAL_PROPS.hideSeekBell.interactSpot.gx,
+                    selfPlayer.renderGy - LOUNGE_SOCIAL_PROPS.hideSeekBell.interactSpot.gy
+                  ) <= LOUNGE_SOCIAL_PROPS.hideSeekBell.interactRadius
+                ) {
+                  nextContext = {
+                    kind: 'hide_seek_bell',
+                    id: 'hide_seek_bell',
+                    label: 'Lonceng Petak Umpet 🙈',
+                    icon: '🔔',
+                    color: '#facc15',
+                  };
+                } else if (
+                  Math.hypot(
                     selfPlayer.renderGx - APARTMENT_PORTALS.streetGate.interactSpot.gx,
                     selfPlayer.renderGy - APARTMENT_PORTALS.streetGate.interactSpot.gy
                   ) <= APARTMENT_PORTALS.streetGate.interactRadius
@@ -4775,6 +5048,12 @@ export function HangoutCanvas({
         highlightBox = { box: CAVE_PROPS.exitPortal.portalPad, color: '#fbbf24' };
       } else if (promptTarget?.kind === 'cave_pool_fish') {
         highlightBox = { box: CAVE_PROPS.undergroundPool.waterBounds, color: '#38bdf8' };
+      } else if (promptTarget?.kind === 'hide_seek_bell') {
+        highlightBox = { box: LOUNGE_SOCIAL_PROPS.hideSeekBell.footprint, color: '#facc15' };
+      } else if (promptTarget?.kind === 'race_board_street') {
+        highlightBox = { box: STREET_PROPS.raceStartBoard.footprint, color: '#facc15' };
+      } else if (promptTarget?.kind === 'race_board_beach') {
+        highlightBox = { box: BEACH_PROPS.raceStartBoard.footprint, color: '#facc15' };
       }
 
       // 4. Render World
@@ -4802,6 +5081,17 @@ export function HangoutCanvas({
       if (currentSelfId && fishingPhaseRef.current === 'bite') {
         biteSet.add(currentSelfId);
       }
+
+      const raceOverlay: ActiveRaceOverlay | null =
+        localRaceHudRef.current &&
+        localRaceHudRef.current.trackId === selfZoneIdRef.current &&
+        selfPlayer
+          ? {
+              nextCheckpointIndex: localRaceHudRef.current.nextCheckpointIndex,
+              selfGx: selfPlayer.renderGx,
+              selfGy: selfPlayer.renderGy,
+            }
+          : null;
 
       const offCtx = offCanvas.getContext('2d')!;
       offCtx.setTransform(subScale, 0, 0, subScale, 0, 0);
@@ -4838,7 +5128,8 @@ export function HangoutCanvas({
           clickMarkerRef.current,
           now,
           nightMarketOpenRef.current,
-          skyEffects
+          skyEffects,
+          raceOverlay
         );
       } else if (isBeach) {
         renderBeachWorldFrame(
@@ -4861,7 +5152,8 @@ export function HangoutCanvas({
           highlightBox,
           clickMarkerRef.current,
           now,
-          skyEffects
+          skyEffects,
+          raceOverlay
         );
       } else if (isForest) {
         renderForestWorldFrame(
@@ -5261,6 +5553,18 @@ export function HangoutCanvas({
         } else if (promptTarget.kind === 'cave_pool_fish') {
           const ap = CAVE_PROPS.undergroundPool.promptAnchor;
           anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'hide_seek_bell') {
+          const ap = LOUNGE_SOCIAL_PROPS.hideSeekBell.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'race_board_street') {
+          const ap = STREET_PROPS.raceStartBoard.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'race_board_beach') {
+          const ap = BEACH_PROPS.raceStartBoard.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'hide_seek_catch') {
+          const targetP = map.get(promptTarget.id);
+          if (targetP) anchor = gridToIso(targetP.renderGx, targetP.renderGy, 42);
         } else if (promptTarget.kind === 'cat') {
           const c = renderCatsRef.current.get(promptTarget.id);
           if (c) anchor = gridToIso(c.renderGx, c.renderGy, 20);
@@ -5322,6 +5626,25 @@ export function HangoutCanvas({
         }
       }
       if (bestFriend) {
+        const hs = minigamesRef.current?.hideSeek;
+        const canCatchNow = Boolean(
+          hs?.active &&
+            hs.phase === 'seeking' &&
+            hs.seekerId === self.id &&
+            hs.hiderIds.includes(bestFriend.id) &&
+            !hs.foundIds.includes(bestFriend.id) &&
+            Math.hypot(self.renderGx - bestFriend.renderGx, self.renderGy - bestFriend.renderGy) <= 2.6
+        );
+        if (canCatchNow) {
+          return {
+            kind: 'hide_seek_catch',
+            id: bestFriend.id,
+            nickname: bestFriend.nickname,
+            label: `Tangkap ${bestFriend.nickname}!`,
+            icon: '🖐️',
+            color: '#ef4444',
+          };
+        }
         return {
           kind: 'player',
           id: bestFriend.id,
@@ -5390,6 +5713,15 @@ export function HangoutCanvas({
           color: nightMarketOpenRef.current ? '#f97316' : '#94a3b8',
         };
       }
+      if (inBox(STREET_PROPS.raceStartBoard.footprint, 0.35)) {
+        return {
+          kind: 'race_board_street',
+          id: 'race_board_street',
+          label: 'Mulai Balap Skuter 🏁',
+          icon: '🏁',
+          color: '#facc15',
+        };
+      }
       return null;
     }
 
@@ -5399,6 +5731,15 @@ export function HangoutCanvas({
       }
       if (inBox(BEACH_PROPS.shippingBin.footprint, 0.3)) {
         return { kind: 'beach_shipping_bin', id: 'beach_shipping_bin', label: 'Kotak Jual Pantai (Shipping Bin)', icon: '📦', color: '#facc15' };
+      }
+      if (inBox(BEACH_PROPS.raceStartBoard.footprint, 0.35)) {
+        return {
+          kind: 'race_board_beach',
+          id: 'race_board_beach',
+          label: 'Mulai Balap Pantai 🏁',
+          icon: '🏁',
+          color: '#facc15',
+        };
       }
       const bPos = boatRenderPosRef.current;
       const bMid = gridToIso(bPos.gx, bPos.gy, 2);
@@ -5599,6 +5940,10 @@ export function HangoutCanvas({
     const pfMid = gridToIso(34.65, 15.0, 17);
     if (Math.hypot(wx - pfMid.x, wy - pfMid.y) <= 20 || inBox(LOUNGE_SOCIAL_PROPS.photoFrame.footprint, 0.25)) {
       return { kind: 'photo_frame', id: 'photo_frame', label: 'Bingkai Foto Ruang Tengah', icon: '🖼️', color: '#fbbf24' };
+    }
+    const hsMid = gridToIso(32.3, 12.2, 14);
+    if (Math.hypot(wx - hsMid.x, wy - hsMid.y) <= 18 || inBox(LOUNGE_SOCIAL_PROPS.hideSeekBell.footprint, 0.28)) {
+      return { kind: 'hide_seek_bell', id: 'hide_seek_bell', label: 'Lonceng Petak Umpet 🙈', icon: '🔔', color: '#facc15' };
     }
 
     for (const cat of renderCatsRef.current.values()) {
@@ -6012,6 +6357,9 @@ export function HangoutCanvas({
           const isSleeping = p.state === 'sleep';
           const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
           const pIsAdmin = p.avatar.slot === 'ilkom_1';
+          const hs = minigames?.hideSeek;
+          const isCaughtInHideSeek = Boolean(hs?.active && hs.foundIds.includes(p.id));
+          const hideNametagNow = Boolean(hs?.active && !isCaughtInHideSeek);
 
           return (
             <div
@@ -6031,7 +6379,7 @@ export function HangoutCanvas({
                 </div>
               )}
 
-              {giftStatus && !bubble && (
+              {giftStatus && !bubble && !hideNametagNow && (
                 <div
                   className="pixel-chat-bubble interaction gift-status-pill"
                   style={{ borderColor: giftStatus.color }}
@@ -6041,34 +6389,37 @@ export function HangoutCanvas({
                 </div>
               )}
 
-              <div
-                className={`player-nametag ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
-              >
-                {p.isSpeaking && (
-                  <span className="nametag-mic-dot" title="Sedang berbicara">
-                    🎙️
-                  </span>
-                )}
-                <span
-                  className="hud-major-badge tiny"
-                  style={{
-                    color: slotMeta.color,
-                    backgroundColor: slotMeta.bg,
-                    borderColor: slotMeta.color,
-                  }}
+              {!hideNametagNow && (
+                <div
+                  className={`player-nametag ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
                 >
-                  {pIsAdmin ? '👑 ' : ''}
-                  {slotMeta.badge}
-                </span>
-                <span className="nametag-text">{p.nickname}</span>
-                <span className="nametag-level">Lv.{p.level ?? 1}</span>
-                {p.heldItem && !isSleeping && (
-                  <span className="nametag-held-sprite">
-                    <PixelItemIcon itemId={p.heldItem} size={13} />
+                  {p.isSpeaking && (
+                    <span className="nametag-mic-dot" title="Sedang berbicara">
+                      🎙️
+                    </span>
+                  )}
+                  <span
+                    className="hud-major-badge tiny"
+                    style={{
+                      color: slotMeta.color,
+                      backgroundColor: slotMeta.bg,
+                      borderColor: slotMeta.color,
+                    }}
+                  >
+                    {pIsAdmin ? '👑 ' : ''}
+                    {slotMeta.badge}
                   </span>
-                )}
-                {isSleeping && <span className="nametag-sleep">💤</span>}
-              </div>
+                  <span className="nametag-text">{p.nickname}</span>
+                  <span className="nametag-level">Lv.{p.level ?? 1}</span>
+                  {isCaughtInHideSeek && <span className="nametag-caught-badge">👀</span>}
+                  {p.heldItem && !isSleeping && (
+                    <span className="nametag-held-sprite">
+                      <PixelItemIcon itemId={p.heldItem} size={13} />
+                    </span>
+                  )}
+                  {isSleeping && <span className="nametag-sleep">💤</span>}
+                </div>
+              )}
             </div>
           );
         })}
@@ -6225,6 +6576,25 @@ export function HangoutCanvas({
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Layar Gelap 15 Detik Khusus Pencari Petak Umpet */}
+      {isSeekerBlindfolded && (
+        <div className="hideseek-blindfold-overlay" role="status">
+          <div className="hideseek-blindfold-card">
+            <div className="hideseek-blindfold-icon">🙈</div>
+            <h2>Kamu adalah PENCARI!</h2>
+            <p>Tutup mata dulu sementara teman-temanmu bersembunyi...</p>
+            <div className="hideseek-blindfold-timer">{blindfoldSecs}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Hitung Mundur 3-2-1-GO! Balap Skuter */}
+      {raceSplash && (
+        <div className="race-countdown-splash" role="status">
+          <span>{raceSplash}</span>
         </div>
       )}
 

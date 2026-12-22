@@ -10,6 +10,7 @@ import {
 import { soundManager } from '../engine/soundManager';
 import type {
   FramedPhotoState,
+  GarticState,
   InventoryItem,
   ItemId,
   MadingColor,
@@ -413,33 +414,85 @@ export function BbqModal({ inventory, onGrill, onClose }: BbqModalProps) {
 }
 
 // =========================================================================
-// 4. MODAL WHITEBOARD CORET-CORET REAL-TIME (64x40 PIXEL CANVAS)
+// 4. MODAL WHITEBOARD CORET-CORET REAL-TIME + MODE TEBAK GAMBAR (GARTIC MINI)
 // =========================================================================
 interface WhiteboardModalProps {
   grid: string;
+  gartic?: GarticState | null;
+  garticSecretWord?: { roundId: string; word: string; category: string } | null;
+  selfId: string | null;
+  isAdmin: boolean;
+  playersCount: number;
   onStroke: (cells: Array<{ x: number; y: number; color: string }>) => void;
   onUndo: () => void;
   onClear: () => void;
+  onStartGartic: () => void;
+  onGuessGartic: (guess: string) => void;
+  onStopGartic: () => void;
   onClose: () => void;
 }
 
 export function WhiteboardModal({
   grid,
+  gartic,
+  garticSecretWord,
+  selfId,
+  isAdmin,
+  playersCount,
   onStroke,
   onUndo,
   onClear,
+  onStartGartic,
+  onGuessGartic,
+  onStopGartic,
   onClose,
 }: WhiteboardModalProps) {
+  const [wbTab, setWbTab] = useState<'free' | 'gartic'>(() =>
+    gartic?.active ? 'gartic' : 'free'
+  );
+  const [guessText, setGuessText] = useState('');
+  const [now, setNow] = useState(() => Date.now());
   const [selectedColor, setSelectedColor] = useState('1');
   const [brushSize, setBrushSize] = useState<1 | 2>(1);
   const [localGrid, setLocalGrid] = useState<string[]>(() =>
     (grid.length === WHITEBOARD_W * WHITEBOARD_H ? grid : '0'.repeat(WHITEBOARD_W * WHITEBOARD_H)).split('')
   );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const feedRef = useRef<HTMLDivElement | null>(null);
   const drawingRef = useRef(false);
   const lastCellRef = useRef<{ x: number; y: number } | null>(null);
   const pendingCellsRef = useRef<Map<number, { x: number; y: number; color: string }>>(new Map());
   const flushTimerRef = useRef<number | null>(null);
+
+  const isGarticActive = Boolean(gartic?.active);
+  const isDrawer = Boolean(isGarticActive && gartic?.drawerId === selfId);
+  const alreadyGuessed = Boolean(
+    isGarticActive && selfId && gartic?.guessedPlayerIds.includes(selfId)
+  );
+  const canDraw = !isGarticActive || isDrawer;
+  const garticSecsLeft = isGarticActive && gartic
+    ? Math.max(0, Math.ceil((gartic.endsAt - now) / 1000))
+    : 0;
+  const mySecretWord =
+    isDrawer && garticSecretWord && garticSecretWord.roundId === gartic?.roundId
+      ? garticSecretWord.word
+      : null;
+
+  useEffect(() => {
+    if (isGarticActive) setWbTab('gartic');
+  }, [isGarticActive]);
+
+  useEffect(() => {
+    if (!isGarticActive) return;
+    const id = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [isGarticActive]);
+
+  useEffect(() => {
+    if (feedRef.current) {
+      feedRef.current.scrollTop = feedRef.current.scrollHeight;
+    }
+  }, [gartic?.feed.length]);
 
   // Sinkronkan update dari pemain lain saat tidak sedang menggores
   useEffect(() => {
@@ -530,36 +583,52 @@ export function WhiteboardModal({
     return { x, y };
   };
 
+  const handleGuessSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = guessText.trim();
+    if (!trimmed) return;
+    onGuessGartic(trimmed);
+    setGuessText('');
+  };
+
   return (
     <ModalShell
-      title="🎨 Whiteboard Ruang Tengah"
-      subtitle="Coret-coret bareng real-time! Hasil gambarmu langsung tampil di papan dinding Ruang Tengah."
-      ariaLabel="Whiteboard Ruang Tengah"
-      maxWidth={600}
+      title={wbTab === 'gartic' ? '🎨 Tebak Gambar (Gartic Mini)' : '🎨 Whiteboard Ruang Tengah'}
+      subtitle={
+        wbTab === 'gartic'
+          ? 'Tebak kata rahasia lewat kotak tebak di bawah atau Mini Chat! (+25 EXP, +20 🪙)'
+          : 'Coret-coret bareng real-time! Hasil gambarmu langsung tampil di papan dinding Ruang Tengah.'
+      }
+      ariaLabel="Whiteboard Ruang Tengah & Tebak Gambar"
+      maxWidth={640}
       onClose={onClose}
       footer={
         <>
           <div className="wb-footer-actions">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary compact"
-              onClick={() => {
-                soundManager.playUiPop();
-                onUndo();
-              }}
-            >
-              ↩️ Undo
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-danger compact"
-              onClick={() => {
-                soundManager.playUiPop();
-                onClear();
-              }}
-            >
-              🗑️ Bersihkan
-            </button>
+            {canDraw && (
+              <>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-secondary compact"
+                  onClick={() => {
+                    soundManager.playUiPop();
+                    onUndo();
+                  }}
+                >
+                  ↩️ Undo
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-danger compact"
+                  onClick={() => {
+                    soundManager.playUiPop();
+                    onClear();
+                  }}
+                >
+                  🗑️ Bersihkan
+                </button>
+              </>
+            )}
           </div>
           <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
             Tutup
@@ -568,13 +637,98 @@ export function WhiteboardModal({
       }
     >
       <div className="wb-layout">
-        <div className="wb-canvas-wrap">
+        {/* Tab Switcher: Coret Bebas vs Main Tebak Gambar */}
+        <div className="wb-mode-tabs">
+          <button
+            type="button"
+            className={`ui-btn compact ${wbTab === 'free' ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+            onClick={() => setWbTab('free')}
+          >
+            ✏️ Coret Bebas
+          </button>
+          <button
+            type="button"
+            className={`ui-btn compact ${wbTab === 'gartic' ? 'ui-btn-accent' : 'ui-btn-secondary'}`}
+            onClick={() => setWbTab('gartic')}
+          >
+            🎨 Main Tebak Gambar {isGarticActive ? `(${garticSecsLeft}d)` : ''}
+          </button>
+        </div>
+
+        {/* Status Bar Tebak Gambar */}
+        {wbTab === 'gartic' && (
+          <div className="gartic-bar">
+            {isGarticActive && gartic ? (
+              <>
+                <div className="gartic-bar-top">
+                  <span>
+                    🖌️ Penggambar: <strong>{gartic.drawerNickname}</strong>
+                    {isDrawer ? ' (Kamu!)' : ''}
+                  </span>
+                  <span className={`gartic-timer ${garticSecsLeft <= 10 ? 'urgent' : ''}`}>
+                    ⏱️ {garticSecsLeft} dtk
+                  </span>
+                </div>
+                <div className="gartic-word-row">
+                  {isDrawer ? (
+                    <span className="gartic-secret-pill">
+                      🤫 Kata Rahasia: <strong>{(mySecretWord ?? '...').toUpperCase()}</strong>{' '}
+                      <small>({gartic.category})</small>
+                    </span>
+                  ) : (
+                    <span className="gartic-mask-pill">
+                      <code>{gartic.maskedWord}</code>
+                      <small>
+                        ({gartic.category} • {gartic.wordLength} huruf)
+                      </small>
+                    </span>
+                  )}
+                  {(isDrawer || isAdmin) && (
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn-danger compact"
+                      onClick={onStopGartic}
+                    >
+                      ⏹️ Stop
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="gartic-idle-row">
+                <div>
+                  {gartic?.lastRevealedWord ? (
+                    <span>
+                      Jawaban terakhir: <strong>{gartic.lastRevealedWord.toUpperCase()}</strong>
+                    </span>
+                  ) : (
+                    <span>64 kata seru Bahasa Indonesia! Giliran menggambar otomatis.</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-primary compact"
+                  disabled={playersCount < 2}
+                  onClick={() => {
+                    soundManager.playUiPop();
+                    onStartGartic();
+                  }}
+                >
+                  {playersCount < 2 ? 'Butuh ≥ 2 Pemain' : '▶️ Mulai Ronde (60 dtk)'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className={`wb-canvas-wrap ${!canDraw ? 'readonly' : ''}`}>
           <canvas
             ref={canvasRef}
             width={WHITEBOARD_W}
             height={WHITEBOARD_H}
             className="wb-canvas"
             onPointerDown={(e) => {
+              if (!canDraw) return;
               e.currentTarget.setPointerCapture(e.pointerId);
               drawingRef.current = true;
               const cell = getCellFromPointer(e);
@@ -582,7 +736,7 @@ export function WhiteboardModal({
               paintLine(cell.x, cell.y, cell.x, cell.y);
             }}
             onPointerMove={(e) => {
-              if (!drawingRef.current) return;
+              if (!canDraw || !drawingRef.current) return;
               const cell = getCellFromPointer(e);
               const prev = lastCellRef.current ?? cell;
               lastCellRef.current = cell;
@@ -599,41 +753,101 @@ export function WhiteboardModal({
               flushStroke();
             }}
           />
+          {!canDraw && (
+            <div className="wb-readonly-badge">
+              👀 Menonton {gartic?.drawerNickname} menggambar...
+            </div>
+          )}
         </div>
 
-        <div className="wb-toolbar">
-          <div className="wb-palette">
-            {WHITEBOARD_PALETTE.map((sw) => (
+        {canDraw && (
+          <div className="wb-toolbar">
+            <div className="wb-palette">
+              {WHITEBOARD_PALETTE.map((sw) => (
+                <button
+                  key={sw.code}
+                  type="button"
+                  className={`wb-swatch ${selectedColor === sw.code ? 'active' : ''}`}
+                  style={{ backgroundColor: sw.hex }}
+                  title={sw.name}
+                  aria-label={sw.name}
+                  onClick={() => setSelectedColor(sw.code)}
+                >
+                  {sw.code === '0' ? '✕' : ''}
+                </button>
+              ))}
+            </div>
+            <div className="wb-brush-group">
               <button
-                key={sw.code}
                 type="button"
-                className={`wb-swatch ${selectedColor === sw.code ? 'active' : ''}`}
-                style={{ backgroundColor: sw.hex }}
-                title={sw.name}
-                aria-label={sw.name}
-                onClick={() => setSelectedColor(sw.code)}
+                className={`ui-btn compact ${brushSize === 1 ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+                onClick={() => setBrushSize(1)}
               >
-                {sw.code === '0' ? '✕' : ''}
+                1px
               </button>
-            ))}
+              <button
+                type="button"
+                className={`ui-btn compact ${brushSize === 2 ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+                onClick={() => setBrushSize(2)}
+              >
+                2px
+              </button>
+            </div>
           </div>
-          <div className="wb-brush-group">
-            <button
-              type="button"
-              className={`ui-btn compact ${brushSize === 1 ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
-              onClick={() => setBrushSize(1)}
-            >
-              1px
-            </button>
-            <button
-              type="button"
-              className={`ui-btn compact ${brushSize === 2 ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
-              onClick={() => setBrushSize(2)}
-            >
-              2px
-            </button>
+        )}
+
+        {/* Kotak Tebak & Feed Tebakan khusus mode Tebak Gambar */}
+        {wbTab === 'gartic' && (
+          <div className="gartic-guess-panel">
+            <div ref={feedRef} className="gartic-feed">
+              {(!gartic || gartic.feed.length === 0) ? (
+                <div className="gartic-feed-empty">
+                  Belum ada tebakan. Tekan Mulai Ronde lalu tebak di sini atau lewat Mini Chat!
+                </div>
+              ) : (
+                gartic.feed.map((f) => (
+                  <div
+                    key={f.id}
+                    className={`gartic-feed-item ${f.correct ? 'correct' : ''} ${f.system ? 'system' : ''}`}
+                  >
+                    {f.correct || f.system ? (
+                      <span>{f.text}</span>
+                    ) : (
+                      <>
+                        <strong>{f.nickname}:</strong> <span>{f.text}</span>
+                      </>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {isGarticActive && !isDrawer && (
+              <form className="gartic-guess-form" onSubmit={handleGuessSubmit}>
+                <input
+                  type="text"
+                  className="ui-input"
+                  value={guessText}
+                  disabled={alreadyGuessed}
+                  maxLength={50}
+                  onChange={(e) => setGuessText(e.target.value)}
+                  placeholder={
+                    alreadyGuessed
+                      ? '✅ Kamu sudah berhasil menebak!'
+                      : 'Ketik tebakan kata di sini...'
+                  }
+                />
+                <button
+                  type="submit"
+                  className="ui-btn ui-btn-primary compact"
+                  disabled={alreadyGuessed || !guessText.trim()}
+                >
+                  Tebak!
+                </button>
+              </form>
+            )}
           </div>
-        </div>
+        )}
       </div>
     </ModalShell>
   );

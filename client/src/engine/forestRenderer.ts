@@ -15,7 +15,7 @@ import { renderTwoPassLightmap, type LightSource } from './lightmap';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
 import type { SkyEffectSystem } from './skyEffects';
-import { drawPixelScooter } from './streetRenderer';
+import { drawPixelScooter, drawPixelScooterFront } from './streetRenderer';
 
 function drawDiamond(
   ctx: CanvasRenderingContext2D,
@@ -463,18 +463,22 @@ export function renderForestWorldFrame(
           ctx.restore();
         }
 
-        const frame = Math.floor(p.animTime * (p.state === 'walk' ? 7 : 2.5));
-        const renderState = inOnsen ? 'swim' : scoot ? 'idle' : p.state;
+        const frame = Math.floor(p.animTime * (p.state === 'walk' ? (scoot ? 10 : 7) : 2.5));
+        const renderState = inOnsen ? 'swim' : scoot ? 'scooter' : p.state;
         const sprite = provider.getFrame(p.avatar, renderState, p.direction, frame);
+        const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
 
         if (scoot) {
-          const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
           drawPixelScooter(ctx, foot.x + shakeX, foot.y - p.z, p.direction, sm.color, p.state === 'walk', timeSec);
         }
 
         const drawX = Math.round(spritePos.x - SPRITE_WIDTH / 2 + shakeX);
-        const drawY = Math.round(spritePos.y - SPRITE_HEIGHT + (inOnsen ? 6 : 3) + bounce);
+        const drawY = Math.round(spritePos.y - SPRITE_HEIGHT + (inOnsen ? 6 : scoot ? 2 : 3) + bounce);
         ctx.drawImage(sprite, drawX, drawY);
+
+        if (scoot) {
+          drawPixelScooterFront(ctx, foot.x + shakeX, foot.y - p.z, p.direction, sm.color, p.state === 'walk', timeSec);
+        }
 
         if (inOnsen) {
           ctx.save();

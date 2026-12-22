@@ -14,7 +14,13 @@ import { renderTwoPassLightmap, type LightSource } from './lightmap';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
 import type { SkyEffectSystem } from './skyEffects';
-import { drawPixelScooter, drawSwimFloatie } from './streetRenderer';
+import {
+  drawActiveRaceCheckpointsAndArrow,
+  drawRaceLeaderboardProp,
+  drawRaceStartLineFloor,
+  type ActiveRaceOverlay,
+} from './minigameRenderer';
+import { drawPixelScooter, drawPixelScooterFront, drawSwimFloatie } from './streetRenderer';
 
 function drawDiamond(
   ctx: CanvasRenderingContext2D,
@@ -121,7 +127,8 @@ export function renderBeachWorldFrame(
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
   nowMs: number,
-  skyEffects?: SkyEffectSystem
+  skyEffects?: SkyEffectSystem,
+  raceOverlay?: ActiveRaceOverlay | null
 ): void {
   const timeSec = nowMs / 1000;
   ctx.imageSmoothingEnabled = false;
@@ -330,8 +337,9 @@ export function renderBeachWorldFrame(
   }
 
   // =========================================================================
-  // LAYER 2: KURSI LOG API UNGGUN & DUDUKAN AYUNAN + RAKIT KAYU 4 PENUMPANG
+  // LAYER 2: GARIS BALAP PANTAI, KURSI LOG API UNGGUN & DUDUKAN AYUNAN + RAKIT KAYU
   // =========================================================================
+  drawRaceStartLineFloor(ctx, 'beach');
   for (const s of BEACH_SEATS) {
     const f = s.footprint;
     if (s.id.startsWith('beach_fire')) {
@@ -413,6 +421,15 @@ export function renderBeachWorldFrame(
       const cp = gridToIso(f.minX + 0.52, f.minY + 0.45, 13);
       ctx.fillStyle = '#fde047';
       ctx.fillRect(Math.round(cp.x) - 2, Math.round(cp.y) - 2, 4, 4);
+    },
+  });
+
+  // Papan Leaderboard & Garis Start Balap Skuter Pesisir Pantai
+  drawList.push({
+    depthKey: 14.4 + 7.2,
+    tieBreak: 3,
+    draw: () => {
+      drawRaceLeaderboardProp(ctx, BEACH_PROPS.raceStartBoard.footprint, timeSec, 'BALAP PANTAI');
     },
   });
 
@@ -545,18 +562,22 @@ export function renderBeachWorldFrame(
           ctx.restore();
         }
 
-        const frame = Math.floor(p.animTime * (p.state === 'walk' ? 7 : 2.5));
-        const renderState = swimming ? 'swim' : scoot ? 'idle' : p.state;
+        const frame = Math.floor(p.animTime * (p.state === 'walk' ? (scoot ? 10 : 7) : 2.5));
+        const renderState = swimming ? 'swim' : scoot ? 'scooter' : p.state;
         const sprite = provider.getFrame(p.avatar, renderState, p.direction, frame);
+        const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
 
         if (scoot) {
-          const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
           drawPixelScooter(ctx, foot.x + shakeX, foot.y - p.z, p.direction, sm.color, p.state === 'walk', timeSec);
         }
 
         const drawX = Math.round(spritePos.x - SPRITE_WIDTH / 2 + shakeX);
-        const drawY = Math.round(spritePos.y - SPRITE_HEIGHT + (swimming ? 6 : 3) + bounce);
+        const drawY = Math.round(spritePos.y - SPRITE_HEIGHT + (swimming ? 6 : scoot ? 2 : 3) + bounce);
         ctx.drawImage(sprite, drawX, drawY);
+
+        if (scoot) {
+          drawPixelScooterFront(ctx, foot.x + shakeX, foot.y - p.z, p.direction, sm.color, p.state === 'walk', timeSec);
+        }
 
         // Pelampung Bebek / Donat otomatis saat Lv. 3+ berenang di laut dangkal!
         if (swimming) {
@@ -623,6 +644,9 @@ export function renderBeachWorldFrame(
   drawList.sort((a, b) => a.depthKey - b.depthKey || a.tieBreak - b.tieBreak);
   for (const item of drawList) item.draw();
 
+  if (raceOverlay) {
+    drawActiveRaceCheckpointsAndArrow(ctx, 'beach', raceOverlay, timeSec);
+  }
   particles.renderParticles(ctx);
   if (skyEffects) skyEffects.renderInWorld(ctx, 'beach', nowMs);
 

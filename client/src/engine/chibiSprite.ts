@@ -508,7 +508,17 @@ function drawBodyAndLimbs(
     state === 'interact_bahasa_inggris';
 
   // 1. Kaki & sepatu
-  if (isSeated) {
+  if (state === 'scooter') {
+    // Pose kaki naik skuter: kaki depan menapak kuat di dek footboard, kaki belakang sedikit menekuk/dorong
+    const kick = frame % 2 === 1 ? 1 : 0;
+    px(ctx, bx + 2, by + 7, 4, 3, PANTS_COLOR);
+    px(ctx, bx + 2, by + 9, 4, 2, SHOE_COLOR);
+    px(ctx, bx + 3, by + 9, 2, 1, SHOE_LIGHT);
+
+    px(ctx, bx + 8 + kick, by + 7, 4, 3, PANTS_COLOR);
+    px(ctx, bx + 8 + kick, by + 9, 4, 2, SHOE_COLOR);
+    px(ctx, bx + 9 + kick, by + 9, 2, 1, SHOE_LIGHT);
+  } else if (isSeated) {
     const legOut = state === 'mode_relax' ? 2 : 0;
     px(ctx, bx + 2 + legOut, by + 8, 4, 3, PANTS_COLOR);
     px(ctx, bx + 2 + legOut, by + 10, 4, 2, SHOE_COLOR);
@@ -595,6 +605,20 @@ function drawBodyAndLimbs(
     px(ctx, bx + 14, by + 2, 2, 2, skin);
     px(ctx, bx + 11, by + 4, 4, 2, sleeveDark);
     px(ctx, bx + 15, by + 1, 2, 4, '#7c4d32');
+  } else if (state === 'scooter') {
+    // Kedua lengan & tangan chibi jelas menjulur ke depan memegang setang skuter!
+    const steerBob = frame % 2 === 1 ? -1 : 0;
+    if (facingBack) {
+      px(ctx, bx - 1, by + 2 + steerBob, 3, 4, sleeveDark);
+      px(ctx, bx + 11, by + 2 + steerBob, 4, 3, sleeveColor);
+      px(ctx, bx + 14, by + 3 + steerBob, 2, 2, skin);
+    } else {
+      // Lengan belakang & lengan depan sama-sama meraih setang
+      px(ctx, bx + 8, by + 2 + steerBob, 6, 3, sleeveDark);
+      px(ctx, bx + 14, by + 2 + steerBob, 2, 2, skin);
+      px(ctx, bx + 10, by + 4 + steerBob, 5, 3, sleeveColor);
+      px(ctx, bx + 15, by + 4 + steerBob, 2, 2, skin);
+    }
   } else if (state === 'shower') {
     const scrub = frame % 2 === 0 ? 0 : 1;
     px(ctx, bx - 1, by + 1 + scrub, 3, 4, sleeveColor);
@@ -620,7 +644,7 @@ export class ProceduralChibiSpriteProvider implements ChibiSpriteProvider {
     animFrame: number
   ): HTMLCanvasElement {
     const normalizedFrame =
-      state === 'walk'
+      state === 'walk' || state === 'scooter'
         ? animFrame % 4
         : state === 'idle'
           ? animFrame % 8
@@ -675,6 +699,10 @@ export class ProceduralChibiSpriteProvider implements ChibiSpriteProvider {
       headBobY = frame % 4 >= 2 ? 1 : 0;
       blink = frame === 7;
     } else if (state === 'walk') {
+      headBobY = frame % 2 === 1 ? -1 : 0;
+      bodyBobY = frame % 2 === 1 ? -1 : 0;
+    } else if (state === 'scooter') {
+      // Efek getar mesin/jalan ringan + posisi sedikit condong maju saat melaju dengan skuter!
       headBobY = frame % 2 === 1 ? -1 : 0;
       bodyBobY = frame % 2 === 1 ? -1 : 0;
     } else if (state === 'swim') {

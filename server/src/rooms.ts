@@ -4,7 +4,18 @@ import {
   scheduleWorldStateSave,
   type WorldStateSnapshot,
 } from './persistence.js';
+import {
+  createInitialRaceLeaderboards,
+  formatRaceTimeServer,
+  GARTIC_WORD_BANK,
+  maskSecretWord,
+  normalizeGuessText,
+  RACE_START_SPOTS,
+  VALID_BAND_INSTRUMENTS,
+} from './minigameData.js';
+export { VALID_BAND_INSTRUMENTS };
 import type {
+  ActiveRaceState,
   AquariumFishEntry,
   AquariumFishId,
   AvatarConfig,
@@ -27,13 +38,17 @@ import type {
   ForageItemId,
   ForageSpotState,
   GameClockState,
+  GarticState,
   GroceryIngredientId,
   HairStyle,
   HeadAccessory,
+  HideSeekArea,
+  HideSeekState,
   IngredientId,
   InventoryItem,
   ItemId,
   MadingColor,
+  MinigameWorldState,
   NatureWorldState,
   NightMarketPlushieId,
   NightMarketSnackId,
@@ -42,6 +57,8 @@ import type {
   OutfitStyle,
   PersistedRoomData,
   PlayerState,
+  RaceLeaderboardEntry,
+  RaceTrackId,
   RarePlushieId,
   RecipeId,
   RoomDecorSlots,
@@ -100,6 +117,7 @@ const VALID_DIRECTIONS = new Set<Direction>(['down_left', 'down_right', 'up_left
 const VALID_STATES = new Set<CharacterState>([
   'idle',
   'walk',
+  'scooter',
   'swim',
   'sleep',
   'mode_chat',
@@ -858,12 +876,21 @@ function isNightMarketScheduleOpen(gameMinutes: number, adminForceOpen: boolean)
   return m >= 19 * 60 || m < 3 * 60;
 }
 
+interface GarticRuntime extends GarticState {
+  secretWord: string;
+  drawerCursor: number;
+}
+
 interface RoomWorldRuntime {
   coLiving: CoLivingState;
   social: SocialWorldState;
   economy: EconomyWorldState;
   nature: NatureWorldState;
   special: SpecialZonesState;
+  hideSeek: HideSeekState | null;
+  gartic: GarticRuntime | null;
+  activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>>;
+  raceLeaderboards: Record<RaceTrackId, RaceLeaderboardEntry[]>;
   whiteboardHistory: string[];
   lastStapleRestockAt: number;
   gameDay: number;
@@ -873,6 +900,50 @@ interface RoomWorldRuntime {
   inventories: Partial<Record<SlotId, InventoryItem[]>>;
   progress: Partial<Record<SlotId, SlotProgressState>>;
   sleepCountdownEndsAt: number | null;
+}
+
+function cloneMinigames(w: RoomWorldRuntime): MinigameWorldState {
+  const garticPub: GarticState | null = w.gartic
+    ? {
+        active: w.gartic.active,
+        roundId: w.gartic.roundId,
+        drawerId: w.gartic.drawerId,
+        drawerNickname: w.gartic.drawerNickname,
+        maskedWord: w.gartic.maskedWord,
+        wordLength: w.gartic.wordLength,
+        category: w.gartic.category,
+        endsAt: w.gartic.endsAt,
+        guessedPlayerIds: [...w.gartic.guessedPlayerIds],
+        lastRevealedWord: w.gartic.lastRevealedWord,
+        feed: w.gartic.feed.map((f) => ({ ...f })),
+      }
+    : null;
+  const activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>> = {};
+  for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+    const r = w.activeRaces[tk];
+    if (r) {
+      activeRaces[tk] = {
+        ...r,
+        participantIds: [...r.participantIds],
+        finished: r.finished.map((f) => ({ ...f })),
+      };
+    }
+  }
+  return {
+    hideSeek: w.hideSeek
+      ? {
+          ...w.hideSeek,
+          hiderIds: [...w.hideSeek.hiderIds],
+          foundIds: [...w.hideSeek.foundIds],
+        }
+      : null,
+    gartic: garticPub,
+    activeRaces,
+    raceLeaderboards: {
+      street: w.raceLeaderboards.street.map((e) => ({ ...e })),
+      beach: w.raceLeaderboards.beach.map((e) => ({ ...e })),
+    },
+  };
 }
 
 function createInitialCats(): CatRuntime[] {
@@ -1177,12 +1248,24 @@ export class RoomManager {
         discoveredBy: typeof savedSpecial?.discoveredBy === 'string' ? savedSpecial.discoveredBy : undefined,
         adminForceNightMarketOpen: Boolean(savedSpecial?.adminForceNightMarketOpen),
       };
+      const mergedRaceLb: Record<RaceTrackId, RaceLeaderboardEntry[]> = {
+        street: Array.isArray(saved.raceLeaderboards?.street)
+          ? saved.raceLeaderboards.street.slice(0, 5)
+          : [],
+        beach: Array.isArray(saved.raceLeaderboards?.beach)
+          ? saved.raceLeaderboards.beach.slice(0, 5)
+          : [],
+      };
       this.worlds.set(roomId, {
         coLiving: mergedCo,
         social: mergedSocial,
         economy: mergedEcon,
         nature: mergedNature,
         special: mergedSpecial,
+        hideSeek: null,
+        gartic: null,
+        activeRaces: {},
+        raceLeaderboards: mergedRaceLb,
         whiteboardHistory: [],
         lastStapleRestockAt: Date.now(),
         gameDay: typeof saved.gameDay === 'number' && saved.gameDay >= 1 ? saved.gameDay : 1,
@@ -1208,6 +1291,10 @@ export class RoomManager {
         economy: cloneEconomyState(w.economy),
         nature: cloneNatureState(w.nature),
         special: cloneSpecialState(w.special),
+        raceLeaderboards: {
+          street: w.raceLeaderboards.street.map((e) => ({ ...e })),
+          beach: w.raceLeaderboards.beach.map((e) => ({ ...e })),
+        },
         gameDay: w.gameDay,
         gameMinutes: w.gameMinutes,
         weather: w.weather,
@@ -1235,6 +1322,10 @@ export class RoomManager {
         economy: createInitialEconomyState(),
         nature: createInitialNatureState(),
         special: createInitialSpecialState(),
+        hideSeek: null,
+        gartic: null,
+        activeRaces: {},
+        raceLeaderboards: createInitialRaceLeaderboards(),
         whiteboardHistory: [],
         lastStapleRestockAt: Date.now(),
         gameDay: 1,
@@ -1314,6 +1405,21 @@ export class RoomManager {
 
   getRoomSpecial(roomId: string): SpecialZonesState {
     return cloneSpecialState(this.ensureWorld(roomId).special);
+  }
+
+  getRoomMinigames(roomId: string): MinigameWorldState {
+    return cloneMinigames(this.ensureWorld(roomId));
+  }
+
+  private isPlayerRacing(w: RoomWorldRuntime, playerId: string): boolean {
+    for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+      const r = w.activeRaces[tk];
+      if (!r) continue;
+      if (r.participantIds.includes(playerId) && !r.finished.some((f) => f.playerId === playerId)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private removePlayerFromBoat(w: RoomWorldRuntime, playerId: string): boolean {
@@ -1536,6 +1642,15 @@ export class RoomManager {
     } else {
       if (!PLAYABLE_ZONES.has(destZone)) return null;
       const wCheck = this.ensureWorld(player.roomId);
+      // Saat Petak Umpet area 'apartment' aktif, tidak boleh keluar apartemen! Dan Seeker tidak boleh pindah selama 15 detik pertama!
+      if (wCheck.hideSeek?.active) {
+        if (wCheck.hideSeek.phase === 'hiding' && wCheck.hideSeek.seekerId === player.id) {
+          return null;
+        }
+        if (wCheck.hideSeek.area === 'apartment' && destZone !== 'apartment') {
+          return null;
+        }
+      }
       if (
         destZone === 'night_market' &&
         !isNightMarketScheduleOpen(wCheck.gameMinutes, wCheck.special.adminForceNightMarketOpen)
@@ -1750,6 +1865,7 @@ export class RoomManager {
     const player = this.getPlayer(socketId);
     if (!player || !Array.isArray(cells) || cells.length === 0) return null;
     const w = this.ensureWorld(player.roomId);
+    if (w.gartic?.active && w.gartic.drawerId !== player.id) return null;
     const prev =
       w.social.whiteboardGrid.length === WHITEBOARD_LEN
         ? w.social.whiteboardGrid
@@ -1790,6 +1906,7 @@ export class RoomManager {
     const player = this.getPlayer(socketId);
     if (!player) return null;
     const w = this.ensureWorld(player.roomId);
+    if (w.gartic?.active && w.gartic.drawerId !== player.id) return null;
     if (w.whiteboardHistory.length === 0) return null;
     w.social.whiteboardGrid = w.whiteboardHistory.pop()!;
     this.markDirty();
@@ -1804,6 +1921,7 @@ export class RoomManager {
     const player = this.getPlayer(socketId);
     if (!player) return null;
     const w = this.ensureWorld(player.roomId);
+    if (w.gartic?.active && w.gartic.drawerId !== player.id) return null;
     w.whiteboardHistory.push(w.social.whiteboardGrid);
     if (w.whiteboardHistory.length > 20) w.whiteboardHistory.shift();
     w.social.whiteboardGrid = createEmptyWhiteboard();
@@ -2090,7 +2208,7 @@ export class RoomManager {
     return { ...pub };
   }
 
-  /** Tick tiap 1 detik nyata: majukan Jam Game (+1 menit game), bersihkan piring kosong > 45 dtk, & cek Sleep Skip 5 detik! */
+  /** Tick tiap 1 detik nyata: majukan Jam Game (+1 menit game), bersihkan piring kosong > 45 dtk, & cek Sleep Skip 5 detik + Timer Minigames! */
   tickAllRoomClocks(): Array<{
     roomId: string;
     clock: GameClockState;
@@ -2105,6 +2223,12 @@ export class RoomManager {
       expAwards: ExpAwardResult[];
     };
     evictedNightMarket?: PlayerState[];
+    minigamesUpdate?: {
+      minigames: MinigameWorldState;
+      notice?: string;
+      expAwards?: ExpAwardResult[];
+      economy?: EconomyWorldState;
+    };
   }> {
     const results: Array<{
       roomId: string;
@@ -2120,6 +2244,12 @@ export class RoomManager {
         expAwards: ExpAwardResult[];
       };
       evictedNightMarket?: PlayerState[];
+      minigamesUpdate?: {
+        minigames: MinigameWorldState;
+        notice?: string;
+        expAwards?: ExpAwardResult[];
+        economy?: EconomyWorldState;
+      };
     }> = [];
     const now = Date.now();
 
@@ -2151,6 +2281,80 @@ export class RoomManager {
         }
       }
       if (tableDirty) this.markDirty();
+
+      // Tick Minigames (Petak Umpet, Tebak Gambar, & Balap Skuter kadaluarsa)
+      let minigamesUpdate:
+        | {
+            minigames: MinigameWorldState;
+            notice?: string;
+            expAwards?: ExpAwardResult[];
+            economy?: EconomyWorldState;
+          }
+        | undefined;
+
+      if (w.hideSeek?.active) {
+        if (w.hideSeek.phase === 'hiding' && now >= w.hideSeek.hideEndsAt) {
+          w.hideSeek.phase = 'seeking';
+          minigamesUpdate = {
+            minigames: cloneMinigames(w),
+            notice: `🔍 Waktu sembunyi habis! ${w.hideSeek.seekerNickname} mulai mencari!`,
+          };
+        } else if (w.hideSeek.phase === 'seeking' && now >= w.hideSeek.endsAt) {
+          w.hideSeek.active = false;
+          w.hideSeek.phase = 'ended';
+          w.hideSeek.winner = 'hiders';
+          const survivors = w.hideSeek.hiderIds.filter((id) => !w.hideSeek!.foundIds.includes(id));
+          const expAwards: ExpAwardResult[] = [];
+          for (const sid of survivors) {
+            const sp = room.get(sid);
+            if (!sp) continue;
+            const nextCoins = this.ensureSlotCoins(w, sp.avatar.slot) + 40;
+            w.economy.coins[sp.avatar.slot] = nextCoins;
+            sp.coins = nextCoins;
+            expAwards.push(this.awardExp(roomId, sp, 50));
+          }
+          this.markDirty();
+          minigamesUpdate = {
+            minigames: cloneMinigames(w),
+            notice: `🎉 Petak Umpet selesai! ${survivors.length} pemain yang bersembunyi MENANG! (+50 EXP, +40 🪙)`,
+            expAwards,
+            economy: cloneEconomyState(w.economy),
+          };
+        }
+      }
+
+      if (w.gartic?.active && now >= w.gartic.endsAt) {
+        const revealed = w.gartic.secretWord;
+        w.gartic.active = false;
+        w.gartic.lastRevealedWord = revealed;
+        w.gartic.feed.push({
+          id: `gf_${now}`,
+          nickname: 'Sistem',
+          text: `⏰ Waktu habis! Jawabannya adalah "${revealed.toUpperCase()}".`,
+          correct: false,
+          system: true,
+          timestamp: now,
+        });
+        if (w.gartic.feed.length > 18) w.gartic.feed.splice(0, w.gartic.feed.length - 18);
+        minigamesUpdate = {
+          minigames: cloneMinigames(w),
+          notice: `🎨 Waktu Tebak Gambar habis! Jawabannya: ${revealed.toUpperCase()}`,
+          expAwards: minigamesUpdate?.expAwards,
+          economy: minigamesUpdate?.economy,
+        };
+      }
+
+      for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+        const r = w.activeRaces[tk];
+        if (r && now - r.startedAt >= 600_000) {
+          delete w.activeRaces[tk];
+          if (!minigamesUpdate) {
+            minigamesUpdate = { minigames: cloneMinigames(w) };
+          } else {
+            minigamesUpdate.minigames = cloneMinigames(w);
+          }
+        }
+      }
 
       const vote = this.evaluateSleepCountdown(roomId);
       let morningSkip:
@@ -2223,6 +2427,7 @@ export class RoomManager {
         tableCleaned: tableDirty ? cloneCoLiving(w.coLiving) : undefined,
         morningSkip,
         evictedNightMarket: this.evictClosedNightMarket(roomId, w, room),
+        minigamesUpdate,
       });
     }
 
@@ -3560,7 +3765,18 @@ export class RoomManager {
 
   leaveRoom(
     socketId: string
-  ): { roomId: string; playerId: string; occupiedSlots: OccupiedSlotsMap; sleepVote: SleepVoteState } | null {
+  ): {
+    roomId: string;
+    playerId: string;
+    occupiedSlots: OccupiedSlotsMap;
+    sleepVote: SleepVoteState;
+    minigamesUpdated?: {
+      minigames: MinigameWorldState;
+      notice?: string;
+      expAwards?: ExpAwardResult[];
+      economy?: EconomyWorldState;
+    };
+  } | null {
     const roomId = this.socketToRoom.get(socketId);
     if (!roomId) return null;
 
@@ -3584,9 +3800,94 @@ export class RoomManager {
       if (room.size === 0) {
         this.rooms.delete(roomId);
         this.roomSlots.delete(roomId);
-        // Pertahankan this.worlds (coLiving, inventory, level/exp, jam game) agar persisten!
+        // Pertahankan this.worlds (coLiving, inventory, level/exp, jam game, raceLeaderboards) agar persisten!
         const w = this.worlds.get(roomId);
-        if (w) w.sleepCountdownEndsAt = null;
+        if (w) {
+          w.sleepCountdownEndsAt = null;
+          if (w.hideSeek?.active) {
+            w.hideSeek.active = false;
+            w.hideSeek.phase = 'ended';
+          }
+          if (w.gartic?.active) {
+            w.gartic.active = false;
+          }
+          w.activeRaces = {};
+        }
+      }
+    }
+
+    let minigamesUpdated:
+      | {
+          minigames: MinigameWorldState;
+          notice?: string;
+          expAwards?: ExpAwardResult[];
+          economy?: EconomyWorldState;
+        }
+      | undefined;
+
+    if (wLeft && room && room.size > 0) {
+      let mgDirty = false;
+      let notice: string | undefined;
+      const expAwards: ExpAwardResult[] = [];
+      let econChanged = false;
+
+      if (wLeft.hideSeek?.active) {
+        if (wLeft.hideSeek.seekerId === socketId) {
+          wLeft.hideSeek.active = false;
+          wLeft.hideSeek.phase = 'ended';
+          wLeft.hideSeek.winner = null;
+          mgDirty = true;
+          notice = '🙈 Petak Umpet dibatalkan karena Pencari meninggalkan ruangan.';
+        } else if (wLeft.hideSeek.hiderIds.includes(socketId)) {
+          wLeft.hideSeek.hiderIds = wLeft.hideSeek.hiderIds.filter((id) => id !== socketId);
+          wLeft.hideSeek.foundIds = wLeft.hideSeek.foundIds.filter((id) => id !== socketId);
+          mgDirty = true;
+          const remaining = wLeft.hideSeek.hiderIds.filter((id) => !wLeft.hideSeek!.foundIds.includes(id));
+          if (remaining.length === 0) {
+            wLeft.hideSeek.active = false;
+            wLeft.hideSeek.phase = 'ended';
+            wLeft.hideSeek.winner = 'seeker';
+            const seeker = room.get(wLeft.hideSeek.seekerId);
+            if (seeker) {
+              const nextCoins = this.ensureSlotCoins(wLeft, seeker.avatar.slot) + 40;
+              wLeft.economy.coins[seeker.avatar.slot] = nextCoins;
+              seeker.coins = nextCoins;
+              expAwards.push(this.awardExp(roomId, seeker, 50));
+              econChanged = true;
+            }
+            notice = `🎉 Petak Umpet selesai! Pencari ${wLeft.hideSeek.seekerNickname} MENANG!`;
+          }
+        }
+      }
+
+      if (wLeft.gartic?.active && wLeft.gartic.drawerId === socketId) {
+        const revealed = wLeft.gartic.secretWord;
+        wLeft.gartic.active = false;
+        wLeft.gartic.lastRevealedWord = revealed;
+        mgDirty = true;
+        notice = notice ?? `🎨 Penggambar keluar! Jawaban ronde tadi: ${revealed.toUpperCase()}.`;
+      }
+
+      for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+        const r = wLeft.activeRaces[tk];
+        if (!r) continue;
+        if (r.participantIds.includes(socketId)) {
+          r.participantIds = r.participantIds.filter((id) => id !== socketId);
+          const unfinished = r.participantIds.filter((id) => !r.finished.some((f) => f.playerId === id));
+          if (r.participantIds.length === 0 || unfinished.length === 0) {
+            delete wLeft.activeRaces[tk];
+          }
+          mgDirty = true;
+        }
+      }
+
+      if (mgDirty) {
+        minigamesUpdated = {
+          minigames: cloneMinigames(wLeft),
+          notice,
+          expAwards: expAwards.length > 0 ? expAwards : undefined,
+          economy: econChanged ? cloneEconomyState(wLeft.economy) : undefined,
+        };
       }
     }
 
@@ -3595,6 +3896,7 @@ export class RoomManager {
       playerId: socketId,
       occupiedSlots: this.getOccupiedSlots(roomId),
       sleepVote: this.evaluateSleepCountdown(roomId),
+      minigamesUpdated,
     };
   }
 
@@ -3619,6 +3921,14 @@ export class RoomManager {
     const player = this.getPlayer(socketId);
     if (!player) return null;
 
+    const wMove = this.ensureWorld(player.roomId);
+    const isFrozenSeeker =
+      Boolean(
+        wMove.hideSeek?.active &&
+          wMove.hideSeek.phase === 'hiding' &&
+          wMove.hideSeek.seekerId === player.id
+      );
+
     const wasSleeping = player.state === 'sleep';
     const isRooftop = player.zoneId === 'rooftop';
     const isStreet = player.zoneId === 'street';
@@ -3626,7 +3936,7 @@ export class RoomManager {
     const isForest = player.zoneId === 'forest';
     const isMarket = player.zoneId === 'night_market';
     const isCave = player.zoneId === 'crystal_cave';
-    if (Number.isFinite(x)) {
+    if (!isFrozenSeeker && Number.isFinite(x)) {
       player.x = roundCoord(
         isRooftop
           ? Math.max(1.5, Math.min(24.5, x))
@@ -3641,7 +3951,7 @@ export class RoomManager {
                   : Math.max(3.6, Math.min(44.8, x))
       );
     }
-    if (Number.isFinite(y)) {
+    if (!isFrozenSeeker && Number.isFinite(y)) {
       player.y = roundCoord(
         isRooftop
           ? Math.max(3.2, Math.min(20.5, y))
@@ -3660,10 +3970,10 @@ export class RoomManager {
       player.direction = direction;
     }
     if (VALID_STATES.has(state)) {
-      player.state = state;
-      if (state === 'sleep' && isValidSlot(sleepBedId)) {
+      player.state = isFrozenSeeker ? 'idle' : state;
+      if (player.state === 'sleep' && isValidSlot(sleepBedId)) {
         player.sleepBedId = sleepBedId;
-      } else if (state !== 'sleep') {
+      } else if (player.state !== 'sleep') {
         player.sleepBedId = null;
       }
     }
@@ -3676,10 +3986,12 @@ export class RoomManager {
         ? { gx: roundCoord(fishingBobber.gx), gy: roundCoord(fishingBobber.gy) }
         : null;
     if (typeof onScooter === 'boolean') {
+      const racingNow = this.isPlayerRacing(wMove, player.id);
       player.onScooter =
         onScooter &&
-        player.level >= 2 &&
+        (player.level >= 2 || racingNow) &&
         player.zoneId !== 'rooftop' &&
+        player.zoneId !== 'crystal_cave' &&
         player.state !== 'sleep' &&
         player.state !== 'swim';
     }
@@ -4845,6 +5157,581 @@ export class RoomManager {
       gx: Number.isFinite(gx) ? roundCoord(gx) : player.x,
       gy: Number.isFinite(gy) ? roundCoord(gy) : player.y,
       inventory: bag.map((it) => ({ ...it })),
+    };
+  }
+
+  // =========================================================================
+  // 4 MINI-GAME MULTIPLAYER: PETAK UMPET, TEBAK GAMBAR, BAND JAM, & BALAP SKUTER
+  // =========================================================================
+  startHideSeek(
+    socketId: string,
+    area: HideSeekArea,
+    durationSec: 120 | 180
+  ):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        minigames: MinigameWorldState;
+        relocated: Array<{ player: PlayerState; fromZoneId: WorldZoneId }>;
+        notice: string;
+      }
+    | null {
+    const starter = this.getPlayer(socketId);
+    if (!starter) return null;
+    const room = this.rooms.get(starter.roomId);
+    if (!room || room.size < 2) {
+      return { ok: false, message: 'Butuh minimal 2 pemain online untuk memulai Petak Umpet!' };
+    }
+    const w = this.ensureWorld(starter.roomId);
+    if (w.hideSeek?.active) {
+      return { ok: false, message: 'Petak Umpet sedang berlangsung! Tunggu selesai atau hentikan dulu.' };
+    }
+
+    const safeArea: HideSeekArea = area === 'all' ? 'all' : 'apartment';
+    const safeDur: 120 | 180 = durationSec === 180 ? 180 : 120;
+    const allPlayers = Array.from(room.values());
+    const seeker = allPlayers[Math.floor(Math.random() * allPlayers.length)];
+    const hiders = allPlayers.filter((p) => p.id !== seeker.id);
+
+    const relocated: Array<{ player: PlayerState; fromZoneId: WorldZoneId }> = [];
+    // Pindahkan Seeker ke tengah Lounge agar adil saat blindfold 15 detik, dan jika area 'apartment', tarik semua pemain ke apartemen!
+    const seekerFrom = seeker.zoneId;
+    seeker.zoneId = 'apartment';
+    seeker.x = 23.0;
+    seeker.y = 14.8;
+    seeker.direction = 'down_right';
+    seeker.state = 'idle';
+    seeker.seatId = null;
+    seeker.sleepBedId = null;
+    seeker.onScooter = false;
+    relocated.push({ player: seeker, fromZoneId: seekerFrom });
+
+    if (safeArea === 'apartment') {
+      hiders.forEach((h, idx) => {
+        if (h.zoneId !== 'apartment') {
+          const from = h.zoneId;
+          h.zoneId = 'apartment';
+          h.x = roundCoord(21.4 + (idx % 4) * 1.1);
+          h.y = roundCoord(17.4 + Math.floor(idx / 4) * 0.9);
+          h.direction = 'down_left';
+          h.state = 'idle';
+          h.seatId = null;
+          h.sleepBedId = null;
+          h.onScooter = false;
+          relocated.push({ player: h, fromZoneId: from });
+        }
+      });
+    }
+
+    const now = Date.now();
+    const hideEndsAt = now + 15_000;
+    w.hideSeek = {
+      active: true,
+      phase: 'hiding',
+      area: safeArea,
+      durationSec: safeDur,
+      startedByPlayerId: starter.id,
+      startedByNickname: starter.nickname,
+      seekerId: seeker.id,
+      seekerNickname: seeker.nickname,
+      hiderIds: hiders.map((h) => h.id),
+      foundIds: [],
+      startedAt: now,
+      hideEndsAt,
+      endsAt: hideEndsAt + safeDur * 1000,
+      winner: null,
+    };
+
+    const areaLabel = safeArea === 'all' ? 'Seluruh Zona' : 'Apartemen Saja';
+    return {
+      ok: true,
+      roomId: starter.roomId,
+      minigames: cloneMinigames(w),
+      relocated,
+      notice: `🙈 PETAK UMPET DIMULAI (${areaLabel})! Pencari: ${seeker.nickname} — Cepat sembunyi (15 detik)!`,
+    };
+  }
+
+  catchHideSeekPlayer(
+    socketId: string,
+    targetPlayerId: string
+  ): {
+    roomId: string;
+    seeker: PlayerState;
+    target: PlayerState;
+    gameEnded: boolean;
+    minigames: MinigameWorldState;
+    notice: string;
+    expAward?: ExpAwardResult;
+    economy?: EconomyWorldState;
+  } | null {
+    const seeker = this.getPlayer(socketId);
+    if (!seeker) return null;
+    const w = this.ensureWorld(seeker.roomId);
+    const hs = w.hideSeek;
+    if (!hs || !hs.active || hs.phase !== 'seeking' || hs.seekerId !== seeker.id) return null;
+    if (!hs.hiderIds.includes(targetPlayerId) || hs.foundIds.includes(targetPlayerId)) return null;
+
+    const target = this.getRoomPlayer(seeker.roomId, targetPlayerId);
+    if (!target || target.zoneId !== seeker.zoneId) return null;
+    if (Math.hypot(target.x - seeker.x, target.y - seeker.y) > 3.2) return null;
+
+    hs.foundIds.push(target.id);
+    const remaining = hs.hiderIds.filter((id) => !hs.foundIds.includes(id));
+
+    if (remaining.length === 0) {
+      hs.active = false;
+      hs.phase = 'ended';
+      hs.winner = 'seeker';
+      const nextCoins = this.ensureSlotCoins(w, seeker.avatar.slot) + 40;
+      w.economy.coins[seeker.avatar.slot] = nextCoins;
+      seeker.coins = nextCoins;
+      const expAward = this.awardExp(seeker.roomId, seeker, 50);
+      this.markDirty();
+      return {
+        roomId: seeker.roomId,
+        seeker,
+        target,
+        gameEnded: true,
+        minigames: cloneMinigames(w),
+        notice: `🎉 ${seeker.nickname} menangkap ${target.nickname}! SEMUA TERTANGKAP — Pencari MENANG (+50 EXP, +40 🪙)!`,
+        expAward,
+        economy: cloneEconomyState(w.economy),
+      };
+    }
+
+    return {
+      roomId: seeker.roomId,
+      seeker,
+      target,
+      gameEnded: false,
+      minigames: cloneMinigames(w),
+      notice: `👀 ${target.nickname} tertangkap oleh ${seeker.nickname}! Tersisa ${remaining.length} bersembunyi.`,
+    };
+  }
+
+  stopHideSeek(
+    socketId: string
+  ): { ok: false; message: string } | { ok: true; roomId: string; minigames: MinigameWorldState; notice: string } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const w = this.ensureWorld(player.roomId);
+    if (!w.hideSeek?.active) return null;
+    if (w.hideSeek.startedByPlayerId !== player.id && player.avatar.slot !== 'ilkom_1') {
+      return { ok: false, message: 'Hanya pemulai game atau Admin [ILKOM 1] yang dapat menghentikan Petak Umpet.' };
+    }
+    w.hideSeek.active = false;
+    w.hideSeek.phase = 'ended';
+    w.hideSeek.winner = null;
+    return {
+      ok: true,
+      roomId: player.roomId,
+      minigames: cloneMinigames(w),
+      notice: `⏹️ Petak Umpet dihentikan oleh ${player.nickname}.`,
+    };
+  }
+
+  startGarticRound(
+    socketId: string
+  ):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        drawerId: string;
+        secretWord: string;
+        category: string;
+        roundId: string;
+        whiteboardGrid: string;
+        minigames: MinigameWorldState;
+        notice: string;
+      }
+    | null {
+    const caller = this.getPlayer(socketId);
+    if (!caller) return null;
+    const room = this.rooms.get(caller.roomId);
+    if (!room || room.size < 2) {
+      return { ok: false, message: 'Butuh minimal 2 pemain online untuk main Tebak Gambar!' };
+    }
+    const w = this.ensureWorld(caller.roomId);
+    const players = Array.from(room.values());
+    const nextCursor = w.gartic ? (w.gartic.drawerCursor + 1) % players.length : 0;
+    const drawer = players[nextCursor] ?? caller;
+
+    const entry = GARTIC_WORD_BANK[Math.floor(Math.random() * GARTIC_WORD_BANK.length)];
+    const now = Date.now();
+    const roundId = `gr_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+
+    // Bersihkan papan tulis untuk ronde baru
+    w.whiteboardHistory = [];
+    w.social.whiteboardGrid = createEmptyWhiteboard();
+
+    w.gartic = {
+      active: true,
+      roundId,
+      drawerId: drawer.id,
+      drawerNickname: drawer.nickname,
+      maskedWord: maskSecretWord(entry.word),
+      wordLength: entry.word.replace(/\s/g, '').length,
+      category: entry.category,
+      endsAt: now + 60_000,
+      guessedPlayerIds: [],
+      lastRevealedWord: null,
+      feed: [
+        {
+          id: `gf_start_${now}`,
+          nickname: 'Sistem',
+          text: `🎨 Ronde baru! ${drawer.nickname} menggambar (${entry.category}, ${entry.word.replace(/\s/g, '').length} huruf).`,
+          correct: false,
+          system: true,
+          timestamp: now,
+        },
+      ],
+      secretWord: entry.word,
+      drawerCursor: nextCursor,
+    };
+    this.markDirty();
+
+    return {
+      ok: true,
+      roomId: caller.roomId,
+      drawerId: drawer.id,
+      secretWord: entry.word,
+      category: entry.category,
+      roundId,
+      whiteboardGrid: w.social.whiteboardGrid,
+      minigames: cloneMinigames(w),
+      notice: `🎨 Tebak Gambar dimulai! ${drawer.nickname} sedang menggambar (60 detik)!`,
+    };
+  }
+
+  submitGarticGuess(
+    socketId: string,
+    rawText: string,
+    fromChat = false
+  ):
+    | {
+        matched: true;
+        roomId: string;
+        guesser: PlayerState;
+        roundEnded: boolean;
+        minigames: MinigameWorldState;
+        notice: string;
+        expAwards: ExpAwardResult[];
+        economy: EconomyWorldState;
+      }
+    | {
+        matched: false;
+        roomId: string;
+        minigames: MinigameWorldState;
+      }
+    | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const w = this.ensureWorld(player.roomId);
+    const g = w.gartic;
+    if (!g || !g.active) return null;
+
+    const clean = typeof rawText === 'string' ? rawText.trim().replace(/\s+/g, ' ').slice(0, 64) : '';
+    if (!clean) return null;
+
+    const normGuess = normalizeGuessText(clean);
+    const normSecret = normalizeGuessText(g.secretWord);
+
+    // Jangan biarkan penggambar membocorkan kata rahasia lewat chat
+    if (player.id === g.drawerId) {
+      if (fromChat && normGuess.includes(normSecret) && normSecret.length >= 2) {
+        return { matched: false, roomId: player.roomId, minigames: cloneMinigames(w) };
+      }
+      return null;
+    }
+
+    // Jika pemain sudah menebak benar sebelumnya & mengirim jawaban lagi di chat, tahan agar tidak bocor
+    if (g.guessedPlayerIds.includes(player.id)) {
+      if (normGuess === normSecret) {
+        return { matched: false, roomId: player.roomId, minigames: cloneMinigames(w) };
+      }
+      return null;
+    }
+
+    const now = Date.now();
+    if (normGuess === normSecret) {
+      const isFirstCorrect = g.guessedPlayerIds.length === 0;
+      g.guessedPlayerIds.push(player.id);
+
+      const nextCoins = this.ensureSlotCoins(w, player.avatar.slot) + 20;
+      w.economy.coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      const expAwards: ExpAwardResult[] = [this.awardExp(player.roomId, player, 25)];
+
+      if (isFirstCorrect) {
+        const drawer = this.getRoomPlayer(player.roomId, g.drawerId);
+        if (drawer) {
+          expAwards.push(this.awardExp(player.roomId, drawer, 10));
+        }
+      }
+
+      g.feed.push({
+        id: `gf_${now}_${Math.random().toString(36).slice(2, 5)}`,
+        nickname: player.nickname,
+        text: `🎉 ${player.nickname} berhasil menebak dengan benar! (+25 EXP, +20 🪙)`,
+        correct: true,
+        timestamp: now,
+      });
+      if (g.feed.length > 18) g.feed.splice(0, g.feed.length - 18);
+
+      const room = this.rooms.get(player.roomId);
+      const nonDrawers = room ? Array.from(room.values()).filter((p) => p.id !== g.drawerId) : [];
+      const roundEnded = nonDrawers.length > 0 && nonDrawers.every((p) => g.guessedPlayerIds.includes(p.id));
+      if (roundEnded) {
+        g.active = false;
+        g.lastRevealedWord = g.secretWord;
+        g.feed.push({
+          id: `gf_end_${now}`,
+          nickname: 'Sistem',
+          text: `🏆 Semua menebak benar! Kata rahasia: "${g.secretWord.toUpperCase()}".`,
+          correct: true,
+          system: true,
+          timestamp: now,
+        });
+      }
+
+      this.markDirty();
+      return {
+        matched: true,
+        roomId: player.roomId,
+        guesser: player,
+        roundEnded,
+        minigames: cloneMinigames(w),
+        notice: `🎉 ${player.nickname} berhasil menebak dengan benar! (+25 EXP, +20 🪙)`,
+        expAwards,
+        economy: cloneEconomyState(w.economy),
+      };
+    }
+
+    // Jika dari Mini Chat dan salah -> kembalikan null agar tetap tampil sebagai balon chat normal!
+    if (fromChat) return null;
+
+    g.feed.push({
+      id: `gf_${now}_${Math.random().toString(36).slice(2, 5)}`,
+      nickname: player.nickname,
+      text: clean,
+      correct: false,
+      timestamp: now,
+    });
+    if (g.feed.length > 18) g.feed.splice(0, g.feed.length - 18);
+    return {
+      matched: false,
+      roomId: player.roomId,
+      minigames: cloneMinigames(w),
+    };
+  }
+
+  stopGartic(
+    socketId: string
+  ): { roomId: string; minigames: MinigameWorldState; notice: string } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const w = this.ensureWorld(player.roomId);
+    if (!w.gartic?.active) return null;
+    if (w.gartic.drawerId !== player.id && player.avatar.slot !== 'ilkom_1') return null;
+    const revealed = w.gartic.secretWord;
+    w.gartic.active = false;
+    w.gartic.lastRevealedWord = revealed;
+    return {
+      roomId: player.roomId,
+      minigames: cloneMinigames(w),
+      notice: `⏹️ Tebak Gambar dihentikan oleh ${player.nickname} (Kata: ${revealed.toUpperCase()}).`,
+    };
+  }
+
+  startRace(
+    socketId: string,
+    trackId: RaceTrackId,
+    mode: 'solo' | 'multi'
+  ):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        trackId: RaceTrackId;
+        race: ActiveRaceState;
+        participants: PlayerState[];
+        minigames: MinigameWorldState;
+        notice: string;
+      }
+    | null {
+    const starter = this.getPlayer(socketId);
+    if (!starter || (trackId !== 'street' && trackId !== 'beach')) return null;
+    if (starter.zoneId !== trackId) {
+      return { ok: false, message: 'Kamu harus berada di zona sirkuit untuk memulai balap!' };
+    }
+    const w = this.ensureWorld(starter.roomId);
+    const spot = RACE_START_SPOTS[trackId];
+    const room = this.rooms.get(starter.roomId);
+    if (!room) return null;
+
+    const racers: PlayerState[] = [starter];
+    if (mode === 'multi') {
+      for (const p of room.values()) {
+        if (p.id === starter.id || p.zoneId !== trackId) continue;
+        if (Math.hypot(p.x - spot.gx, p.y - spot.gy) <= 6.5) {
+          racers.push(p);
+        }
+      }
+    }
+
+    const now = Date.now();
+    const countdownEndsAt = now + 3200;
+    const raceId = `rc_${trackId}_${now.toString(36)}`;
+
+    racers.forEach((p, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      p.x = roundCoord(spot.gx - row * 0.9);
+      p.y = roundCoord(spot.gy + (col === 0 ? -0.45 : 0.45));
+      p.direction = spot.direction;
+      p.state = 'scooter';
+      p.seatId = null;
+      p.sleepBedId = null;
+      p.fishingBobber = null;
+      p.onScooter = true; // Auto-pinjam skuter balap walau Lv. 1!
+      p.lastUpdated = now;
+    });
+
+    const race: ActiveRaceState = {
+      raceId,
+      trackId,
+      mode,
+      startedByNickname: starter.nickname,
+      participantIds: racers.map((r) => r.id),
+      countdownEndsAt,
+      startedAt: countdownEndsAt,
+      finished: [],
+    };
+    w.activeRaces[trackId] = race;
+
+    const trackName = trackId === 'street' ? 'Sirkuit Jalan Kompleks' : 'Sirkuit Pesisir Pantai';
+    const modeLabel = mode === 'multi' && racers.length > 1 ? `Balap Bareng (${racers.length} pembalap)` : 'Solo Time-Trial';
+    return {
+      ok: true,
+      roomId: starter.roomId,
+      trackId,
+      race,
+      participants: racers,
+      minigames: cloneMinigames(w),
+      notice: `🏁 ${modeLabel} dimulai di ${trackName}! Siap-siap 3-2-1-GO!`,
+    };
+  }
+
+  finishRace(
+    socketId: string,
+    trackId: RaceTrackId,
+    raceId: string,
+    rawTimeMs: number
+  ): {
+    roomId: string;
+    player: PlayerState;
+    trackId: RaceTrackId;
+    timeMs: number;
+    madeTop5: boolean;
+    minigames: MinigameWorldState;
+    expAward: ExpAwardResult;
+    economy: EconomyWorldState;
+    notice: string;
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player || (trackId !== 'street' && trackId !== 'beach')) return null;
+    const w = this.ensureWorld(player.roomId);
+    const race = w.activeRaces[trackId];
+    if (!race || race.raceId !== raceId || !race.participantIds.includes(player.id)) return null;
+    if (race.finished.some((f) => f.playerId === player.id)) return null;
+
+    const now = Date.now();
+    const serverElapsed = Math.max(4000, now - race.startedAt);
+    const timeMs =
+      Number.isFinite(rawTimeMs) && rawTimeMs >= 4000 && rawTimeMs <= 600_000
+        ? Math.max(Math.round(rawTimeMs), Math.round(serverElapsed * 0.7))
+        : serverElapsed;
+
+    race.finished.push({
+      playerId: player.id,
+      nickname: player.nickname,
+      timeMs,
+    });
+
+    const lb = w.raceLeaderboards[trackId];
+    const newEntry: RaceLeaderboardEntry = {
+      nickname: player.nickname,
+      slot: player.avatar.slot,
+      timeMs,
+      recordedAt: now,
+    };
+    const merged = [...lb, newEntry].sort((a, b) => a.timeMs - b.timeMs).slice(0, 5);
+    const madeTop5 = merged.includes(newEntry);
+    w.raceLeaderboards[trackId] = merged;
+
+    // Jika seluruh pembalap selesai, bersihkan activeRace
+    if (race.participantIds.every((id) => race.finished.some((f) => f.playerId === id))) {
+      delete w.activeRaces[trackId];
+    }
+
+    // Jika pemain belum Lv. 2, kembalikan skuter pinjaman saat finish
+    if (player.level < 2) {
+      player.onScooter = false;
+      player.state = 'idle';
+    }
+
+    const coinReward = madeTop5 ? 50 : 30;
+    const nextCoins = this.ensureSlotCoins(w, player.avatar.slot) + coinReward;
+    w.economy.coins[player.avatar.slot] = nextCoins;
+    player.coins = nextCoins;
+    const expAward = this.awardExp(player.roomId, player, 35);
+    this.markDirty();
+
+    const formatted = formatRaceTimeServer(timeMs);
+    const trackLabel = trackId === 'street' ? 'Jalan Kompleks' : 'Pantai';
+    return {
+      roomId: player.roomId,
+      player,
+      trackId,
+      timeMs,
+      madeTop5,
+      minigames: cloneMinigames(w),
+      expAward,
+      economy: cloneEconomyState(w.economy),
+      notice: madeTop5
+        ? `🏆 REKOR TOP 5! ${player.nickname} finish Sirkuit ${trackLabel} dalam ${formatted}! (+35 EXP, +${coinReward} 🪙)`
+        : `🏁 ${player.nickname} finish Sirkuit ${trackLabel} dalam ${formatted}! (+35 EXP, +${coinReward} 🪙)`,
+    };
+  }
+
+  cancelRace(
+    socketId: string,
+    trackId: RaceTrackId
+  ): { roomId: string; player: PlayerState; minigames: MinigameWorldState } | null {
+    const player = this.getPlayer(socketId);
+    if (!player || (trackId !== 'street' && trackId !== 'beach')) return null;
+    const w = this.ensureWorld(player.roomId);
+    const race = w.activeRaces[trackId];
+    if (!race || !race.participantIds.includes(player.id)) return null;
+
+    race.participantIds = race.participantIds.filter((id) => id !== player.id);
+    if (
+      race.participantIds.length === 0 ||
+      race.participantIds.every((id) => race.finished.some((f) => f.playerId === id))
+    ) {
+      delete w.activeRaces[trackId];
+    }
+    if (player.level < 2) {
+      player.onScooter = false;
+      player.state = 'idle';
+    }
+    return {
+      roomId: player.roomId,
+      player,
+      minigames: cloneMinigames(w),
     };
   }
 

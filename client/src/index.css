@@ -3900,3 +3900,472 @@ a,
 .ringtoss-legend .lg-jackpot { color: #fde047; }
 .ringtoss-legend .lg-hit { color: #86efac; }
 .ringtoss-legend .lg-near { color: #7dd3fc; }
+
+/* Toast & Banner anti-clipping */
+.hud-banner.toast-banner {
+  white-space: normal;
+  text-align: center;
+  max-width: min(440px, 84vw);
+  line-height: 1.32;
+}
+
+/* =========================================================================
+   4 MINI-GAME MULTIPLAYER (PETAK UMPET, TEBAK GAMBAR, BAND JAM, BALAP SKUTER)
+   ========================================================================= */
+.hideseek-banner {
+  pointer-events: auto;
+  border-color: #facc15 !important;
+  gap: 6px;
+}
+
+.hs-role-chip {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.22);
+  color: #fef08a;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.race-banner {
+  pointer-events: auto;
+  border-color: #38bdf8 !important;
+  gap: 7px;
+}
+
+.nametag-caught-badge {
+  font-size: 11px;
+  margin-left: 2px;
+}
+
+/* Layar Gelap 15 Detik Khusus Pencari Petak Umpet */
+.hideseek-blindfold-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: rgba(8, 10, 22, 0.86);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  padding: 16px;
+}
+
+.hideseek-blindfold-card {
+  text-align: center;
+  padding: 18px 24px;
+  border-radius: 14px;
+  background: rgba(24, 20, 38, 0.96);
+  border: 2px solid #facc15;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+  max-width: 340px;
+}
+
+.hideseek-blindfold-icon {
+  font-size: 38px;
+  line-height: 1;
+}
+
+.hideseek-blindfold-card h2 {
+  margin: 8px 0 4px;
+  font-size: 18px;
+  color: #fde047;
+}
+
+.hideseek-blindfold-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.hideseek-blindfold-timer {
+  margin-top: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 38px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 0 16px rgba(250, 204, 21, 0.65);
+}
+
+/* Hitung Mundur 3-2-1-GO! Balap Skuter */
+.race-countdown-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.race-countdown-splash span {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: clamp(46px, 9vw, 84px);
+  font-weight: 900;
+  color: #fef08a;
+  text-shadow: 0 4px 0 #1b1624, 0 0 24px rgba(250, 204, 21, 0.8);
+  animation: popIn 0.2s ease-out;
+}
+
+/* Modal Petak Umpet & Balap Skuter */
+.minigame-setup-stack,
+.minigame-status-box,
+.race-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.minigame-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mg-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.mg-pill.accent {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.6);
+  color: #fef08a;
+}
+
+.mg-info-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+
+.mg-hint-card {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-muted);
+}
+
+.mg-winner-banner {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(74, 222, 128, 0.14);
+  border: 1.5px solid rgba(74, 222, 128, 0.45);
+  font-size: 12px;
+  color: #bbf7d0;
+}
+
+.mg-warn-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  font-size: 11.5px;
+  color: #fecaca;
+}
+
+/* Leaderboard Top 5 Balap Skuter */
+.race-lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.race-lb-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.race-lb-rank {
+  font-size: 14px;
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.race-lb-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.race-lb-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #fde047;
+  flex-shrink: 0;
+}
+
+/* Mode Tebak Gambar (Gartic Mini) di WhiteboardModal */
+.wb-mode-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gartic-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1.5px solid rgba(244, 114, 182, 0.4);
+}
+
+.gartic-bar-top,
+.gartic-word-row,
+.gartic-idle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.gartic-timer {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+}
+
+.gartic-timer.urgent {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fecaca;
+}
+
+.gartic-secret-pill {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(74, 222, 128, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+  font-size: 12px;
+}
+
+.gartic-mask-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(254, 240, 138, 0.12);
+  border: 1px solid rgba(254, 240, 138, 0.4);
+  color: #fef08a;
+}
+
+.gartic-mask-pill code {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.wb-canvas-wrap.readonly {
+  position: relative;
+}
+
+.wb-canvas-wrap.readonly .wb-canvas {
+  cursor: default;
+}
+
+.wb-readonly-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.gartic-guess-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gartic-feed {
+  max-height: 92px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(10, 12, 24, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+}
+
+.gartic-feed-empty {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.gartic-feed-item {
+  line-height: 1.3;
+  color: var(--text-main);
+}
+
+.gartic-feed-item.system {
+  color: #93c5fd;
+  font-weight: 700;
+}
+
+.gartic-feed-item.correct {
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(74, 222, 128, 0.18);
+  color: #86efac;
+  font-weight: 800;
+}
+
+.gartic-guess-form {
+  display: flex;
+  gap: 6px;
+}
+
+.gartic-guess-form .ui-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Bar Tuts Musik Band (8 Pad Multi-Touch + PC 1-8 — Zero Overlap 6-Zone HUD) */
+.band-key-bar {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  background: rgba(17, 14, 28, 0.94);
+  border: 2px solid var(--band-accent, #f472b6);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  max-width: min(520px, calc(100vw - 24px));
+}
+
+.band-key-bar.mobile {
+  max-width: min(360px, calc(100vw - 210px));
+  padding: 5px 6px;
+  gap: 4px;
+}
+
+.band-key-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.band-inst-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #f8fafc;
+}
+
+.band-inst-label small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.band-stand-btn {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.band-pad-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.band-key-bar.mobile .band-pad-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.band-pad-btn {
+  position: relative;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  color: #ffffff;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  user-select: none;
+  padding: 2px;
+  transition: transform 0.06s ease, background 0.08s ease;
+}
+
+.band-key-bar.mobile .band-pad-btn {
+  min-width: 34px;
+  height: 36px;
+}
+
+.band-pad-btn:active,
+.band-pad-btn.pressed {
+  transform: translateY(2px) scale(0.95);
+  background: var(--band-accent, #f472b6);
+  color: #161122;
+  border-color: #ffffff;
+}
+
+.band-pad-kbd {
+  font-size: 9px;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.band-pad-note {
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+@media (max-height: 450px) {
+  .gartic-feed {
+    max-height: 62px;
+  }
+  .wb-canvas {
+    max-height: 34dvh;
+  }
+}

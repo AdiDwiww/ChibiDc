@@ -144,6 +144,74 @@ interface SpecialZonesState {
   adminForceNightMarketOpen: boolean;
 }
 
+type BandInstrumentId = 'guitar' | 'keyboard' | 'drums' | 'bass' | 'maracas';
+type HideSeekArea = 'apartment' | 'all';
+type HideSeekPhase = 'hiding' | 'seeking' | 'ended';
+interface HideSeekState {
+  active: boolean;
+  phase: HideSeekPhase;
+  area: HideSeekArea;
+  durationSec: 120 | 180;
+  startedByPlayerId: string;
+  startedByNickname: string;
+  seekerId: string;
+  seekerNickname: string;
+  hiderIds: string[];
+  foundIds: string[];
+  startedAt: number;
+  hideEndsAt: number;
+  endsAt: number;
+  winner?: 'seeker' | 'hiders' | null;
+}
+interface GarticFeedEntry {
+  id: string;
+  nickname: string;
+  text: string;
+  correct: boolean;
+  system?: boolean;
+  timestamp: number;
+}
+interface GarticState {
+  active: boolean;
+  roundId: string;
+  drawerId: string;
+  drawerNickname: string;
+  maskedWord: string;
+  wordLength: number;
+  category: string;
+  endsAt: number;
+  guessedPlayerIds: string[];
+  lastRevealedWord?: string | null;
+  feed: GarticFeedEntry[];
+}
+interface GarticRuntime extends GarticState {
+  secretWord: string;
+  drawerCursor: number;
+}
+type RaceTrackId = 'street' | 'beach';
+interface RaceLeaderboardEntry {
+  nickname: string;
+  slot: SlotId;
+  timeMs: number;
+  recordedAt: number;
+}
+interface ActiveRaceState {
+  raceId: string;
+  trackId: RaceTrackId;
+  mode: 'solo' | 'multi';
+  startedByNickname: string;
+  participantIds: string[];
+  countdownEndsAt: number;
+  startedAt: number;
+  finished: Array<{ playerId: string; nickname: string; timeMs: number }>;
+}
+interface MinigameWorldState {
+  hideSeek: HideSeekState | null;
+  gartic: GarticState | null;
+  activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>>;
+  raceLeaderboards: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+}
+
 interface InventoryItem {
   itemId: ItemId;
   qty: number;
@@ -284,6 +352,7 @@ interface WorkerWorldState {
   economy?: EconomyWorldState;
   nature?: NatureWorldState;
   special?: SpecialZonesState;
+  raceLeaderboards?: Record<RaceTrackId, RaceLeaderboardEntry[]>;
   lastStapleRestockAt: number;
   gameDay: number;
   gameMinutes: number;
@@ -298,6 +367,7 @@ interface WorkerWorldState {
 type CharacterState =
   | 'idle'
   | 'walk'
+  | 'scooter'
   | 'swim'
   | 'sleep'
   | 'mode_chat'
@@ -412,6 +482,7 @@ const VALID_DIRECTIONS = new Set<Direction>(['down_left', 'down_right', 'up_left
 const VALID_STATES = new Set<CharacterState>([
   'idle',
   'walk',
+  'scooter',
   'swim',
   'sleep',
   'mode_chat',
@@ -429,6 +500,43 @@ const VALID_STATES = new Set<CharacterState>([
   'interact_geografi',
   'interact_bahasa_inggris',
 ]);
+const VALID_BAND_INSTRUMENTS = new Set<BandInstrumentId>(['guitar', 'keyboard', 'drums', 'bass', 'maracas']);
+const RACE_START_SPOTS: Record<RaceTrackId, { gx: number; gy: number; direction: Direction }> = {
+  street: { gx: 18.0, gy: 15.2, direction: 'down_right' },
+  beach: { gx: 14.4, gy: 8.6, direction: 'down_right' },
+};
+const GARTIC_WORD_BANK: Array<{ word: string; category: string }> = [
+  { word: 'payung', category: 'Benda' }, { word: 'gitar', category: 'Benda' }, { word: 'sepeda', category: 'Benda' }, { word: 'kamera', category: 'Benda' },
+  { word: 'lampu', category: 'Benda' }, { word: 'kacamata', category: 'Benda' }, { word: 'jam tangan', category: 'Benda' }, { word: 'bantal', category: 'Benda' },
+  { word: 'skuter', category: 'Benda' }, { word: 'kipas angin', category: 'Benda' }, { word: 'ransel', category: 'Benda' }, { word: 'headphone', category: 'Benda' },
+  { word: 'lentera', category: 'Benda' }, { word: 'kompas', category: 'Benda' }, { word: 'teropong', category: 'Benda' }, { word: 'kulkas', category: 'Benda' },
+  { word: 'kucing', category: 'Hewan' }, { word: 'ayam', category: 'Hewan' }, { word: 'gajah', category: 'Hewan' }, { word: 'jerapah', category: 'Hewan' },
+  { word: 'penguin', category: 'Hewan' }, { word: 'kepiting', category: 'Hewan' }, { word: 'gurita', category: 'Hewan' }, { word: 'kupu kupu', category: 'Hewan' },
+  { word: 'panda', category: 'Hewan' }, { word: 'bebek', category: 'Hewan' }, { word: 'lumba lumba', category: 'Hewan' }, { word: 'komodo', category: 'Hewan' },
+  { word: 'kelinci', category: 'Hewan' }, { word: 'burung hantu', category: 'Hewan' }, { word: 'ikan paus', category: 'Hewan' }, { word: 'kura kura', category: 'Hewan' },
+  { word: 'nasi goreng', category: 'Makanan' }, { word: 'sate ayam', category: 'Makanan' }, { word: 'bakso', category: 'Makanan' }, { word: 'rendang', category: 'Makanan' },
+  { word: 'martabak', category: 'Makanan' }, { word: 'mie ayam', category: 'Makanan' }, { word: 'klepon', category: 'Makanan' }, { word: 'pisang goreng', category: 'Makanan' },
+  { word: 'es cendol', category: 'Makanan' }, { word: 'pempek', category: 'Makanan' }, { word: 'soto ayam', category: 'Makanan' }, { word: 'kerupuk', category: 'Makanan' },
+  { word: 'tempe', category: 'Makanan' }, { word: 'jagung bakar', category: 'Makanan' }, { word: 'es krim', category: 'Makanan' }, { word: 'ramen', category: 'Makanan' },
+  { word: 'skripsi', category: 'Kampus & IT' }, { word: 'laptop', category: 'Kampus & IT' }, { word: 'mikroskop', category: 'Kampus & IT' }, { word: 'stetoskop', category: 'Kampus & IT' },
+  { word: 'globe', category: 'Kampus & IT' }, { word: 'toga wisuda', category: 'Kampus & IT' }, { word: 'keyboard', category: 'Kampus & IT' }, { word: 'server', category: 'Kampus & IT' },
+  { word: 'wifi', category: 'Kampus & IT' }, { word: 'robot', category: 'Kampus & IT' }, { word: 'bug kode', category: 'Kampus & IT' }, { word: 'papan tulis', category: 'Kampus & IT' },
+  { word: 'tabung reaksi', category: 'Kampus & IT' }, { word: 'kopi begadang', category: 'Kampus & IT' }, { word: 'deadline', category: 'Kampus & IT' }, { word: 'presentasi', category: 'Kampus & IT' },
+];
+function normalizeGuessText(raw: string): string {
+  return raw.toLowerCase().trim().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ');
+}
+function maskSecretWord(word: string): string {
+  return word.split('').map((ch) => (ch === ' ' ? '  ' : '_')).join(' ');
+}
+function formatRaceTimeWorker(ms: number): string {
+  const safe = Math.max(0, Math.round(ms));
+  const mins = Math.floor(safe / 60000);
+  const secs = Math.floor((safe % 60000) / 1000);
+  const cs = Math.floor((safe % 1000) / 10);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
 const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
 const VALID_SOCIAL_KINDS = new Set<SocialActionKind>([
   'highfive',
@@ -930,6 +1038,116 @@ export class HangoutRoom extends DurableObject<Env> {
   private clawSessions = new Map<string, { playerId: string; expiresAt: number }>();
   private ringTossSessions = new Map<string, { playerId: string; expiresAt: number }>();
   private fireflyCooldown = new Map<string, number>();
+  private hideSeek: HideSeekState | null = null;
+  private gartic: GarticRuntime | null = null;
+  private activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>> = {};
+
+  private getRaceLeaderboards(w: WorkerWorldState): Record<RaceTrackId, RaceLeaderboardEntry[]> {
+    if (!w.raceLeaderboards) w.raceLeaderboards = { street: [], beach: [] };
+    if (!Array.isArray(w.raceLeaderboards.street)) w.raceLeaderboards.street = [];
+    if (!Array.isArray(w.raceLeaderboards.beach)) w.raceLeaderboards.beach = [];
+    return w.raceLeaderboards;
+  }
+
+  private getPublicMinigames(w: WorkerWorldState): MinigameWorldState {
+    const lb = this.getRaceLeaderboards(w);
+    const garticPub: GarticState | null = this.gartic
+      ? {
+          active: this.gartic.active,
+          roundId: this.gartic.roundId,
+          drawerId: this.gartic.drawerId,
+          drawerNickname: this.gartic.drawerNickname,
+          maskedWord: this.gartic.maskedWord,
+          wordLength: this.gartic.wordLength,
+          category: this.gartic.category,
+          endsAt: this.gartic.endsAt,
+          guessedPlayerIds: [...this.gartic.guessedPlayerIds],
+          lastRevealedWord: this.gartic.lastRevealedWord,
+          feed: this.gartic.feed.map((f) => ({ ...f })),
+        }
+      : null;
+    const activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>> = {};
+    for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+      const r = this.activeRaces[tk];
+      if (r) activeRaces[tk] = { ...r, participantIds: [...r.participantIds], finished: r.finished.map((f) => ({ ...f })) };
+    }
+    return {
+      hideSeek: this.hideSeek ? { ...this.hideSeek, hiderIds: [...this.hideSeek.hiderIds], foundIds: [...this.hideSeek.foundIds] } : null,
+      gartic: garticPub,
+      activeRaces,
+      raceLeaderboards: { street: lb.street.map((e) => ({ ...e })), beach: lb.beach.map((e) => ({ ...e })) },
+    };
+  }
+
+  private isPlayerRacing(playerId: string): boolean {
+    for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+      const r = this.activeRaces[tk];
+      if (r && r.participantIds.includes(playerId) && !r.finished.some((f) => f.playerId === playerId)) return true;
+    }
+    return false;
+  }
+
+  private async tickMinigames(w: WorkerWorldState, now: number): Promise<boolean> {
+    let dirty = false;
+    let notice: string | undefined;
+    let econChanged = false;
+
+    if (this.hideSeek?.active) {
+      if (this.hideSeek.phase === 'hiding' && now >= this.hideSeek.hideEndsAt) {
+        this.hideSeek.phase = 'seeking';
+        dirty = true;
+        notice = `🔍 Waktu sembunyi habis! ${this.hideSeek.seekerNickname} mulai mencari!`;
+      } else if (this.hideSeek.phase === 'seeking' && now >= this.hideSeek.endsAt) {
+        this.hideSeek.active = false;
+        this.hideSeek.phase = 'ended';
+        this.hideSeek.winner = 'hiders';
+        const survivors = this.hideSeek.hiderIds.filter((id) => !this.hideSeek!.foundIds.includes(id));
+        for (const sid of survivors) {
+          const entry = this.findSocketByPlayerId(sid);
+          if (!entry?.att.player) continue;
+          const nextCoins = this.ensureCoins(w, entry.att.player.avatar.slot) + 40;
+          this.getEconomy(w).coins[entry.att.player.avatar.slot] = nextCoins;
+          entry.att.player.coins = nextCoins;
+          this.setAttachment(entry.ws, entry.att);
+          this.awardExp(w, entry.ws, entry.att, 50);
+          econChanged = true;
+        }
+        dirty = true;
+        notice = `🎉 Petak Umpet selesai! ${survivors.length} pemain yang bersembunyi MENANG! (+50 EXP, +40 🪙)`;
+      }
+    }
+
+    if (this.gartic?.active && now >= this.gartic.endsAt) {
+      const revealed = this.gartic.secretWord;
+      this.gartic.active = false;
+      this.gartic.lastRevealedWord = revealed;
+      this.gartic.feed.push({
+        id: `gf_${now}`,
+        nickname: 'Sistem',
+        text: `⏰ Waktu habis! Jawabannya adalah "${revealed.toUpperCase()}".`,
+        correct: false,
+        system: true,
+        timestamp: now,
+      });
+      if (this.gartic.feed.length > 18) this.gartic.feed.splice(0, this.gartic.feed.length - 18);
+      dirty = true;
+      notice = notice ?? `🎨 Waktu Tebak Gambar habis! Jawabannya: ${revealed.toUpperCase()}`;
+    }
+
+    for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+      const r = this.activeRaces[tk];
+      if (r && now - r.startedAt >= 600_000) {
+        delete this.activeRaces[tk];
+        dirty = true;
+      }
+    }
+
+    if (dirty) {
+      this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w), notice });
+      if (econChanged) this.broadcast('economy:updated', { economy: this.getEconomy(w) });
+    }
+    return dirty;
+  }
 
   private async ensureWorld(): Promise<WorkerWorldState> {
     if (!this.worldCache) {
@@ -1170,9 +1388,15 @@ export class HangoutRoom extends DurableObject<Env> {
 
   private async scheduleNextAlarm(w: WorkerWorldState): Promise<void> {
     if (this.getActivePlayers().length === 0) return;
-    const nextTick = Date.now() + 4500;
-    const target = w.sleepCountdownEndsAt ? Math.min(nextTick, w.sleepCountdownEndsAt) : nextTick;
-    await this.ctx.storage.setAlarm(Math.max(Date.now() + 250, target));
+    const now = Date.now();
+    const fastTick = Boolean(this.hideSeek?.active || this.gartic?.active);
+    let target = now + (fastTick ? 1000 : 4500);
+    if (w.sleepCountdownEndsAt) target = Math.min(target, w.sleepCountdownEndsAt);
+    if (this.hideSeek?.active) {
+      target = Math.min(target, this.hideSeek.phase === 'hiding' ? this.hideSeek.hideEndsAt : this.hideSeek.endsAt);
+    }
+    if (this.gartic?.active) target = Math.min(target, this.gartic.endsAt);
+    await this.ctx.storage.setAlarm(Math.max(now + 250, target));
   }
 
   async alarm(): Promise<void> {
@@ -1322,6 +1546,7 @@ export class HangoutRoom extends DurableObject<Env> {
     }
 
     const evictedNm = this.evictClosedNightMarket(w);
+    await this.tickMinigames(w, now);
     await this.saveWorld(w);
     this.broadcast('cats:updated', { cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub) });
     this.broadcast('coliving:updated', { coLiving: w.coLiving });
@@ -1493,6 +1718,7 @@ export class HangoutRoom extends DurableObject<Env> {
         economy: this.getEconomy(w),
         nature: this.getNature(w),
         special: this.getSpecial(w),
+        minigames: this.getPublicMinigames(w),
         inventory: inv,
         clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: Date.now() },
         sleepVote: this.getSleepVote(w),
@@ -1510,10 +1736,13 @@ export class HangoutRoom extends DurableObject<Env> {
     if (type === 'player:move') {
       const wasSleeping = player.state === 'sleep';
       const z = player.zoneId ?? 'apartment';
-      player.x = clampGridX(Number(payload.x), z);
-      player.y = clampGridY(Number(payload.y), z);
+      const isFrozenSeeker = Boolean(this.hideSeek?.active && this.hideSeek.phase === 'hiding' && this.hideSeek.seekerId === player.id);
+      if (!isFrozenSeeker) {
+        player.x = clampGridX(Number(payload.x), z);
+        player.y = clampGridY(Number(payload.y), z);
+      }
       if (VALID_DIRECTIONS.has(payload.direction as Direction)) player.direction = payload.direction as Direction;
-      if (VALID_STATES.has(payload.state as CharacterState)) player.state = payload.state as CharacterState;
+      if (VALID_STATES.has(payload.state as CharacterState)) player.state = isFrozenSeeker ? 'idle' : (payload.state as CharacterState);
       player.sleepBedId = player.state === 'sleep' ? (isValidSlot(payload.sleepBedId) ? payload.sleepBedId : player.avatar.slot) : null;
       player.seatId = typeof payload.seatId === 'string' && payload.seatId ? payload.seatId.slice(0, 40) : null;
       const fb = payload.fishingBobber as { gx?: number; gy?: number } | null | undefined;
@@ -1522,7 +1751,8 @@ export class HangoutRoom extends DurableObject<Env> {
           ? { gx: roundCoord(fb.gx!), gy: roundCoord(fb.gy!) }
           : null;
       if (typeof payload.onScooter === 'boolean') {
-        player.onScooter = payload.onScooter && player.level >= 2 && z !== 'rooftop' && player.state !== 'sleep' && player.state !== 'swim';
+        const racingNow = this.isPlayerRacing(player.id);
+        player.onScooter = payload.onScooter && (player.level >= 2 || racingNow) && z !== 'rooftop' && z !== 'crystal_cave' && player.state !== 'sleep' && player.state !== 'swim';
       }
       if (typeof payload.sparkleTrail === 'boolean') {
         player.sparkleTrail = player.level >= 8 && payload.sparkleTrail;
@@ -1593,6 +1823,58 @@ export class HangoutRoom extends DurableObject<Env> {
     if (type === 'player:chat') {
       const message = typeof payload.message === 'string' ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90) : '';
       if (!message) return;
+      if (this.gartic?.active) {
+        const normG = normalizeGuessText(message);
+        const normS = normalizeGuessText(this.gartic.secretWord);
+        if (player.id === this.gartic.drawerId && normS.length >= 2 && normG.includes(normS)) {
+          return;
+        }
+        if (player.id !== this.gartic.drawerId && normG === normS) {
+          if (!this.gartic.guessedPlayerIds.includes(player.id)) {
+            const w = await this.ensureWorld();
+            const isFirst = this.gartic.guessedPlayerIds.length === 0;
+            this.gartic.guessedPlayerIds.push(player.id);
+            const nextCoins = this.ensureCoins(w, player.avatar.slot) + 20;
+            this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+            player.coins = nextCoins;
+            this.setAttachment(ws, att);
+            this.awardExp(w, ws, att, 25);
+            if (isFirst) {
+              const dr = this.findSocketByPlayerId(this.gartic.drawerId);
+              if (dr) this.awardExp(w, dr.ws, dr.att, 10);
+            }
+            const now = Date.now();
+            this.gartic.feed.push({
+              id: `gf_${now}_${Math.random().toString(36).slice(2, 5)}`,
+              nickname: player.nickname,
+              text: `🎉 ${player.nickname} berhasil menebak dengan benar! (+25 EXP, +20 🪙)`,
+              correct: true,
+              timestamp: now,
+            });
+            const nonDrawers = this.getActivePlayers().filter((p) => p.id !== this.gartic!.drawerId);
+            if (nonDrawers.length > 0 && nonDrawers.every((p) => this.gartic!.guessedPlayerIds.includes(p.id))) {
+              this.gartic.active = false;
+              this.gartic.lastRevealedWord = this.gartic.secretWord;
+              this.gartic.feed.push({
+                id: `gf_end_${now}`,
+                nickname: 'Sistem',
+                text: `🏆 Semua menebak benar! Kata rahasia: "${this.gartic.secretWord.toUpperCase()}".`,
+                correct: true,
+                system: true,
+                timestamp: now,
+              });
+            }
+            if (this.gartic.feed.length > 18) this.gartic.feed.splice(0, this.gartic.feed.length - 18);
+            await this.saveWorld(w);
+            this.broadcast('minigames:updated', {
+              minigames: this.getPublicMinigames(w),
+              notice: `🎉 ${player.nickname} berhasil menebak dengan benar! (+25 EXP, +20 🪙)`,
+            });
+            this.broadcast('economy:updated', { economy: this.getEconomy(w) });
+          }
+          return;
+        }
+      }
       this.broadcast('player:chat_message', { playerId: player.id, nickname: player.nickname, message, timestamp: Date.now() });
       return;
     }
@@ -2222,6 +2504,10 @@ export class HangoutRoom extends DurableObject<Env> {
 
     // === MULTI-ZONA DUNIA, ROOFTOP, & 4 AKTIVITAS SOSIAL RUANG TENGAH ===
     if (type === 'zone:travel') {
+      if (this.hideSeek?.active) {
+        if (this.hideSeek.phase === 'hiding' && this.hideSeek.seekerId === player.id) return;
+        if (this.hideSeek.area === 'apartment' && payload.targetZoneId !== 'apartment') return;
+      }
       const targetPlayerId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
       let destZone = payload.targetZoneId as WorldZoneId;
       let destX = 23.0;
@@ -2382,6 +2668,7 @@ export class HangoutRoom extends DurableObject<Env> {
     }
 
     if (type === 'whiteboard:stroke') {
+      if (this.gartic?.active && this.gartic.drawerId !== player.id) return;
       const cells = Array.isArray(payload.cells) ? (payload.cells as Array<{ x: number; y: number; color: string }>) : [];
       if (cells.length === 0) return;
       const w = await this.ensureWorld();
@@ -2408,6 +2695,7 @@ export class HangoutRoom extends DurableObject<Env> {
     }
 
     if (type === 'whiteboard:undo') {
+      if (this.gartic?.active && this.gartic.drawerId !== player.id) return;
       if (this.whiteboardHistory.length === 0) return;
       const w = await this.ensureWorld();
       const s = this.getSocial(w);
@@ -2418,6 +2706,7 @@ export class HangoutRoom extends DurableObject<Env> {
     }
 
     if (type === 'whiteboard:clear') {
+      if (this.gartic?.active && this.gartic.drawerId !== player.id) return;
       const w = await this.ensureWorld();
       const s = this.getSocial(w);
       this.whiteboardHistory.push(s.whiteboardGrid);
@@ -3139,6 +3428,399 @@ export class HangoutRoom extends DurableObject<Env> {
       });
       return;
     }
+
+    // === 4 MINI-GAME MULTIPLAYER: PETAK UMPET, TEBAK GAMBAR, BAND JAM, & BALAP SKUTER ===
+    if (type === 'hideseek:start') {
+      const allEntries: Array<{ ws: WebSocket; att: SocketAttachment; p: PlayerState }> = [];
+      for (const c of this.ctx.getWebSockets()) {
+        const ca = this.getAttachment(c);
+        if (ca?.player) allEntries.push({ ws: c, att: ca, p: ca.player });
+      }
+      if (allEntries.length < 2) {
+        this.sendTo(ws, 'inventory:full', { message: 'Butuh minimal 2 pemain online untuk memulai Petak Umpet!' });
+        return;
+      }
+      if (this.hideSeek?.active) {
+        this.sendTo(ws, 'inventory:full', { message: 'Petak Umpet sedang berlangsung! Tunggu selesai atau hentikan dulu.' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const area: HideSeekArea = payload.area === 'all' ? 'all' : 'apartment';
+      const durationSec: 120 | 180 = payload.durationSec === 180 ? 180 : 120;
+      const seekerEntry = allEntries[Math.floor(Math.random() * allEntries.length)];
+      const hiders = allEntries.filter((e) => e.p.id !== seekerEntry.p.id);
+
+      const sFrom = seekerEntry.p.zoneId ?? 'apartment';
+      seekerEntry.p.zoneId = 'apartment';
+      seekerEntry.p.x = 23.0; seekerEntry.p.y = 14.8; seekerEntry.p.direction = 'down_right';
+      seekerEntry.p.state = 'idle'; seekerEntry.p.seatId = null; seekerEntry.p.sleepBedId = null; seekerEntry.p.onScooter = false;
+      this.setAttachment(seekerEntry.ws, seekerEntry.att);
+      this.broadcast('player:zone_changed', {
+        playerId: seekerEntry.p.id, nickname: seekerEntry.p.nickname, zoneId: 'apartment', fromZoneId: sFrom,
+        x: seekerEntry.p.x, y: seekerEntry.p.y, direction: seekerEntry.p.direction,
+      });
+
+      if (area === 'apartment') {
+        hiders.forEach((h, idx) => {
+          if ((h.p.zoneId ?? 'apartment') !== 'apartment') {
+            const from = h.p.zoneId ?? 'apartment';
+            h.p.zoneId = 'apartment';
+            h.p.x = roundCoord(21.4 + (idx % 4) * 1.1);
+            h.p.y = roundCoord(17.4 + Math.floor(idx / 4) * 0.9);
+            h.p.direction = 'down_left'; h.p.state = 'idle'; h.p.seatId = null; h.p.sleepBedId = null; h.p.onScooter = false;
+            this.setAttachment(h.ws, h.att);
+            this.broadcast('player:zone_changed', {
+              playerId: h.p.id, nickname: h.p.nickname, zoneId: 'apartment', fromZoneId: from,
+              x: h.p.x, y: h.p.y, direction: h.p.direction,
+            });
+          }
+        });
+      }
+
+      const now = Date.now();
+      const hideEndsAt = now + 15_000;
+      this.hideSeek = {
+        active: true,
+        phase: 'hiding',
+        area,
+        durationSec,
+        startedByPlayerId: player.id,
+        startedByNickname: player.nickname,
+        seekerId: seekerEntry.p.id,
+        seekerNickname: seekerEntry.p.nickname,
+        hiderIds: hiders.map((h) => h.p.id),
+        foundIds: [],
+        startedAt: now,
+        hideEndsAt,
+        endsAt: hideEndsAt + durationSec * 1000,
+        winner: null,
+      };
+      this.broadcast('minigames:updated', {
+        minigames: this.getPublicMinigames(w),
+        notice: `🙈 PETAK UMPET DIMULAI (${area === 'all' ? 'Seluruh Zona' : 'Apartemen Saja'})! Pencari: ${seekerEntry.p.nickname} — Cepat sembunyi (15 detik)!`,
+      });
+      await this.scheduleNextAlarm(w);
+      return;
+    }
+
+    if (type === 'hideseek:catch') {
+      const targetId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!this.hideSeek?.active || this.hideSeek.phase !== 'seeking' || this.hideSeek.seekerId !== player.id) return;
+      if (!this.hideSeek.hiderIds.includes(targetId) || this.hideSeek.foundIds.includes(targetId)) return;
+      const targetEntry = this.findSocketByPlayerId(targetId);
+      if (!targetEntry?.att.player || (targetEntry.att.player.zoneId ?? 'apartment') !== (player.zoneId ?? 'apartment')) return;
+      if (Math.hypot(targetEntry.att.player.x - player.x, targetEntry.att.player.y - player.y) > 3.2) return;
+
+      const w = await this.ensureWorld();
+      this.hideSeek.foundIds.push(targetId);
+      const remaining = this.hideSeek.hiderIds.filter((id) => !this.hideSeek!.foundIds.includes(id));
+      if (remaining.length === 0) {
+        this.hideSeek.active = false;
+        this.hideSeek.phase = 'ended';
+        this.hideSeek.winner = 'seeker';
+        const nextCoins = this.ensureCoins(w, player.avatar.slot) + 40;
+        this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+        player.coins = nextCoins;
+        this.setAttachment(ws, att);
+        this.awardExp(w, ws, att, 50);
+        await this.saveWorld(w);
+        this.broadcast('minigames:updated', {
+          minigames: this.getPublicMinigames(w),
+          notice: `🎉 ${player.nickname} menangkap ${targetEntry.att.player.nickname}! SEMUA TERTANGKAP — Pencari MENANG (+50 EXP, +40 🪙)!`,
+        });
+        this.broadcast('economy:updated', { economy: this.getEconomy(w) });
+      } else {
+        this.broadcast('minigames:updated', {
+          minigames: this.getPublicMinigames(w),
+          notice: `👀 ${targetEntry.att.player.nickname} tertangkap oleh ${player.nickname}! Tersisa ${remaining.length} bersembunyi.`,
+        });
+      }
+      return;
+    }
+
+    if (type === 'hideseek:stop') {
+      if (!this.hideSeek?.active) return;
+      if (this.hideSeek.startedByPlayerId !== player.id && player.avatar.slot !== 'ilkom_1') {
+        this.sendTo(ws, 'admin:error', { message: 'Hanya pemulai game atau Admin [ILKOM 1] yang dapat menghentikan Petak Umpet.' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      this.hideSeek.active = false;
+      this.hideSeek.phase = 'ended';
+      this.hideSeek.winner = null;
+      this.broadcast('minigames:updated', {
+        minigames: this.getPublicMinigames(w),
+        notice: `⏹️ Petak Umpet dihentikan oleh ${player.nickname}.`,
+      });
+      return;
+    }
+
+    if (type === 'gartic:start') {
+      const players = this.getActivePlayers();
+      if (players.length < 2) {
+        this.sendTo(ws, 'inventory:full', { message: 'Butuh minimal 2 pemain online untuk main Tebak Gambar!' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const s = this.getSocial(w);
+      const nextCursor = this.gartic ? (this.gartic.drawerCursor + 1) % players.length : 0;
+      const drawer = players[nextCursor] ?? player;
+      const entry = GARTIC_WORD_BANK[Math.floor(Math.random() * GARTIC_WORD_BANK.length)];
+      const now = Date.now();
+      const roundId = `gr_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+
+      this.whiteboardHistory = [];
+      s.whiteboardGrid = '0'.repeat(WHITEBOARD_LEN);
+      this.gartic = {
+        active: true,
+        roundId,
+        drawerId: drawer.id,
+        drawerNickname: drawer.nickname,
+        maskedWord: maskSecretWord(entry.word),
+        wordLength: entry.word.replace(/\s/g, '').length,
+        category: entry.category,
+        endsAt: now + 60_000,
+        guessedPlayerIds: [],
+        lastRevealedWord: null,
+        feed: [{
+          id: `gf_start_${now}`,
+          nickname: 'Sistem',
+          text: `🎨 Ronde baru! ${drawer.nickname} menggambar (${entry.category}, ${entry.word.replace(/\s/g, '').length} huruf).`,
+          correct: false,
+          system: true,
+          timestamp: now,
+        }],
+        secretWord: entry.word,
+        drawerCursor: nextCursor,
+      };
+      await this.saveWorld(w);
+      this.broadcast('whiteboard:updated', { whiteboardGrid: s.whiteboardGrid, byNickname: 'Tebak Gambar' });
+      this.broadcast('minigames:updated', {
+        minigames: this.getPublicMinigames(w),
+        notice: `🎨 Tebak Gambar dimulai! ${drawer.nickname} sedang menggambar (60 detik)!`,
+      });
+      const drawerSock = this.findSocketByPlayerId(drawer.id);
+      if (drawerSock) {
+        this.sendTo(drawerSock.ws, 'gartic:secret_word', { roundId, word: entry.word, category: entry.category });
+      }
+      await this.scheduleNextAlarm(w);
+      return;
+    }
+
+    if (type === 'gartic:guess') {
+      const raw = typeof payload.guess === 'string' ? payload.guess.trim().replace(/\s+/g, ' ').slice(0, 64) : '';
+      if (!raw || !this.gartic?.active || player.id === this.gartic.drawerId || this.gartic.guessedPlayerIds.includes(player.id)) return;
+      const w = await this.ensureWorld();
+      const now = Date.now();
+      if (normalizeGuessText(raw) === normalizeGuessText(this.gartic.secretWord)) {
+        const isFirst = this.gartic.guessedPlayerIds.length === 0;
+        this.gartic.guessedPlayerIds.push(player.id);
+        const nextCoins = this.ensureCoins(w, player.avatar.slot) + 20;
+        this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+        player.coins = nextCoins;
+        this.setAttachment(ws, att);
+        this.awardExp(w, ws, att, 25);
+        if (isFirst) {
+          const dr = this.findSocketByPlayerId(this.gartic.drawerId);
+          if (dr) this.awardExp(w, dr.ws, dr.att, 10);
+        }
+        this.gartic.feed.push({
+          id: `gf_${now}_${Math.random().toString(36).slice(2, 5)}`,
+          nickname: player.nickname,
+          text: `🎉 ${player.nickname} berhasil menebak dengan benar! (+25 EXP, +20 🪙)`,
+          correct: true,
+          timestamp: now,
+        });
+        const nonDrawers = this.getActivePlayers().filter((p) => p.id !== this.gartic!.drawerId);
+        if (nonDrawers.length > 0 && nonDrawers.every((p) => this.gartic!.guessedPlayerIds.includes(p.id))) {
+          this.gartic.active = false;
+          this.gartic.lastRevealedWord = this.gartic.secretWord;
+          this.gartic.feed.push({
+            id: `gf_end_${now}`,
+            nickname: 'Sistem',
+            text: `🏆 Semua menebak benar! Kata rahasia: "${this.gartic.secretWord.toUpperCase()}".`,
+            correct: true,
+            system: true,
+            timestamp: now,
+          });
+        }
+        if (this.gartic.feed.length > 18) this.gartic.feed.splice(0, this.gartic.feed.length - 18);
+        await this.saveWorld(w);
+        this.broadcast('minigames:updated', {
+          minigames: this.getPublicMinigames(w),
+          notice: `🎉 ${player.nickname} berhasil menebak dengan benar! (+25 EXP, +20 🪙)`,
+        });
+        this.broadcast('economy:updated', { economy: this.getEconomy(w) });
+      } else {
+        this.gartic.feed.push({
+          id: `gf_${now}_${Math.random().toString(36).slice(2, 5)}`,
+          nickname: player.nickname,
+          text: raw,
+          correct: false,
+          timestamp: now,
+        });
+        if (this.gartic.feed.length > 18) this.gartic.feed.splice(0, this.gartic.feed.length - 18);
+        this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w) });
+      }
+      return;
+    }
+
+    if (type === 'gartic:stop') {
+      if (!this.gartic?.active) return;
+      if (this.gartic.drawerId !== player.id && player.avatar.slot !== 'ilkom_1') return;
+      const w = await this.ensureWorld();
+      const revealed = this.gartic.secretWord;
+      this.gartic.active = false;
+      this.gartic.lastRevealedWord = revealed;
+      this.broadcast('minigames:updated', {
+        minigames: this.getPublicMinigames(w),
+        notice: `⏹️ Tebak Gambar dihentikan oleh ${player.nickname} (Kata: ${revealed.toUpperCase()}).`,
+      });
+      return;
+    }
+
+    if (type === 'music:note') {
+      const instrument = payload.instrument as BandInstrumentId;
+      if (!VALID_BAND_INSTRUMENTS.has(instrument)) return;
+      const noteIndex = Math.max(0, Math.min(7, Math.floor(Number(payload.noteIndex) || 0)));
+      const z = player.zoneId ?? 'apartment';
+      this.broadcastZone(z, 'music:note_played', {
+        playerId: player.id,
+        nickname: player.nickname,
+        zoneId: z,
+        instrument,
+        noteIndex,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
+    if (type === 'race:start') {
+      const trackId = payload.trackId as RaceTrackId;
+      const mode: 'solo' | 'multi' = payload.mode === 'multi' ? 'multi' : 'solo';
+      if (trackId !== 'street' && trackId !== 'beach') return;
+      if (player.zoneId !== trackId) {
+        this.sendTo(ws, 'inventory:full', { message: 'Kamu harus berada di zona sirkuit untuk memulai balap!' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const spot = RACE_START_SPOTS[trackId];
+      const racers: Array<{ ws: WebSocket; att: SocketAttachment; p: PlayerState }> = [{ ws, att, p: player }];
+      if (mode === 'multi') {
+        for (const c of this.ctx.getWebSockets()) {
+          const ca = this.getAttachment(c);
+          if (!ca?.player || ca.player.id === player.id || ca.player.zoneId !== trackId) continue;
+          if (Math.hypot(ca.player.x - spot.gx, ca.player.y - spot.gy) <= 6.5) {
+            racers.push({ ws: c, att: ca, p: ca.player });
+          }
+        }
+      }
+      const now = Date.now();
+      const countdownEndsAt = now + 3200;
+      const raceId = `rc_${trackId}_${now.toString(36)}`;
+      racers.forEach((r, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        r.p.x = roundCoord(spot.gx - row * 0.9);
+        r.p.y = roundCoord(spot.gy + (col === 0 ? -0.45 : 0.45));
+        r.p.direction = spot.direction;
+        r.p.state = 'scooter';
+        r.p.seatId = null; r.p.sleepBedId = null; r.p.fishingBobber = null;
+        r.p.onScooter = true;
+        this.setAttachment(r.ws, r.att);
+        this.broadcastZone(trackId, 'player:updated', {
+          playerId: r.p.id, x: r.p.x, y: r.p.y, direction: r.p.direction, state: r.p.state,
+          sleepBedId: null, seatId: null, onScooter: true, teleported: true,
+        });
+      });
+      this.activeRaces[trackId] = {
+        raceId, trackId, mode, startedByNickname: player.nickname,
+        participantIds: racers.map((r) => r.p.id),
+        countdownEndsAt, startedAt: countdownEndsAt, finished: [],
+      };
+      const trackName = trackId === 'street' ? 'Sirkuit Jalan Kompleks' : 'Sirkuit Pesisir Pantai';
+      const modeLabel = mode === 'multi' && racers.length > 1 ? `Balap Bareng (${racers.length} pembalap)` : 'Solo Time-Trial';
+      this.broadcast('minigames:updated', {
+        minigames: this.getPublicMinigames(w),
+        notice: `🏁 ${modeLabel} dimulai di ${trackName}! Siap-siap 3-2-1-GO!`,
+      });
+      return;
+    }
+
+    if (type === 'race:finish') {
+      const trackId = payload.trackId as RaceTrackId;
+      const raceId = typeof payload.raceId === 'string' ? payload.raceId : '';
+      const rawTimeMs = Number(payload.timeMs);
+      if (trackId !== 'street' && trackId !== 'beach') return;
+      const race = this.activeRaces[trackId];
+      if (!race || race.raceId !== raceId || !race.participantIds.includes(player.id)) return;
+      if (race.finished.some((f) => f.playerId === player.id)) return;
+
+      const w = await this.ensureWorld();
+      const now = Date.now();
+      const serverElapsed = Math.max(4000, now - race.startedAt);
+      const timeMs = Number.isFinite(rawTimeMs) && rawTimeMs >= 4000 && rawTimeMs <= 600_000
+        ? Math.max(Math.round(rawTimeMs), Math.round(serverElapsed * 0.7))
+        : serverElapsed;
+
+      race.finished.push({ playerId: player.id, nickname: player.nickname, timeMs });
+      const lbAll = this.getRaceLeaderboards(w);
+      const entry: RaceLeaderboardEntry = { nickname: player.nickname, slot: player.avatar.slot, timeMs, recordedAt: now };
+      const merged = [...lbAll[trackId], entry].sort((a, b) => a.timeMs - b.timeMs).slice(0, 5);
+      const madeTop5 = merged.includes(entry);
+      lbAll[trackId] = merged;
+
+      if (race.participantIds.every((id) => race.finished.some((f) => f.playerId === id))) {
+        delete this.activeRaces[trackId];
+      }
+      if (player.level < 2) {
+        player.onScooter = false;
+        player.state = 'idle';
+      }
+      const coinReward = madeTop5 ? 50 : 30;
+      const nextCoins = this.ensureCoins(w, player.avatar.slot) + coinReward;
+      this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      this.setAttachment(ws, att);
+      this.awardExp(w, ws, att, 35);
+      await this.saveWorld(w);
+
+      this.broadcastZone(trackId, 'player:updated', {
+        playerId: player.id, x: player.x, y: player.y, direction: player.direction, state: player.state, onScooter: Boolean(player.onScooter),
+      });
+      const fmt = formatRaceTimeWorker(timeMs);
+      const tLabel = trackId === 'street' ? 'Jalan Kompleks' : 'Pantai';
+      this.broadcast('minigames:updated', {
+        minigames: this.getPublicMinigames(w),
+        notice: madeTop5
+          ? `🏆 REKOR TOP 5! ${player.nickname} finish Sirkuit ${tLabel} dalam ${fmt}! (+35 EXP, +${coinReward} 🪙)`
+          : `🏁 ${player.nickname} finish Sirkuit ${tLabel} dalam ${fmt}! (+35 EXP, +${coinReward} 🪙)`,
+      });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w) });
+      return;
+    }
+
+    if (type === 'race:cancel') {
+      const trackId = payload.trackId as RaceTrackId;
+      if (trackId !== 'street' && trackId !== 'beach') return;
+      const race = this.activeRaces[trackId];
+      if (!race || !race.participantIds.includes(player.id)) return;
+      race.participantIds = race.participantIds.filter((id) => id !== player.id);
+      if (race.participantIds.length === 0 || race.participantIds.every((id) => race.finished.some((f) => f.playerId === id))) {
+        delete this.activeRaces[trackId];
+      }
+      if (player.level < 2) {
+        player.onScooter = false;
+        player.state = 'idle';
+        this.setAttachment(ws, att);
+        this.broadcastZone(player.zoneId ?? trackId, 'player:updated', {
+          playerId: player.id, x: player.x, y: player.y, direction: player.direction, state: player.state, onScooter: false,
+        });
+      }
+      const w = await this.ensureWorld();
+      this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w) });
+      return;
+    }
   }
 
   private async handleDisconnect(ws: WebSocket): Promise<void> {
@@ -3154,6 +3836,48 @@ export class HangoutRoom extends DurableObject<Env> {
     const w = await this.ensureWorld();
     if (this.removeFromBoat(w, leftId)) {
       this.broadcast('nature:updated', { nature: this.getNature(w) }, ws);
+    }
+    let mgDirty = false;
+    let mgNotice: string | undefined;
+    if (this.hideSeek?.active) {
+      if (this.hideSeek.seekerId === leftId) {
+        this.hideSeek.active = false;
+        this.hideSeek.phase = 'ended';
+        this.hideSeek.winner = null;
+        mgDirty = true;
+        mgNotice = '🙈 Petak Umpet dibatalkan karena Pencari meninggalkan ruangan.';
+      } else if (this.hideSeek.hiderIds.includes(leftId)) {
+        this.hideSeek.hiderIds = this.hideSeek.hiderIds.filter((id) => id !== leftId);
+        this.hideSeek.foundIds = this.hideSeek.foundIds.filter((id) => id !== leftId);
+        mgDirty = true;
+        const rem = this.hideSeek.hiderIds.filter((id) => !this.hideSeek!.foundIds.includes(id));
+        if (rem.length === 0) {
+          this.hideSeek.active = false;
+          this.hideSeek.phase = 'ended';
+          this.hideSeek.winner = 'seeker';
+          mgNotice = `🎉 Petak Umpet selesai! Pencari ${this.hideSeek.seekerNickname} MENANG!`;
+        }
+      }
+    }
+    if (this.gartic?.active && this.gartic.drawerId === leftId) {
+      const rev = this.gartic.secretWord;
+      this.gartic.active = false;
+      this.gartic.lastRevealedWord = rev;
+      mgDirty = true;
+      mgNotice = mgNotice ?? `🎨 Penggambar keluar! Jawaban ronde tadi: ${rev.toUpperCase()}.`;
+    }
+    for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+      const r = this.activeRaces[tk];
+      if (r && r.participantIds.includes(leftId)) {
+        r.participantIds = r.participantIds.filter((id) => id !== leftId);
+        if (r.participantIds.length === 0 || r.participantIds.every((id) => r.finished.some((f) => f.playerId === id))) {
+          delete this.activeRaces[tk];
+        }
+        mgDirty = true;
+      }
+    }
+    if (mgDirty) {
+      this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w), notice: mgNotice }, ws);
     }
     await this.evaluateSleepAndSchedule(w);
   }

@@ -157,6 +157,7 @@ export function loadAudioSettings(): AudioSettings {
           ? Math.max(0, Math.min(1, parsed.sfxVolume))
           : DEFAULT_AUDIO_SETTINGS.sfxVolume,
       bgmEnabled: typeof parsed.bgmEnabled === 'boolean' ? parsed.bgmEnabled : true,
+      bandMuted: Boolean(parsed.bandMuted),
     };
   } catch {
     return { ...DEFAULT_AUDIO_SETTINGS };

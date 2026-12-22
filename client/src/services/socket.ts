@@ -2,6 +2,7 @@ import { io } from 'socket.io-client';
 import type {
   AppRunMode,
   AvatarConfig,
+  BandInstrumentId,
   CatState,
   CharacterState,
   CoLivingState,
@@ -11,6 +12,7 @@ import type {
   GameClockState,
   InventoryItem,
   ItemId,
+  MinigameWorldState,
   NatureWorldState,
   NightMarketPlushieId,
   NightMarketToyId,
@@ -41,6 +43,7 @@ export interface RoomStateEvent {
   economy?: EconomyWorldState;
   nature?: NatureWorldState;
   special?: SpecialZonesState;
+  minigames?: MinigameWorldState;
   inventory?: InventoryItem[];
   clock?: GameClockState;
   sleepVote?: SleepVoteState;
@@ -366,6 +369,26 @@ export interface WorldSkyEffectEvent {
   gy: number;
   playerId: string;
   nickname: string;
+  timestamp: number;
+}
+
+export interface MinigamesUpdatedEvent {
+  minigames: MinigameWorldState;
+  notice?: string;
+}
+
+export interface GarticSecretWordEvent {
+  roundId: string;
+  word: string;
+  category: string;
+}
+
+export interface MusicNotePlayedEvent {
+  playerId: string;
+  nickname: string;
+  zoneId: WorldZoneId;
+  instrument: BandInstrumentId;
+  noteIndex: number;
   timestamp: number;
 }
 

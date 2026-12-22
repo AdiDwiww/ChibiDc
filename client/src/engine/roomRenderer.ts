@@ -66,7 +66,7 @@ import {
 import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
 import type { SkyEffectSystem } from './skyEffects';
-import { drawPixelScooter, drawSwimFloatie } from './streetRenderer';
+import { drawPixelScooter, drawPixelScooterFront, drawSwimFloatie } from './streetRenderer';
 
 export interface RenderablePlayer extends PlayerState {
   renderGx: number;
@@ -1800,6 +1800,45 @@ function buildLayer3StandingObjects(
     const btnPt = gridToIso(f.maxX - 0.14, f.maxY + 0.03, 12);
     ctx.fillStyle = '#38bdf8';
     ctx.fillRect(Math.round(btnPt.x), Math.round(btnPt.y), 2, 2);
+  });
+
+  // 1B) Lonceng & Panel Mode Petak Umpet (Ruang Tengah: 31.8..32.8, y=11.7..12.7)
+  push('hide_seek_bell', LOUNGE_SOCIAL_PROPS.hideSeekBell.footprint, (ctx) => {
+    const f = LOUNGE_SOCIAL_PROPS.hideSeekBell.footprint;
+    const cx = (f.minX + f.maxX) / 2;
+    const cy = (f.minY + f.maxY) / 2;
+    // Pedestal kayu + taplak merah + lonceng emas berkilau!
+    drawIsoBox(ctx, {
+      gx: f.minX + 0.1,
+      gy: f.minY + 0.1,
+      gz: 0,
+      dw: 0.8,
+      dd: 0.8,
+      dh: 11,
+      topColor: '#ef4444',
+      leftColor: '#9a5b32',
+      rightColor: '#734020',
+      shadowAlpha: 0.22,
+    });
+    drawIsoPrism(ctx, {
+      baseGrid: makeGridOctagon(cx, cy, 0.28),
+      topGrid: makeGridOctagon(cx, cy, 0.1),
+      gz: 11,
+      dh: 7,
+      topColor: '#fef08a',
+      leftColor: '#facc15',
+      rightColor: '#ca8a04',
+    });
+    const bellTop = gridToIso(cx, cy, 20);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(Math.round(bellTop.x) - 1, Math.round(bellTop.y) - 1, 2, 2);
+    const sign = gridToIso(cx, cy, 26);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(Math.round(sign.x) - 21, Math.round(sign.y) - 5, 42, 8);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 5.5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PETAK UMPET', Math.round(sign.x), Math.round(sign.y) + 1);
   });
 
   // 2) Whiteboard Coret-Coret Real-Time (dinding Lounge kiri-tengah: 15.65..18.25)
@@ -3547,14 +3586,24 @@ export function renderApartmentWorldFrame(
         }
 
         const onScoot = Boolean(p.onScooter && !sleeping && !swimming && !isSeated);
-        const renderState = sleeping ? 'sleep' : swimming ? 'swim' : onScoot ? 'idle' : p.state;
+        const renderState = sleeping ? 'sleep' : swimming ? 'swim' : onScoot ? 'scooter' : p.state;
         const frameSpeed =
-          renderState === 'walk' ? 8 : renderState === 'sleep' ? 1.5 : renderState === 'idle' ? 2.5 : 3.2;
+          renderState === 'scooter'
+            ? p.state === 'walk'
+              ? 10
+              : 2.5
+            : renderState === 'walk'
+              ? 8
+              : renderState === 'sleep'
+                ? 1.5
+                : renderState === 'idle'
+                  ? 2.5
+                  : 3.2;
         const animFrame = Math.floor(p.animTime * frameSpeed);
         const sprite = spriteProvider.getFrame(p.avatar, renderState, p.direction, animFrame);
+        const sMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
 
         if (onScoot) {
-          const sMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
           drawPixelScooter(
             c,
             sx + pokeShakeX,
@@ -3568,8 +3617,20 @@ export function renderApartmentWorldFrame(
 
         const drawX = sx - SPRITE_WIDTH / 2 + pokeShakeX;
         const drawY =
-          sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : onScoot ? -1 : 3) + speakBounce - jumpZ;
+          sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : onScoot ? -2 : 3) + speakBounce - jumpZ;
         c.drawImage(sprite, drawX, drawY);
+
+        if (onScoot) {
+          drawPixelScooterFront(
+            c,
+            sx + pokeShakeX,
+            sy - jumpZ,
+            p.direction,
+            sMeta.color,
+            p.state === 'walk',
+            timeSec
+          );
+        }
 
         // Gambar wujud sprite pixel 16x16 asli item yang dipegang di tangan karakter!
         const heldKey = p.heldItem ?? (p.heldItemId ? (`major_${p.heldItemId}` as const) : null);

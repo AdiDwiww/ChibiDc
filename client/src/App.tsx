@@ -17,8 +17,9 @@ import {
   type NavigateZoneCommand,
   type QuickModeCommand,
 } from './components/HangoutCanvas';
-import { HudOverlay } from './components/HudOverlay';
+import { HudOverlay, type LocalRaceHudState } from './components/HudOverlay';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
+import { HideSeekModal, RaceModal } from './components/MinigameModals';
 import type { JoystickVector } from './components/MobileTouchControls';
 import { ModalShell } from './components/ModalShell';
 import {
@@ -46,6 +47,7 @@ import {
   TelescopeModal,
   WhiteboardModal,
 } from './components/WorldSocialModals';
+import { getBandInstrumentFromSeatId, RACE_TRACKS } from './config/minigameConfig';
 import {
   isNearDiningTable,
   isNightMarketScheduleOpen,
@@ -73,12 +75,15 @@ import {
   type CoopFedEvent,
   type EconomyUpdatedEvent,
   type FishCaughtEvent,
+  type GarticSecretWordEvent,
   type HangoutSocket,
   type InventoryFullEvent,
   type InventoryUpdatedEvent,
   type JoinErrorEvent,
   type KitchenCookedEvent,
+  type MinigamesUpdatedEvent,
   type MorningSkipEvent,
+  type MusicNotePlayedEvent,
   type NatureUpdatedEvent,
   type PlayerAteEvent,
   type PlayerAvatarUpdatedEvent,
@@ -129,6 +134,7 @@ import type {
   AquariumFishId,
   AudioSettings,
   AvatarConfig,
+  BandInstrumentId,
   CameraZoomMode,
   CatId,
   CatState,
@@ -145,17 +151,20 @@ import type {
   GameClockState,
   GiftedStatus,
   GroceryIngredientId,
+  HideSeekArea,
   HudToast,
   InventoryItem,
   ItemId,
   MadingColor,
   MapZoneId,
+  MinigameWorldState,
   NatureWorldState,
   NightMarketSnackId,
   NightMarketToyId,
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
+  RaceTrackId,
   RarePlushieId,
   RecipeId,
   RpsActiveMatch,
@@ -276,6 +285,18 @@ export default function App() {
     crystalCaveDiscovered: false,
     adminForceNightMarketOpen: false,
   });
+  const [minigames, setMinigames] = useState<MinigameWorldState>({
+    hideSeek: null,
+    gartic: null,
+    activeRaces: {},
+    raceLeaderboards: { street: [], beach: [] },
+  });
+  const [garticSecretWord, setGarticSecretWord] = useState<GarticSecretWordEvent | null>(null);
+  const [activeRaceModalTrack, setActiveRaceModalTrack] = useState<RaceTrackId>('street');
+  const [localRaceHud, setLocalRaceHud] = useState<LocalRaceHudState | null>(null);
+  const [lastMusicNoteEvent, setLastMusicNoteEvent] = useState<
+    (MusicNotePlayedEvent & { nonce: number }) | null
+  >(null);
   const [ringTossSessionId, setRingTossSessionId] = useState<string | null>(null);
   const [ringTossResult, setRingTossResult] = useState<RingTossResultEvent | null>(null);
   const [lastSkyEffectEvent, setLastSkyEffectEvent] = useState<
@@ -409,6 +430,15 @@ export default function App() {
   const selfSlot: SlotId = selfPlayer?.avatar.slot ?? avatar.slot;
   const selfCoins: number = economy?.coins?.[selfSlot] ?? selfPlayer?.coins ?? 100;
   const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
+  const activeBandInstrument = getBandInstrumentFromSeatId(selfPlayer?.seatId);
+  const nearbyRacersCount = useMemo(() => {
+    const start = RACE_TRACKS[activeRaceModalTrack].startSpot;
+    return players.filter(
+      (p) =>
+        (p.zoneId ?? 'apartment') === activeRaceModalTrack &&
+        Math.hypot(p.x - start.gx, p.y - start.gy) <= 6.5
+    ).length;
+  }, [players, activeRaceModalTrack]);
   const nightMarketOpen = isNightMarketScheduleOpen(
     computedClock.gameMinutes,
     Boolean(special.adminForceNightMarketOpen)
@@ -692,6 +722,7 @@ export default function App() {
       if (data.economy) setEconomy(data.economy);
       if (data.nature) setNature(data.nature);
       if (data.special) setSpecial(data.special);
+      if (data.minigames) setMinigames(data.minigames);
       if (Array.isArray(data.inventory)) setInventory(data.inventory);
       if (data.clock) setGameClock(data.clock);
       if (data.sleepVote) setSleepVote(data.sleepVote);
@@ -1114,6 +1145,48 @@ export default function App() {
 
     socket.on('world:sky_effect', (data: WorldSkyEffectEvent) => {
       setLastSkyEffectEvent({ ...data, nonce: Date.now() + Math.random() });
+    });
+
+    socket.on('minigames:updated', (data: MinigamesUpdatedEvent) => {
+      if (!data?.minigames) return;
+      setMinigames(data.minigames);
+
+      const myId = socket.id;
+      if (myId) {
+        let myActive: { raceId: string; trackId: RaceTrackId; startedAt: number; countdownEndsAt: number } | null = null;
+        for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+          const r = data.minigames.activeRaces?.[tk];
+          if (r && r.participantIds.includes(myId) && !r.finished.some((f) => f.playerId === myId)) {
+            myActive = {
+              raceId: r.raceId,
+              trackId: tk,
+              startedAt: r.startedAt,
+              countdownEndsAt: r.countdownEndsAt,
+            };
+            break;
+          }
+        }
+        setLocalRaceHud((prev) => {
+          if (!myActive) return null;
+          if (prev && prev.raceId === myActive.raceId) return prev;
+          return { ...myActive, nextCheckpointIndex: 0 };
+        });
+      }
+
+      if (data.notice) {
+        if (data.notice.includes('berhasil menebak')) soundManager.playGarticCorrect();
+        else if (data.notice.includes('PETAK UMPET DIMULAI')) soundManager.playHideSeekBell();
+        else if (data.notice.includes('tertangkap')) soundManager.playHideSeekCatch();
+        pushToast(data.notice);
+      }
+    });
+
+    socket.on('gartic:secret_word', (data: GarticSecretWordEvent) => {
+      if (data?.word) setGarticSecretWord(data);
+    });
+
+    socket.on('music:note_played', (data: MusicNotePlayedEvent) => {
+      setLastMusicNoteEvent({ ...data, nonce: Date.now() + Math.random() });
     });
 
     socket.on('claw:started', (data: ClawStartedEvent) => {
@@ -1782,6 +1855,16 @@ export default function App() {
   const runZoneFadeTravel = useCallback(
     (payload: { targetZoneId: WorldZoneId; targetPlayerId?: string }) => {
       if (!socketRef.current?.connected) return;
+      if (minigames.hideSeek?.active) {
+        if (minigames.hideSeek.phase === 'hiding' && minigames.hideSeek.seekerId === selfId) {
+          pushToast('🙈 Tunggu 15 detik fase sembunyi selesai dulu!');
+          return;
+        }
+        if (minigames.hideSeek.area === 'apartment' && payload.targetZoneId !== 'apartment') {
+          pushToast('🙈 Petak Umpet sedang berlangsung di Apartemen Saja!');
+          return;
+        }
+      }
       soundManager.playDoorTransition();
       setActiveOverlay('none');
       setZoneTransitioning(true);
@@ -1792,8 +1875,66 @@ export default function App() {
         }, 250);
       }, 180);
     },
-    []
+    [minigames.hideSeek, selfId, pushToast]
   );
+
+  // Handlers 4 Mini-Game Multiplayer (Petak Umpet, Tebak Gambar, Band Jam, & Balap Skuter)
+  const handleOpenHideSeek = useCallback(() => openOverlay('hideSeek'), [openOverlay]);
+  const handleStartHideSeek = useCallback((area: HideSeekArea, durationSec: 120 | 180) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('hideseek:start', { area, durationSec });
+  }, []);
+  const handleCatchHideSeek = useCallback((targetPlayerId: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('hideseek:catch', { targetPlayerId });
+  }, []);
+  const handleStopHideSeek = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('hideseek:stop', {});
+  }, []);
+
+  const handleStartGartic = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('gartic:start', {});
+  }, []);
+  const handleGuessGartic = useCallback((guess: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('gartic:guess', { guess });
+  }, []);
+  const handleStopGartic = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('gartic:stop', {});
+  }, []);
+
+  const handlePlayBandNote = useCallback((instrument: BandInstrumentId, noteIndex: number) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('music:note', { instrument, noteIndex });
+  }, []);
+
+  const handleOpenRace = useCallback(
+    (trackId: RaceTrackId) => {
+      setActiveRaceModalTrack(trackId);
+      openOverlay('race');
+    },
+    [openOverlay]
+  );
+  const handleStartRace = useCallback((trackId: RaceTrackId, mode: 'solo' | 'multi') => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('race:start', { trackId, mode });
+  }, []);
+  const handleCancelRace = useCallback((trackId: RaceTrackId) => {
+    setLocalRaceHud(null);
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('race:cancel', { trackId });
+  }, []);
+  const handleCheckpointReached = useCallback((nextIdx: number) => {
+    setLocalRaceHud((prev) => (prev ? { ...prev, nextCheckpointIndex: nextIdx } : null));
+  }, []);
+  const handleRaceFinished = useCallback((trackId: RaceTrackId, raceId: string, timeMs: number) => {
+    setLocalRaceHud(null);
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('race:finish', { trackId, raceId, timeMs });
+  }, []);
 
   const handleTravelZone = useCallback(
     (targetZoneId: WorldZoneId) => {
@@ -2172,6 +2313,8 @@ export default function App() {
         social={socialWorld}
         economy={economy}
         nature={nature}
+        minigames={minigames}
+        localRaceHud={localRaceHud}
         selfZoneId={selfZoneId}
         nightMarketOpen={nightMarketOpen}
         onScooter={onScooter}
@@ -2215,6 +2358,7 @@ export default function App() {
         lastCatPetEvent={lastCatPetEvent}
         lastCoopFedEvent={lastCoopFedEvent}
         lastFishCaughtEvent={lastFishCaughtEvent}
+        lastMusicNoteEvent={lastMusicNoteEvent}
         morningSkipBanner={morningSkipBanner}
         onActivePromptChange={setActivePrompt}
         onZoneChange={handleZoneChange}
@@ -2268,6 +2412,12 @@ export default function App() {
         onOpenRingToss={handleOpenRingToss}
         onOpenFireworksShop={handleOpenFireworksShop}
         onDiscoverCrystalCave={handleDiscoverCrystalCave}
+        onOpenHideSeek={handleOpenHideSeek}
+        onCatchHideSeek={handleCatchHideSeek}
+        onOpenRace={handleOpenRace}
+        onPlayBandNote={handlePlayBandNote}
+        onCheckpointReached={handleCheckpointReached}
+        onRaceFinished={handleRaceFinished}
         onNotify={pushToast}
       />
 
@@ -2307,6 +2457,9 @@ export default function App() {
         currentZoneId={currentZoneId}
         special={special}
         nightMarketOpen={nightMarketOpen}
+        minigames={minigames}
+        activeBandInstrument={activeBandInstrument}
+        localRaceHud={localRaceHud}
         zoneBanner={zoneBanner}
         sleepVote={sleepVote}
         sleepCountdownSecs={sleepCountdownSecs}
@@ -2342,6 +2495,9 @@ export default function App() {
         onToggleSimMic={handleToggleSimMic}
         onToggleWeather={handleToggleWeather}
         onToggleBgm={handleToggleBgm}
+        onStopHideSeek={handleStopHideSeek}
+        onCancelRace={handleCancelRace}
+        onPlayBandNote={handlePlayBandNote}
       />
 
       {/* SINGLE ACTIVE UI MANAGER: Hanya 1 Modal Aktif Kapan Pun (Universal ModalShell!) */}
@@ -2489,6 +2645,7 @@ export default function App() {
           currentZoneId={currentZoneId}
           special={special}
           nightMarketOpen={nightMarketOpen}
+          hideOtherPlayers={Boolean(minigames.hideSeek?.active)}
           onNavigateZone={handleNavigateZone}
           onNavigateRooftopSpot={handleNavigateRooftopSpot}
           onNavigateStreetSpot={handleNavigateStreetSpot}
@@ -2529,9 +2686,43 @@ export default function App() {
       {activeOverlay === 'whiteboard' && socialWorld && (
         <WhiteboardModal
           grid={socialWorld.whiteboardGrid}
+          gartic={minigames.gartic}
+          garticSecretWord={garticSecretWord}
+          selfId={selfId}
+          isAdmin={isAdmin}
+          playersCount={players.length}
           onStroke={handleWhiteboardStroke}
           onUndo={handleWhiteboardUndo}
           onClear={handleWhiteboardClear}
+          onStartGartic={handleStartGartic}
+          onGuessGartic={handleGuessGartic}
+          onStopGartic={handleStopGartic}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'hideSeek' && (
+        <HideSeekModal
+          hideSeek={minigames.hideSeek}
+          selfId={selfId}
+          isAdmin={isAdmin}
+          playersCount={players.length}
+          onStart={handleStartHideSeek}
+          onStop={handleStopHideSeek}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'race' && (
+        <RaceModal
+          trackId={activeRaceModalTrack}
+          leaderboard={minigames.raceLeaderboards[activeRaceModalTrack] ?? []}
+          activeRace={minigames.activeRaces[activeRaceModalTrack] ?? null}
+          selfId={selfId}
+          selfLevel={selfLevel}
+          nearbyRacersCount={nearbyRacersCount}
+          onStartRace={handleStartRace}
+          onCancelRace={handleCancelRace}
           onClose={closeOverlay}
         />
       )}

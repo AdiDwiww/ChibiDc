@@ -15,7 +15,7 @@ import { renderTwoPassLightmap, type LightSource } from './lightmap';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
 import type { SkyEffectSystem } from './skyEffects';
-import { drawPixelScooter } from './streetRenderer';
+import { drawPixelScooter, drawPixelScooterFront } from './streetRenderer';
 
 function drawDiamond(
   ctx: CanvasRenderingContext2D,
@@ -429,17 +429,20 @@ export function renderNightMarketWorldFrame(
           ctx.stroke();
         }
 
-        const frame = Math.floor(p.animTime * (p.state === 'walk' ? 7 : 2.5));
-        const sprite = provider.getFrame(p.avatar, scoot ? 'idle' : p.state, p.direction, frame);
+        const frame = Math.floor(p.animTime * (p.state === 'walk' ? (scoot ? 10 : 7) : 2.5));
+        const sprite = provider.getFrame(p.avatar, scoot ? 'scooter' : p.state, p.direction, frame);
+        const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
         if (scoot) {
-          const sm = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
           drawPixelScooter(ctx, foot.x + shakeX, foot.y - p.z, p.direction, sm.color, p.state === 'walk', timeSec);
         }
         ctx.drawImage(
           sprite,
           Math.round(spritePos.x - SPRITE_WIDTH / 2 + shakeX),
-          Math.round(spritePos.y - SPRITE_HEIGHT + 4 + bounce)
+          Math.round(spritePos.y - SPRITE_HEIGHT + (scoot ? 2 : 4) + bounce)
         );
+        if (scoot) {
+          drawPixelScooterFront(ctx, foot.x + shakeX, foot.y - p.z, p.direction, sm.color, p.state === 'walk', timeSec);
+        }
         if (p.heldItem) {
           const ic = getItemSpriteCanvas(p.heldItem);
           const ox = p.direction === 'down_left' || p.direction === 'up_left' ? -12 : 4;

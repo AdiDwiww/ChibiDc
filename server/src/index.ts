@@ -6,7 +6,13 @@ import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import { isValidSlot, RoomManager, sanitizeRoomId, VALID_SOCIAL_KINDS } from './rooms.js';
+import {
+  isValidSlot,
+  RoomManager,
+  sanitizeRoomId,
+  VALID_BAND_INSTRUMENTS,
+  VALID_SOCIAL_KINDS,
+} from './rooms.js';
 import type {
   AdminKickPayload,
   AdminToggleNightMarketPayload,
@@ -26,6 +32,9 @@ import type {
   FridgeTransferPayload,
   GardenPlantPayload,
   GardenPlotPayload,
+  GarticGuessPayload,
+  HideSeekCatchPayload,
+  HideSeekStartPayload,
   InteractPayload,
   InventoryHoldPayload,
   InventoryItemQtyPayload,
@@ -34,6 +43,7 @@ import type {
   MadingAddPayload,
   MadingDeletePayload,
   MovePayload,
+  MusicNotePayload,
   NightMarketBuySnackPayload,
   NightMarketBuyToyPayload,
   OutdoorEffectUsePayload,
@@ -42,6 +52,9 @@ import type {
   PlayerGiftItemPayload,
   PlayerStatsPayload,
   PomodoroActionPayload,
+  RaceCancelPayload,
+  RaceFinishPayload,
+  RaceStartPayload,
   RingTossThrowPayload,
   RoomSetDecorPayload,
   RpsChallengePayload,
@@ -235,6 +248,7 @@ io.on('connection', (socket) => {
       economy: roomManager.getRoomEconomy(player.roomId),
       nature: roomManager.getRoomNature(player.roomId),
       special: roomManager.getRoomSpecial(player.roomId),
+      minigames: roomManager.getRoomMinigames(player.roomId),
       inventory,
       clock,
       sleepVote,
@@ -357,6 +371,23 @@ io.on('connection', (socket) => {
         ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 90)
         : '';
     if (!message) return;
+
+    // Intercept otomatis jika sedang main Tebak Gambar (Gartic Mini) dan jawabannya cocok!
+    const garticRes = roomManager.submitGarticGuess(socket.id, message, true);
+    if (garticRes) {
+      if (garticRes.matched) {
+        io.to(garticRes.roomId).emit('minigames:updated', {
+          minigames: garticRes.minigames,
+          notice: garticRes.notice,
+        });
+        io.to(garticRes.roomId).emit('economy:updated', { economy: garticRes.economy });
+        for (const aw of garticRes.expAwards) {
+          io.to(garticRes.roomId).emit('player:exp_gained', aw);
+        }
+      }
+      // Jangan bocorkan pesan yang cocok kata rahasia ke chat publik!
+      return;
+    }
 
     io.to(player.roomId).emit('player:chat_message', {
       playerId: player.id,
@@ -1433,12 +1464,216 @@ io.on('connection', (socket) => {
     });
   });
 
+  // =========================================================================
+  // 4 MINI-GAME MULTIPLAYER: PETAK UMPET, TEBAK GAMBAR, BAND JAM, & BALAP SKUTER
+  // =========================================================================
+  socket.on('hideseek:start', (payload: HideSeekStartPayload) => {
+    if (!payload) return;
+    const res = roomManager.startHideSeek(socket.id, payload.area, payload.durationSec);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    for (const rel of res.relocated) {
+      io.to(res.roomId).emit('player:zone_changed', {
+        playerId: rel.player.id,
+        nickname: rel.player.nickname,
+        zoneId: rel.player.zoneId,
+        fromZoneId: rel.fromZoneId,
+        x: rel.player.x,
+        y: rel.player.y,
+        direction: rel.player.direction,
+      });
+    }
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('hideseek:catch', (payload: HideSeekCatchPayload) => {
+    if (!payload || typeof payload.targetPlayerId !== 'string') return;
+    const res = roomManager.catchHideSeekPlayer(socket.id, payload.targetPlayerId);
+    if (!res) return;
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+    if (res.economy) {
+      io.to(res.roomId).emit('economy:updated', { economy: res.economy });
+    }
+    if (res.expAward) {
+      io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    }
+  });
+
+  socket.on('hideseek:stop', () => {
+    const res = roomManager.stopHideSeek(socket.id);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('admin:error', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('gartic:start', () => {
+    const res = roomManager.startGarticRound(socket.id);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('whiteboard:updated', {
+      whiteboardGrid: res.whiteboardGrid,
+      byNickname: 'Tebak Gambar',
+    });
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+    io.to(res.drawerId).emit('gartic:secret_word', {
+      roundId: res.roundId,
+      word: res.secretWord,
+      category: res.category,
+    });
+  });
+
+  socket.on('gartic:guess', (payload: GarticGuessPayload) => {
+    const guessStr =
+      typeof payload?.guess === 'string'
+        ? payload.guess
+        : typeof payload?.text === 'string'
+          ? payload.text
+          : '';
+    if (!guessStr) return;
+    const res = roomManager.submitGarticGuess(socket.id, guessStr, false);
+    if (!res) return;
+    if (res.matched) {
+      io.to(res.roomId).emit('minigames:updated', {
+        minigames: res.minigames,
+        notice: res.notice,
+      });
+      io.to(res.roomId).emit('economy:updated', { economy: res.economy });
+      for (const aw of res.expAwards) {
+        io.to(res.roomId).emit('player:exp_gained', aw);
+      }
+    } else {
+      io.to(res.roomId).emit('minigames:updated', {
+        minigames: res.minigames,
+      });
+    }
+  });
+
+  socket.on('gartic:stop', () => {
+    const res = roomManager.stopGartic(socket.id);
+    if (!res) return;
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('music:note', (payload: MusicNotePayload) => {
+    const player = roomManager.getPlayer(socket.id);
+    if (!player || !payload || !VALID_BAND_INSTRUMENTS.has(payload.instrument)) return;
+    const noteIndex = Math.max(0, Math.min(7, Math.floor(Number(payload.noteIndex) || 0)));
+    emitToSameZone(player.roomId, player.zoneId, 'music:note_played', {
+      playerId: player.id,
+      nickname: player.nickname,
+      zoneId: player.zoneId,
+      instrument: payload.instrument,
+      noteIndex,
+      timestamp: Date.now(),
+    });
+  });
+
+  socket.on('race:start', (payload: RaceStartPayload) => {
+    if (!payload) return;
+    const res = roomManager.startRace(socket.id, payload.trackId, payload.mode === 'multi' ? 'multi' : 'solo');
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    for (const p of res.participants) {
+      emitToSameZone(res.roomId, res.trackId, 'player:updated', {
+        playerId: p.id,
+        x: p.x,
+        y: p.y,
+        direction: p.direction,
+        state: p.state,
+        sleepBedId: null,
+        seatId: null,
+        onScooter: true,
+        teleported: true,
+      });
+    }
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('race:finish', (payload: RaceFinishPayload) => {
+    if (!payload) return;
+    const res = roomManager.finishRace(socket.id, payload.trackId, payload.raceId, payload.timeMs);
+    if (!res) return;
+    emitToSameZone(res.roomId, res.trackId, 'player:updated', {
+      playerId: res.player.id,
+      x: res.player.x,
+      y: res.player.y,
+      direction: res.player.direction,
+      state: res.player.state,
+      onScooter: Boolean(res.player.onScooter),
+    });
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
+  });
+
+  socket.on('race:cancel', (payload: RaceCancelPayload) => {
+    if (!payload) return;
+    const res = roomManager.cancelRace(socket.id, payload.trackId);
+    if (!res) return;
+    emitToSameZone(res.roomId, res.player.zoneId, 'player:updated', {
+      playerId: res.player.id,
+      x: res.player.x,
+      y: res.player.y,
+      direction: res.player.direction,
+      state: res.player.state,
+      onScooter: Boolean(res.player.onScooter),
+    });
+    io.to(res.roomId).emit('minigames:updated', { minigames: res.minigames });
+  });
+
   socket.on('disconnect', () => {
     const left = roomManager.leaveRoom(socket.id);
     if (left) {
       socket.to(left.roomId).emit('player:left', { playerId: left.playerId });
       io.to(left.roomId).emit('room:slots_updated', { occupiedSlots: left.occupiedSlots });
       io.to(left.roomId).emit('sleep:vote_status', left.sleepVote);
+      if (left.minigamesUpdated) {
+        io.to(left.roomId).emit('minigames:updated', {
+          minigames: left.minigamesUpdated.minigames,
+          notice: left.minigamesUpdated.notice,
+        });
+        if (left.minigamesUpdated.economy) {
+          io.to(left.roomId).emit('economy:updated', { economy: left.minigamesUpdated.economy });
+        }
+        if (left.minigamesUpdated.expAwards) {
+          for (const aw of left.minigamesUpdated.expAwards) {
+            io.to(left.roomId).emit('player:exp_gained', aw);
+          }
+        }
+      }
     }
   });
 });
@@ -1470,6 +1705,20 @@ setInterval(() => {
       // Sinkronkan jam game berkala setiap 10 detik nyata agar klien tetap akurat 100%
       if (clockTickCount % 10 === 0) {
         io.to(t.roomId).emit('world:clock', t.clock);
+      }
+    }
+    if (t.minigamesUpdate) {
+      io.to(t.roomId).emit('minigames:updated', {
+        minigames: t.minigamesUpdate.minigames,
+        notice: t.minigamesUpdate.notice,
+      });
+      if (t.minigamesUpdate.economy) {
+        io.to(t.roomId).emit('economy:updated', { economy: t.minigamesUpdate.economy });
+      }
+      if (t.minigamesUpdate.expAwards) {
+        for (const aw of t.minigamesUpdate.expAwards) {
+          io.to(t.roomId).emit('player:exp_gained', aw);
+        }
       }
     }
     if (t.evictedNightMarket && t.evictedNightMarket.length > 0) {

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
+import { formatRaceTime, RACE_TRACKS } from '../config/minigameConfig';
 import { MAX_INVENTORY_SLOTS, QUICK_EMOTES, SLOTS } from '../config/roomLayout';
 import type { DayNightAtmosphere } from '../engine/dayNight';
 import type {
   ActiveOverlay,
   AppRunMode,
   AudioSettings,
+  BandInstrumentId,
   CameraZoomMode,
   CharacterState,
   HudToast,
   MapZoneId,
+  MinigameWorldState,
   PlayerState,
   QuickMode,
+  RaceTrackId,
   RpsChallengeInvite,
   SleepVoteState,
   SlotId,
@@ -19,12 +23,21 @@ import type {
   WorldZoneId,
 } from '../types';
 import type { ContextActionTarget } from './HangoutCanvas';
+import { BandKeyBar } from './MinigameModals';
 import { MinimapRadar } from './MinimapRadar';
 import {
   TouchActionCluster,
   TouchJoystick,
   type JoystickVector,
 } from './MobileTouchControls';
+
+export interface LocalRaceHudState {
+  raceId: string;
+  trackId: RaceTrackId;
+  nextCheckpointIndex: number;
+  startedAt: number;
+  countdownEndsAt: number;
+}
 
 interface HudOverlayProps {
   runMode: AppRunMode;
@@ -61,6 +74,9 @@ interface HudOverlayProps {
   currentZoneId: MapZoneId | null;
   special?: SpecialZonesState | null;
   nightMarketOpen?: boolean;
+  minigames?: MinigameWorldState | null;
+  activeBandInstrument?: BandInstrumentId | null;
+  localRaceHud?: LocalRaceHudState | null;
   zoneBanner: { label: string; icon: string; color: string } | null;
   sleepVote: SleepVoteState | null;
   sleepCountdownSecs: number | null;
@@ -93,6 +109,9 @@ interface HudOverlayProps {
   onToggleSimMic: () => void;
   onToggleWeather: () => void;
   onToggleBgm: () => void;
+  onStopHideSeek?: () => void;
+  onCancelRace?: (trackId: RaceTrackId) => void;
+  onPlayBandNote?: (instrument: BandInstrumentId, noteIndex: number) => void;
 }
 
 export function HudOverlay({
@@ -130,6 +149,9 @@ export function HudOverlay({
   currentZoneId,
   special,
   nightMarketOpen,
+  minigames,
+  activeBandInstrument = null,
+  localRaceHud = null,
   zoneBanner,
   sleepVote,
   sleepCountdownSecs,
@@ -162,10 +184,25 @@ export function HudOverlay({
   onToggleSimMic,
   onToggleWeather,
   onToggleBgm,
+  onStopHideSeek,
+  onCancelRace,
+  onPlayBandNote,
 }: HudOverlayProps) {
   const [chatText, setChatText] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [liveNow, setLiveNow] = useState(() => Date.now());
   const chatInputRef = useRef<HTMLInputElement | null>(null);
+
+  const hideSeekActive = Boolean(minigames?.hideSeek?.active);
+  const raceActive = Boolean(localRaceHud);
+
+  useEffect(() => {
+    if (!hideSeekActive && !raceActive) return;
+    setLiveNow(Date.now());
+    const ms = raceActive ? 100 : 500;
+    const id = window.setInterval(() => setLiveNow(Date.now()), ms);
+    return () => window.clearInterval(id);
+  }, [hideSeekActive, raceActive]);
 
   const isLargeScreen = viewportSize.w >= 1024 && viewportSize.h >= 600;
   const isCompactTop = viewportSize.h <= 480 || viewportSize.w <= 820;
@@ -379,6 +416,7 @@ export function HudOverlay({
                 currentZoneId={currentZoneId}
                 special={special}
                 nightMarketOpen={nightMarketOpen}
+                hideOtherPlayers={hideSeekActive}
                 compact
                 onNavigateZone={onNavigateZone}
                 onNavigateRooftopSpot={onNavigateRooftopSpot}
@@ -433,6 +471,79 @@ export function HudOverlay({
               </button>
             </form>
           )}
+
+          {/* Banner Petak Umpet (Hide & Seek) */}
+          {minigames?.hideSeek?.active && (() => {
+            const hs = minigames.hideSeek;
+            const remHiders = hs.hiderIds.filter((id) => !hs.foundIds.includes(id)).length;
+            const effNow = Math.max(liveNow, hs.startedAt ?? liveNow);
+            const secs =
+              hs.phase === 'hiding'
+                ? Math.max(0, Math.ceil((hs.hideEndsAt - effNow) / 1000))
+                : Math.max(0, Math.ceil((hs.endsAt - effNow) / 1000));
+            const mmss = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+            const canStop = hs.startedByPlayerId === selfId || isAdmin;
+            return (
+              <div
+                className="hud-banner hideseek-banner"
+                role="status"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <span>🙈</span>
+                <strong>
+                  {hs.phase === 'hiding'
+                    ? `Sembunyi • ${secs} dtk`
+                    : `Petak Umpet • ${mmss} • Tersisa ${remHiders}`}
+                </strong>
+                <span className="hs-role-chip">
+                  {hs.seekerId === selfId ? 'Pencari' : 'Sembunyi'}
+                </span>
+                {canStop && onStopHideSeek && (
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-danger compact"
+                    onClick={onStopHideSeek}
+                    title="Hentikan Petak Umpet"
+                  >
+                    ⏹️
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Banner Balap Skuter Aktif */}
+          {localRaceHud && (() => {
+            const totalCp = RACE_TRACKS[localRaceHud.trackId].checkpoints.length;
+            const elapsed = Math.max(0, liveNow - localRaceHud.startedAt);
+            const inCd = liveNow < localRaceHud.countdownEndsAt;
+            return (
+              <div
+                className="hud-banner race-banner"
+                role="status"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <span>🏁</span>
+                <strong>
+                  {inCd
+                    ? 'Siap-siap...'
+                    : `CP ${Math.min(totalCp, localRaceHud.nextCheckpointIndex + 1)}/${totalCp} • ${formatRaceTime(elapsed)}`}
+                </strong>
+                {onCancelRace && (
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-ghost compact"
+                    onClick={() => onCancelRace(localRaceHud.trackId)}
+                    title="Batalkan Balap"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Banner Ajakan Suit (Batu-Gunting-Kertas) */}
           {rpsInvite && (
@@ -605,8 +716,18 @@ export function HudOverlay({
             </div>
           )}
 
+          {/* Bar Tuts Musik Band (Muncul saat duduk di alat musik Panggung Band!) */}
+          {activeBandInstrument && activeOverlay === 'none' && onPlayBandNote && (
+            <BandKeyBar
+              instrument={activeBandInstrument}
+              touchMode={false}
+              onPlayNote={onPlayBandNote}
+              onStandUp={onJump}
+            />
+          )}
+
           {/* Prompt Interaksi Kontekstual ([E] ... & [SPACE] Bangun) — selalu di atas dock */}
-          {activeOverlay === 'none' && (activePrompt || isSeated) && (
+          {activeOverlay === 'none' && !activeBandInstrument && (activePrompt || isSeated) && (
             <div className="hud-prompt-row" data-hud-zone="action-prompt">
               {activePrompt && (
                 <button
@@ -781,6 +902,16 @@ export function HudOverlay({
 
           {/* ZONA 5 (Bawah Tengah): Mini Icon Bar / Quick Drawer Anti-Tabrak Analog */}
           <div className="hud-mobile-center" data-hud-zone="mobile-mid-dock">
+            {/* Bar Tuts Musik Band Mobile (muncul rapi di atas mini-bar, aman dari analog & tombol aksi) */}
+            {activeBandInstrument && activeOverlay === 'none' && onPlayBandNote && (
+              <BandKeyBar
+                instrument={activeBandInstrument}
+                touchMode={true}
+                onPlayNote={onPlayBandNote}
+                onStandUp={onJump}
+              />
+            )}
+
             {/* Popover Emote di atas bar tengah */}
             {activeOverlay === 'emotes' && (
               <div

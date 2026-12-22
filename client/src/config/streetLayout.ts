@@ -72,6 +72,14 @@ export const STREET_PROPS = {
     promptAnchor: { gx: 31.2, gy: 15.2, gz: 38 },
     interactRadius: 2.25,
   },
+  raceStartBoard: {
+    // Garis Start/Finish & Papan Leaderboard Sirkuit Balap Skuter Jalan Kompleks
+    footprint: { minX: 17.3, maxX: 18.7, minY: 11.9, maxY: 12.6 } as GridBox,
+    interactSpot: { gx: 18.0, gy: 13.4, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 18.0, gy: 12.25, gz: 34 },
+    interactRadius: 2.55,
+  },
+  bandStageBounds: { minX: 6.4, maxX: 12.1, minY: 20.5, maxY: 22.3 } as GridBox,
   cafeBounds: { minX: 4.5, maxX: 14.8, minY: 4.5, maxY: 11.8 } as GridBox,
   martBounds: { minX: 21.2, maxX: 31.5, minY: 4.5, maxY: 11.8 } as GridBox,
   roadBounds: { minX: 0, maxX: 36, minY: 13.0, maxY: 17.4 } as GridBox,
@@ -100,6 +108,7 @@ export const STREET_OBSTACLES: GridBox[] = [
   STREET_PROPS.forestBusStop.footprint,
   STREET_PROPS.beachBusStop.footprint,
   STREET_PROPS.nightMarketGate.footprint,
+  STREET_PROPS.raceStartBoard.footprint,
   { minX: 5.2, maxX: 6.1, minY: 22.6, maxY: 23.5 },
   { minX: 29.8, maxX: 30.7, minY: 22.6, maxY: 23.5 },
 ];
@@ -170,6 +179,48 @@ export const STREET_SEATS: ClickableSpot[] = [
     footprint: { minX: 20.8, maxX: 23.0, minY: 22.8, maxY: 23.7 },
     seat: { gx: 21.9, gy: 23.25, direction: 'up_left' },
     exitSpot: { gx: 21.9, gy: 22.1 },
+    mode: 'mode_chat',
+  },
+
+  // 5 Alat Musik Auto-Sit di Panggung Musik Mini Teras Kafe (Gitar, Keyboard, Drum, Bass, Marakas)
+  {
+    id: 'band_street_guitar',
+    label: '🎸 Gitar Panggung',
+    footprint: { minX: 6.75, maxX: 7.65, minY: 21.35, maxY: 22.25 },
+    seat: { gx: 7.2, gy: 21.8, direction: 'down_right' },
+    exitSpot: { gx: 7.2, gy: 22.9 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_street_keyboard',
+    label: '🎹 Keyboard Panggung',
+    footprint: { minX: 7.85, maxX: 8.75, minY: 20.65, maxY: 21.55 },
+    seat: { gx: 8.3, gy: 21.1, direction: 'down_right' },
+    exitSpot: { gx: 8.3, gy: 22.7 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_street_drums',
+    label: '🥁 Drum Panggung',
+    footprint: { minX: 8.95, maxX: 9.85, minY: 20.55, maxY: 21.45 },
+    seat: { gx: 9.4, gy: 21.0, direction: 'down_left' },
+    exitSpot: { gx: 9.4, gy: 22.7 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_street_bass',
+    label: '🎸 Bass Panggung',
+    footprint: { minX: 10.05, maxX: 10.95, minY: 20.65, maxY: 21.55 },
+    seat: { gx: 10.5, gy: 21.1, direction: 'down_left' },
+    exitSpot: { gx: 10.5, gy: 22.7 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_street_maracas',
+    label: '🪇 Marakas Panggung',
+    footprint: { minX: 11.0, maxX: 11.9, minY: 21.35, maxY: 22.25 },
+    seat: { gx: 11.45, gy: 21.8, direction: 'down_left' },
+    exitSpot: { gx: 11.45, gy: 22.9 },
     mode: 'mode_chat',
   },
 ];

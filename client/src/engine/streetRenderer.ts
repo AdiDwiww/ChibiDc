@@ -18,6 +18,14 @@ import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
 import type { SkyEffectSystem } from './skyEffects';
+import {
+  drawActiveRaceCheckpointsAndArrow,
+  drawBandInstrumentSpot,
+  drawBandStageFloor,
+  drawRaceLeaderboardProp,
+  drawRaceStartLineFloor,
+  type ActiveRaceOverlay,
+} from './minigameRenderer';
 
 interface LightSource {
   gx: number;
@@ -94,8 +102,10 @@ function drawDiamond(
 }
 
 /**
- * Helper bersama menggambar Skuter Pixel warna jurusan (Reward Lv. 2+ Outdoor)
- * dipakai di Halaman Apartemen & Jalan Kompleks!
+ * Helper bersama menggambar Skuter Pixel 2-Pass (Back + Front) warna jurusan!
+ * - Pass 1 (`drawPixelScooter`): Roda berputar + bodi jok/dek + puff kecepatan + (saat hadap belakang: setang depan)
+ * - Karakter digambar di tengah dengan pose `'scooter'` (tangan pegang setang, kaki di dek!)
+ * - Pass 2 (`drawPixelScooterFront`): Tameng depan/setang/lampu sorot (hadap depan) atau spakbor belakang/lampu rem (hadap belakang)!
  */
 export function drawPixelScooter(
   ctx: CanvasRenderingContext2D,
@@ -109,41 +119,186 @@ export function drawPixelScooter(
   const x = Math.round(sx);
   const y = Math.round(sy);
   const rightFacing = dir === 'down_right' || dir === 'up_right';
+  const facingBack = dir === 'up_left' || dir === 'up_right';
   const sign = rightFacing ? 1 : -1;
-  const bob = moving ? Math.round(Math.sin(timeSec * 18) * 0.8) : 0;
+  const bob = moving ? Math.round(Math.sin(timeSec * 22) * 0.9) : Math.round(Math.sin(timeSec * 4) * 0.35);
+  const wheelPhase = moving ? Math.floor(timeSec * 18) % 4 : 0;
 
-  // Roda depan & belakang (outline gelap 1px)
-  ctx.fillStyle = ISO_OUTLINE;
-  ctx.fillRect(x - 10, y - 3, 5, 4);
-  ctx.fillRect(x + 5, y - 3, 5, 4);
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(x - 9, y - 2, 3, 2);
-  ctx.fillRect(x + 6, y - 2, 3, 2);
-  // Pelek kilau
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(x - 8, y - 2, 1, 1);
-  ctx.fillRect(x + 7, y - 2, 1, 1);
+  // 1. Efek asap/angin kecepatan di belakang roda belakang saat melaju!
+  if (moving) {
+    const puffPhase = (timeSec * 6) % 1;
+    const p1x = Math.round(x - sign * (13 + puffPhase * 9));
+    const p1y = Math.round(y - 3 - puffPhase * 4);
+    ctx.fillStyle = `rgba(226, 232, 240, ${(0.72 * (1 - puffPhase)).toFixed(2)})`;
+    ctx.fillRect(p1x - 2, p1y - 1, 4, 3);
+    const p2Phase = (timeSec * 6 + 0.5) % 1;
+    const p2x = Math.round(x - sign * (13 + p2Phase * 10));
+    const p2y = Math.round(y - 4 - p2Phase * 4);
+    ctx.fillStyle = `rgba(186, 230, 253, ${(0.55 * (1 - p2Phase)).toFixed(2)})`;
+    ctx.fillRect(p2x - 1, p2y - 1, 3, 2);
+  }
 
-  // Pijakan dek skuter
+  // Helper roda chunky berputar (outline 1px + ban gelap + pelek perak berputar)
+  const drawWheel = (wx: number, wy: number) => {
+    ctx.fillStyle = ISO_OUTLINE;
+    ctx.fillRect(wx - 3, wy - 5, 7, 6);
+    ctx.fillRect(wx - 2, wy - 6, 5, 8);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(wx - 2, wy - 4, 5, 4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(wx - 1, wy - 3, 3, 2);
+    // Spoke kilau berputar sesuai wheelPhase
+    const spX = wheelPhase === 0 ? -1 : wheelPhase === 1 ? 0 : wheelPhase === 2 ? 1 : 0;
+    const spY = wheelPhase === 1 ? -1 : wheelPhase === 3 ? 0 : -1;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(wx + spX, wy - 2 + spY, 1, 1);
+  };
+
+  const rearWx = x - sign * 9;
+  const frontWx = x + sign * 9;
+  drawWheel(rearWx, y + 1);
+  drawWheel(frontWx, y + 1);
+
+  // 2. Dek footboard (pijakan kaki lebar + aksen warna jurusan + jok belakang)
   ctx.fillStyle = ISO_OUTLINE;
-  ctx.fillRect(x - 9, y - 6 + bob, 18, 4);
+  ctx.fillRect(x - 12, y - 8 + bob, 24, 6);
   ctx.fillStyle = accentColor;
-  ctx.fillRect(x - 8, y - 5 + bob, 16, 2);
+  ctx.fillRect(x - 11, y - 7 + bob, 22, 4);
+  // Trim garis putih retro di sisi bodi skuter
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(x - 10, y - 5 + bob, 20, 1);
+  // Karpet pijakan gelap di atas dek
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(x - 5, y - 8 + bob, 10, 2);
 
-  // Tiang setang & lampu depan skuter
-  const stemX = x + sign * 7;
+  // Bodi belakang melengkung + jok kecil empuk
+  const rearBodyX = rightFacing ? x - 13 : x + 4;
   ctx.fillStyle = ISO_OUTLINE;
-  ctx.fillRect(stemX - 1, y - 16 + bob, 3, 12);
+  ctx.fillRect(rearBodyX, y - 12 + bob, 9, 6);
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(rearBodyX + 1, y - 11 + bob, 7, 4);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(rearBodyX + 1, y - 12 + bob, 6, 2);
+  // Lampu rem merah menyala di ujung belakang
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(rightFacing ? x - 13 : x + 12, y - 10 + bob, 2, 2);
+
+  // Jika menghadap belakang (up_left/up_right), gambar tameng depan & setang di BELAKANG chibi!
+  if (facingBack) {
+    const stemX = x + sign * 9;
+    // Sorot lampu depan di lantai depan skuter
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(stemX + sign * 3, y - 14 + bob);
+    ctx.lineTo(stemX + sign * 18, y - 19 + bob);
+    ctx.lineTo(stemX + sign * 18, y - 8 + bob);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tameng & tiang setang depan
+    ctx.fillStyle = ISO_OUTLINE;
+    ctx.fillRect(stemX - 3, y - 19 + bob, 6, 13);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(stemX - 2, y - 18 + bob, 4, 11);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(stemX - 1, y - 17 + bob, 1, 9);
+    // Setang T-bar + spion
+    ctx.fillStyle = ISO_OUTLINE;
+    ctx.fillRect(stemX - 5, y - 21 + bob, 11, 3);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(stemX - 4, y - 20 + bob, 9, 1);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(stemX - 5, y - 20 + bob, 2, 1);
+    ctx.fillRect(stemX + 4, y - 20 + bob, 2, 1);
+    // Lampu depan kuning terang
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(stemX + sign * 2, y - 18 + bob, 2, 3);
+  }
+}
+
+/**
+ * Pass 2 Skuter Pixel — digambar DI DEPAN kaki/tangan chibi agar benar-benar terlihat
+ * sedang duduk/berdiri DI DALAM skuter sambil memegang setang!
+ */
+export function drawPixelScooterFront(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  dir: Direction,
+  accentColor: string,
+  moving: boolean,
+  timeSec: number
+): void {
+  const x = Math.round(sx);
+  const y = Math.round(sy);
+  const rightFacing = dir === 'down_right' || dir === 'up_right';
+  const facingBack = dir === 'up_left' || dir === 'up_right';
+  const sign = rightFacing ? 1 : -1;
+  const bob = moving ? Math.round(Math.sin(timeSec * 22) * 0.9) : Math.round(Math.sin(timeSec * 4) * 0.35);
+
+  if (facingBack) {
+    // Saat hadap belakang: spakbor belakang + lampu rem menyala di depan tumit chibi
+    const rearX = rightFacing ? x - 12 : x + 5;
+    ctx.fillStyle = ISO_OUTLINE;
+    ctx.fillRect(rearX, y - 10 + bob, 8, 5);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(rearX + 1, y - 9 + bob, 6, 3);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(rightFacing ? rearX + 1 : rearX + 5, y - 9 + bob, 2, 2);
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillRect(rightFacing ? rearX + 1 : rearX + 6, y - 9 + bob, 1, 1);
+    return;
+  }
+
+  // Hadap depan (down_left / down_right): Tameng depan elegan + setang + spion + sorot lampu!
+  const stemX = x + sign * 8;
+
+  // Sorot cahaya lampu depan lembut
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.24)';
+  ctx.beginPath();
+  ctx.moveTo(stemX + sign * 3, y - 15 + bob);
+  ctx.lineTo(stemX + sign * 19, y - 19 + bob);
+  ctx.lineTo(stemX + sign * 19, y - 6 + bob);
+  ctx.closePath();
+  ctx.fill();
+
+  // Spakbor roda depan + tameng kaki (front shield)
+  ctx.fillStyle = ISO_OUTLINE;
+  ctx.fillRect(stemX - 2, y - 16 + bob, 6, 12);
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(stemX - 1, y - 15 + bob, 4, 10);
+  // Garis balap putih di tengah tameng
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(stemX + (rightFacing ? 1 : 0), y - 14 + bob, 1, 8);
+
+  // Tiang kemudi chrome & stang lebar tepat di genggaman tangan chibi
+  ctx.fillStyle = ISO_OUTLINE;
+  ctx.fillRect(stemX - 1, y - 20 + bob, 3, 5);
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(stemX, y - 15 + bob, 1, 10);
-  // Setang lebar
+  ctx.fillRect(stemX, y - 19 + bob, 1, 4);
+
+  // Setang T-bar + grip karet hitam di ujung kiri/kanan
   ctx.fillStyle = ISO_OUTLINE;
-  ctx.fillRect(stemX - 3, y - 17 + bob, 7, 3);
-  ctx.fillStyle = accentColor;
-  ctx.fillRect(stemX - 2, y - 16 + bob, 5, 1);
-  // Lampu depan kuning hangat
-  ctx.fillStyle = '#fef08a';
-  ctx.fillRect(stemX + sign * 2, y - 13 + bob, 2, 2);
+  ctx.fillRect(stemX - 5, y - 21 + bob, 11, 3);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(stemX - 3, y - 20 + bob, 7, 1);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(stemX - 4, y - 20 + bob, 2, 1);
+  ctx.fillRect(stemX + 3, y - 20 + bob, 2, 1);
+
+  // Spion mungil chrome di atas stang
+  ctx.fillStyle = ISO_OUTLINE;
+  ctx.fillRect(stemX - sign * 2, y - 24 + bob, 3, 3);
+  ctx.fillStyle = '#bae6fd';
+  ctx.fillRect(stemX - sign * 2 + 1, y - 23 + bob, 1, 1);
+
+  // Lampu depan retro bundar menyala kuning hangat + inti putih
+  ctx.fillStyle = ISO_OUTLINE;
+  ctx.fillRect(stemX + sign * 2, y - 18 + bob, 4, 4);
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(stemX + sign * 2 + (rightFacing ? 0 : 1), y - 17 + bob, 3, 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(stemX + sign * 3, y - 17 + bob, 1, 1);
 }
 
 /**
@@ -207,7 +362,8 @@ export function renderStreetWorldFrame(
   clickMarker: ClickMarker | null,
   nowMs: number,
   nightMarketOpen = false,
-  skyEffects?: SkyEffectSystem
+  skyEffects?: SkyEffectSystem,
+  raceOverlay?: ActiveRaceOverlay | null
 ): void {
   const timeSec = nowMs / 1000;
   ctx.imageSmoothingEnabled = false;
@@ -366,11 +522,16 @@ export function renderStreetWorldFrame(
   }
 
   // =========================================================================
-  // LAYER 2: TEMPAT DUDUK (Kursi Kafe & Bangku Taman Kota — WAJIB DI BAWAH KARAKTER!)
+  // LAYER 2: PANGGUNG BAND, GARIS START BALAP, & TEMPAT DUDUK (WAJIB DI BAWAH KARAKTER!)
   // =========================================================================
+  drawRaceStartLineFloor(ctx, 'street');
+  drawBandStageFloor(ctx, STREET_PROPS.bandStageBounds, timeSec, 'BAND STAGE');
+
   for (const s of STREET_SEATS) {
     const b = s.footprint;
-    if (s.id.startsWith('street_cafe_')) {
+    if (s.id.startsWith('band_')) {
+      drawBandInstrumentSpot(ctx, s, timeSec);
+    } else if (s.id.startsWith('street_cafe_')) {
       drawBox(ctx, b.minX + 0.08, b.minY + 0.08, 0.64, 0.64, 0, 5.5, '#f59e0b', '#d97706', '#92400e', 0.16);
     } else {
       drawBox(ctx, b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY, 0, 5.5, '#a66e46', '#7a4d2f', '#593620', 0.18);
@@ -397,6 +558,15 @@ export function renderStreetWorldFrame(
       ctx.font = 'bold 6px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('APARTEMEN ▲', Math.round(sp.x), Math.round(sp.y + 2));
+    },
+  });
+
+  // 3A-2. PAPAN LEADERBOARD & START SIRKUIT BALAP SKUTER
+  drawList.push({
+    depthKey: 18.0 + 12.6,
+    tieBreak: 3,
+    draw: () => {
+      drawRaceLeaderboardProp(ctx, STREET_PROPS.raceStartBoard.footprint, timeSec, 'BALAP SKUTER');
     },
   });
 
@@ -748,7 +918,7 @@ export function renderStreetWorldFrame(
         const jumpScale = Math.max(0.55, 1 - p.z * 0.015);
         ctx.fillStyle = 'rgba(15, 12, 24, 0.36)';
         ctx.beginPath();
-        ctx.ellipse(foot.x, foot.y + 1, (scoot ? 10 : 7.5) * jumpScale, 3.8 * jumpScale, 0, 0, Math.PI * 2);
+        ctx.ellipse(foot.x, foot.y + 1, (scoot ? 13.5 : 7.5) * jumpScale, (scoot ? 5.0 : 3.8) * jumpScale, 0, 0, Math.PI * 2);
         ctx.fill();
 
         const isSelf = p.id === selfId;
@@ -769,12 +939,12 @@ export function renderStreetWorldFrame(
         const bounce = p.isSpeaking ? Math.sin(nowMs * 0.018) * 1.6 : 0;
         p.speakBouncePx = bounce - p.z;
         const shakeX = p.pokeShakeUntil > nowMs ? Math.sin(nowMs * 0.08) * 2.5 : 0;
-        const spritePos = gridToIso(p.renderGx, p.renderGy, p.z + (scoot ? 4 : 0));
-        const frame = Math.floor(p.animTime * (p.state === 'walk' ? 7 : 2.5));
-        const sprite = provider.getFrame(p.avatar, scoot ? 'idle' : p.state, p.direction, frame);
+        const spritePos = gridToIso(p.renderGx, p.renderGy, p.z + (scoot ? 5 : 0));
+        const frame = Math.floor(p.animTime * (p.state === 'walk' ? (scoot ? 10 : 7) : 2.5));
+        const sprite = provider.getFrame(p.avatar, scoot ? 'scooter' : p.state, p.direction, frame);
+        const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
 
         if (scoot) {
-          const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
           drawPixelScooter(
             ctx,
             foot.x + shakeX,
@@ -790,6 +960,18 @@ export function renderStreetWorldFrame(
         const drawY = Math.round(spritePos.y - SPRITE_HEIGHT + 4 + bounce);
         ctx.drawImage(sprite, drawX, drawY);
 
+        if (scoot) {
+          drawPixelScooterFront(
+            ctx,
+            foot.x + shakeX,
+            foot.y - p.z,
+            p.direction,
+            slotMeta.color,
+            p.state === 'walk',
+            timeSec
+          );
+        }
+
         if (p.heldItem) {
           const itemCanvas = getItemSpriteCanvas(p.heldItem);
           const handOffX = p.direction === 'down_left' || p.direction === 'up_left' ? -12 : 4;
@@ -803,6 +985,9 @@ export function renderStreetWorldFrame(
   for (const item of drawList) item.draw();
 
   // Partikel dunia (Sparkle Trail Lv.8+, proyektil, bintang level up) + Kembang Api / Lentera
+  if (raceOverlay) {
+    drawActiveRaceCheckpointsAndArrow(ctx, 'street', raceOverlay, timeSec);
+  }
   particles.renderParticles(ctx);
   if (skyEffects) skyEffects.renderInWorld(ctx, 'street', nowMs);
 
@@ -827,8 +1012,10 @@ export function renderStreetWorldFrame(
   // =========================================================================
   if (atmosphere.darknessColor) {
     const lights: LightSource[] = [
-      // Terang hangat Kafe Cozy Corner
+      // Terang hangat Kafe Cozy Corner + Panggung Band + Papan Balap
       { gx: 9.5, gy: 7.5, gz: 16, cutR: 112, cutAlpha: 0.9, glowR: 96, glowRgb: [255, 206, 128], glowAlpha: 0.17 },
+      { gx: 9.2, gy: 21.4, gz: 12, cutR: 88, cutAlpha: 0.84, glowR: 78, glowRgb: [244, 114, 182], glowAlpha: 0.16 },
+      { gx: 18.0, gy: 12.6, gz: 18, cutR: 72, cutAlpha: 0.8, glowR: 64, glowRgb: [250, 204, 21], glowAlpha: 0.14 },
       // Cahaya neon terang Minimarket 24 Jam
       { gx: 25.4, gy: 7.4, gz: 16, cutR: 124, cutAlpha: 0.95, glowR: 108, glowRgb: [224, 247, 250], glowAlpha: 0.18 },
       // Cahaya neon pink-cyan Mesin Capit

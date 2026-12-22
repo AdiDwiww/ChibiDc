@@ -580,6 +580,13 @@ export const LOUNGE_SOCIAL_PROPS = {
     promptAnchor: { gx: 34.65, gy: 15.0, gz: 28 },
     interactRadius: 1.85,
   },
+  hideSeekBell: {
+    // Lonceng & Panel Mode Petak Umpet di Ruang Tengah apartemen
+    footprint: { minX: 31.8, maxX: 32.8, minY: 11.7, maxY: 12.7 } as GridBox,
+    interactSpot: { gx: 31.4, gy: 13.2, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 32.3, gy: 12.2, gz: 28 },
+    interactRadius: 2.05,
+  },
 };
 
 export const WHITEBOARD_W = 64;
@@ -1498,6 +1505,7 @@ export const FURNITURE_OBSTACLES: GridBox[] = [
   { minX: 36.1, maxX: 39.3, minY: 15.15, maxY: 16.02 }, // b. inggris rak buku tinggi rapat dinding!
   { minX: 36.5, maxX: 37.9, minY: 16.6, maxY: 17.5 }, // b. inggris meja podcast terbuka
   { minX: 39.8, maxX: 40.45, minY: 15.25, maxY: 15.85 }, // b. inggris lampu berdiri
+  LOUNGE_SOCIAL_PROPS.hideSeekBell.footprint, // Lonceng Mode Petak Umpet Ruang Tengah
 
   // Ruang Tengah / Lounge
   { minX: 13.2, maxX: 14.1, minY: 13.1, maxY: 13.9 }, // Radio Retro

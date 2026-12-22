@@ -33,6 +33,7 @@ export type OutfitStyle = 'hoodie' | 'shirt' | 'cardigan' | 'lab_coat' | 'jacket
 export type CharacterState =
   | 'idle'
   | 'walk'
+  | 'scooter'
   | 'swim'
   | 'sleep'
   | 'mode_chat'
@@ -327,12 +328,88 @@ export interface SpecialZonesState {
   adminForceNightMarketOpen: boolean;
 }
 
+export type BandInstrumentId = 'guitar' | 'keyboard' | 'drums' | 'bass' | 'maracas';
+
+export type HideSeekArea = 'apartment' | 'all';
+export type HideSeekPhase = 'idle' | 'hiding' | 'seeking' | 'ended';
+
+export interface HideSeekState {
+  active: boolean;
+  phase: HideSeekPhase;
+  area: HideSeekArea;
+  durationSec: 120 | 180;
+  startedByPlayerId: string;
+  startedByNickname: string;
+  seekerId: string;
+  seekerNickname: string;
+  hiderIds: string[];
+  foundIds: string[];
+  startedAt?: number;
+  hideEndsAt: number;
+  endsAt: number;
+  winner?: 'seeker' | 'hiders' | 'cancelled' | null;
+  winnerSummary?: string;
+}
+
+export interface GarticFeedEntry {
+  id: string;
+  playerId?: string;
+  nickname: string;
+  text: string;
+  correct: boolean;
+  system?: boolean;
+  timestamp: number;
+}
+
+export interface GarticState {
+  active: boolean;
+  roundId: string;
+  drawerId: string;
+  drawerNickname: string;
+  maskedWord: string;
+  wordLength: number;
+  category: string;
+  endsAt: number;
+  guessedPlayerIds: string[];
+  lastRevealedWord?: string | null;
+  feed: GarticFeedEntry[];
+}
+
+export type RaceTrackId = 'street' | 'beach';
+
+export interface RaceLeaderboardEntry {
+  nickname: string;
+  slot: SlotId;
+  timeMs: number;
+  recordedAt: number;
+}
+
+export interface ActiveRaceState {
+  raceId: string;
+  trackId: RaceTrackId;
+  mode: 'solo' | 'multi';
+  startedByPlayerId?: string;
+  startedByNickname: string;
+  participantIds: string[];
+  finished: Array<{ playerId: string; nickname: string; timeMs: number }>;
+  countdownEndsAt: number;
+  startedAt: number;
+}
+
+export interface MinigameWorldState {
+  hideSeek: HideSeekState | null;
+  gartic: GarticState | null;
+  activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>>;
+  raceLeaderboards: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+}
+
 export interface PersistedRoomData {
   coLiving: CoLivingState;
   social?: SocialWorldState;
   economy?: EconomyWorldState;
   nature?: NatureWorldState;
   special?: SpecialZonesState;
+  raceLeaderboards?: Record<RaceTrackId, RaceLeaderboardEntry[]>;
   gameDay: number;
   gameMinutes: number;
   weather: WeatherMode;
@@ -620,4 +697,38 @@ export interface CaveDiscoverPayload {
 
 export interface AdminToggleNightMarketPayload {
   open: boolean;
+}
+
+export interface HideSeekStartPayload {
+  area: HideSeekArea;
+  durationSec: 120 | 180;
+}
+
+export interface HideSeekCatchPayload {
+  targetPlayerId: string;
+}
+
+export interface GarticGuessPayload {
+  guess?: string;
+  text?: string;
+}
+
+export interface MusicNotePayload {
+  instrument: BandInstrumentId;
+  noteIndex: number;
+}
+
+export interface RaceStartPayload {
+  trackId: RaceTrackId;
+  mode: 'solo' | 'multi';
+}
+
+export interface RaceFinishPayload {
+  trackId: RaceTrackId;
+  raceId: string;
+  timeMs: number;
+}
+
+export interface RaceCancelPayload {
+  trackId: RaceTrackId;
 }

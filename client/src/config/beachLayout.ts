@@ -21,6 +21,13 @@ export const BEACH_PROPS = {
     promptAnchor: { gx: 20.15, gy: 6.55, gz: 22 },
     interactRadius: 1.9,
   },
+  raceStartBoard: {
+    // Garis Start/Finish & Papan Leaderboard Balap Skuter Pesisir Pantai
+    footprint: { minX: 13.7, maxX: 15.1, minY: 6.5, maxY: 7.2 } as GridBox,
+    interactSpot: { gx: 14.4, gy: 8.1, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 14.4, gy: 6.85, gz: 32 },
+    interactRadius: 2.35,
+  },
   campfire: {
     footprint: { minX: 9.3, maxX: 10.7, minY: 10.3, maxY: 11.5 } as GridBox,
     pos: { gx: 10.0, gy: 10.9 },
@@ -48,6 +55,7 @@ export const BEACH_PROPS = {
 export const BEACH_OBSTACLES: GridBox[] = [
   BEACH_PROPS.streetBusStop.footprint,
   BEACH_PROPS.shippingBin.footprint,
+  BEACH_PROPS.raceStartBoard.footprint,
   BEACH_PROPS.campfire.footprint,
   // Tiang ayunan pantai (kiri & kanan rangka, kursi tengah tetap walkable/auto-sit!)
   { minX: 22.8, maxX: 23.3, minY: 9.8, maxY: 10.6 },

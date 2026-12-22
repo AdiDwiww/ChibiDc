@@ -15,6 +15,7 @@ interface MinimapRadarProps {
   currentZoneId: MapZoneId | null;
   special?: SpecialZonesState | null;
   nightMarketOpen?: boolean;
+  hideOtherPlayers?: boolean;
   compact?: boolean;
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
@@ -55,10 +56,11 @@ const ROOFTOP_MINI_SPOTS: Array<{
   gy: number;
 }> = [
   { id: 'lift', label: '🛗 LIFT', color: '#38bdf8', left: 42, top: 6, width: 18, height: 14, gx: 13.0, gy: 6.4 },
-  { id: 'cinema', label: '🎬 CINEMA', color: '#818cf8', left: 10, top: 24, width: 42, height: 34, gx: 7.5, gy: 10.6 },
-  { id: 'bbq', label: '🔥 BBQ', color: '#fb923c', left: 66, top: 24, width: 26, height: 24, gx: 19.6, gy: 8.6 },
-  { id: 'telescope', label: '🔭 BINTANG', color: '#facc15', left: 68, top: 54, width: 24, height: 24, gx: 20.6, gy: 15.8 },
-  { id: 'photo', label: '📸 SKYLINE', color: '#4ade80', left: 16, top: 66, width: 46, height: 24, gx: 10.5, gy: 16.0 },
+  { id: 'cinema', label: '🎬 CINEMA', color: '#818cf8', left: 8, top: 24, width: 42, height: 34, gx: 7.5, gy: 10.6 },
+  { id: 'bbq', label: '🔥 BBQ', color: '#fb923c', left: 64, top: 22, width: 28, height: 22, gx: 19.6, gy: 8.6 },
+  { id: 'band', label: '🎸 BAND', color: '#f472b6', left: 54, top: 46, width: 22, height: 18, gx: 17.0, gy: 13.7 },
+  { id: 'telescope', label: '🔭 BINTANG', color: '#facc15', left: 78, top: 52, width: 20, height: 26, gx: 20.6, gy: 15.8 },
+  { id: 'photo', label: '📸 SKYLINE', color: '#4ade80', left: 10, top: 66, width: 54, height: 24, gx: 10.5, gy: 16.0 },
 ];
 
 /**
@@ -81,10 +83,12 @@ const STREET_MINI_SPOTS: Array<{
   { id: 'cafe', label: '☕ KAFE', color: '#fb923c', left: 6, top: 24, width: 28, height: 20, gx: 9.8, gy: 7.2 },
   { id: 'bin', label: '📦 JUAL', color: '#eab308', left: 36, top: 26, width: 16, height: 15, gx: 15.45, gy: 10.8 },
   { id: 'market', label: '🏪 24H', color: '#38bdf8', left: 56, top: 24, width: 25, height: 20, gx: 25.0, gy: 7.2 },
-  { id: 'claw', label: '🕹️ CAPIT', color: '#f472b6', left: 82, top: 24, width: 15, height: 20, gx: 29.8, gy: 7.3 },
-  { id: 'night_market', label: '🏮 PASAR', color: '#f97316', left: 76, top: 45, width: 21, height: 13, gx: 29.6, gy: 15.2 },
-  { id: 'bus_forest', label: '🚌 HUTAN', color: '#22c55e', left: 3, top: 60, width: 21, height: 22, gx: 6.35, gy: 18.15 },
-  { id: 'park', label: '⛲ TAMAN', color: '#4ade80', left: 26, top: 60, width: 48, height: 28, gx: 18.0, gy: 19.2 },
+  { id: 'claw', label: '🕹️ CAPIT', color: '#f472b6', left: 82, top: 24, width: 15, height: 18, gx: 29.8, gy: 7.3 },
+  { id: 'race', label: '🏁 BALAP', color: '#facc15', left: 36, top: 43, width: 24, height: 14, gx: 18.0, gy: 15.2 },
+  { id: 'night_market', label: '🏮 PASAR', color: '#f97316', left: 76, top: 44, width: 21, height: 13, gx: 29.6, gy: 15.2 },
+  { id: 'bus_forest', label: '🚌 HUTAN', color: '#22c55e', left: 3, top: 60, width: 19, height: 18, gx: 6.35, gy: 18.15 },
+  { id: 'band', label: '🎸 BAND', color: '#f472b6', left: 4, top: 80, width: 26, height: 14, gx: 9.2, gy: 21.6 },
+  { id: 'park', label: '⛲ TAMAN', color: '#4ade80', left: 32, top: 60, width: 42, height: 28, gx: 18.0, gy: 19.2 },
   { id: 'bus_beach', label: '🚌 PANTAI', color: '#06b6d4', left: 76, top: 60, width: 21, height: 22, gx: 29.65, gy: 18.15 },
 ];
 
@@ -100,6 +104,7 @@ const BEACH_MINI_SPOTS: Array<{
   gy: number;
 }> = [
   { id: 'bus', label: '🚌 KOTA', color: '#fb923c', left: 37, top: 5, width: 24, height: 15, gx: 17.0, gy: 6.6 },
+  { id: 'race', label: '🏁 BALAP', color: '#facc15', left: 10, top: 6, width: 24, height: 14, gx: 14.4, gy: 8.6 },
   { id: 'bin', label: '📦 JUAL', color: '#eab308', left: 63, top: 7, width: 18, height: 14, gx: 20.15, gy: 7.65 },
   { id: 'fire', label: '🔥 API', color: '#f97316', left: 10, top: 24, width: 26, height: 20, gx: 10.0, gy: 12.6 },
   { id: 'swing', label: '🌴 AYUNAN', color: '#22c55e', left: 66, top: 24, width: 26, height: 20, gx: 24.75, gy: 11.4 },
@@ -167,6 +172,7 @@ export function MinimapRadar({
   currentZoneId,
   special,
   nightMarketOpen = false,
+  hideOtherPlayers = false,
   compact = false,
   onNavigateZone,
   onNavigateRooftopSpot,
@@ -180,7 +186,10 @@ export function MinimapRadar({
   onClose,
 }: MinimapRadarProps) {
   const [tab, setTab] = useState<'floorplan' | 'world'>('floorplan');
-  const zonePlayers = players.filter((p) => (p.zoneId ?? 'apartment') === selfZoneId);
+  const allZonePlayers = players.filter((p) => (p.zoneId ?? 'apartment') === selfZoneId);
+  const zonePlayers = hideOtherPlayers
+    ? allZonePlayers.filter((p) => p.id === selfId)
+    : allZonePlayers;
 
   return (
     <aside
@@ -548,9 +557,16 @@ export function MinimapRadar({
         )
       ) : (
         <div className="world-map-list">
+          {hideOtherPlayers && (
+            <div className="coliving-empty-note" style={{ marginBottom: 6 }}>
+              🙈 Petak Umpet sedang berlangsung — radar posisi teman &amp; tombol Samperin disembunyikan!
+            </div>
+          )}
           {WORLD_ZONES.filter((wz) => !wz.secret || Boolean(special?.crystalCaveDiscovered)).map(
             (wz) => {
-              const herePlayers = players.filter((p) => (p.zoneId ?? 'apartment') === wz.id);
+              const herePlayers = hideOtherPlayers
+                ? players.filter((p) => p.id === selfId && (p.zoneId ?? 'apartment') === wz.id)
+                : players.filter((p) => (p.zoneId ?? 'apartment') === wz.id);
               const isHere = selfZoneId === wz.id;
               const isNightClosed = Boolean(wz.nightOnly && !nightMarketOpen);
               const canEnter = wz.playable && !isNightClosed;
@@ -565,7 +581,9 @@ export function MinimapRadar({
                       <strong>
                         {compact ? wz.name.split(' ').slice(0, 2).join(' ') : wz.name}
                       </strong>
-                      <span className="world-zone-count">{herePlayers.length}</span>
+                      <span className="world-zone-count">
+                        {hideOtherPlayers ? '?' : herePlayers.length}
+                      </span>
                     </div>
                     {isNightClosed ? (
                       <span className="world-zone-soon" title="Pasar Malam buka jam 19:00 – 03:00">
@@ -585,7 +603,7 @@ export function MinimapRadar({
                     )}
                   </div>
 
-                  {herePlayers.length > 0 && (
+                  {!hideOtherPlayers && herePlayers.length > 0 && (
                     <div className="world-zone-friends">
                       {herePlayers.map((fp) => {
                         const sm = SLOTS[fp.avatar.slot] ?? SLOTS.ilkom_1;

@@ -251,6 +251,21 @@ export class ParticleSystem {
     }
   }
 
+  emitBandNote(worldX: number, worldY: number, color = '#fde047'): void {
+    this.particles.push({
+      x: worldX + (Math.random() - 0.5) * 10,
+      y: worldY - 28,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -18 - Math.random() * 8,
+      age: 0,
+      maxAge: 1.1,
+      kind: 'letter',
+      color,
+      glyph: 'NOTE',
+      size: 2,
+    });
+  }
+
   emitPillowFeathers(worldX: number, worldY: number): void {
     for (let i = 0; i < 12; i++) {
       this.particles.push({

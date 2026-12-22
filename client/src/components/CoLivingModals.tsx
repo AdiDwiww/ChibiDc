@@ -1059,6 +1059,14 @@ export function SettingsModal({
               >
                 {audioSettings.bgmEnabled ? '🎵 BGM ON' : '🎵 BGM OFF'}
               </button>
+              <button
+                type="button"
+                className={`ui-btn compact tiny-btn ${!audioSettings.bandMuted ? 'ui-btn-secondary' : 'ui-btn-ghost'}`}
+                onClick={() => onChangeAudioSettings({ bandMuted: !audioSettings.bandMuted })}
+                title="Mute atau nyalakan suara alat musik Band Jam Session"
+              >
+                {audioSettings.bandMuted ? '🔇 Band Muted' : '🎸 Band ON'}
+              </button>
             </div>
           </div>
 
@@ -1296,6 +1304,7 @@ interface MinimapModalProps {
   currentZoneId: MapZoneId | null;
   special?: SpecialZonesState | null;
   nightMarketOpen?: boolean;
+  hideOtherPlayers?: boolean;
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
   onNavigateStreetSpot?: (gx: number, gy: number) => void;
@@ -1315,6 +1324,7 @@ export function MinimapModal({
   currentZoneId,
   special,
   nightMarketOpen,
+  hideOtherPlayers = false,
   onNavigateZone,
   onNavigateRooftopSpot,
   onNavigateStreetSpot,
@@ -1346,6 +1356,7 @@ export function MinimapModal({
         currentZoneId={currentZoneId}
         special={special}
         nightMarketOpen={nightMarketOpen}
+        hideOtherPlayers={hideOtherPlayers}
         onNavigateZone={(z) => {
           onNavigateZone(z);
           onClose();

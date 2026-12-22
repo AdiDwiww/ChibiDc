@@ -14,6 +14,7 @@ import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
 import type { SkyEffectSystem } from './skyEffects';
+import { drawBandInstrumentSpot, drawBandStageFloor } from './minigameRenderer';
 import type { GridBox } from '../types';
 
 const outlineColor = ISO_OUTLINE;
@@ -316,11 +317,14 @@ export function renderRooftopWorldFrame(
     ctx.stroke();
   }
 
-  // 2. LAYER 2 — TEMPAT DUDUK (Beanbag Cinema, Kursi BBQ, Bangku Skyline — WAJIB DI BAWAH KARAKTER!)
+  // 2. LAYER 2 — PANGGUNG BAND ROOFTOP & TEMPAT DUDUK (WAJIB DI BAWAH KARAKTER!)
+  drawBandStageFloor(ctx, ROOFTOP_PROPS.bandStageBounds, now / 1000, 'ROOFTOP BAND');
   const beanColors = ['#a855f7', '#ec4899', '#38bdf8', '#f59e0b', '#4ade80'];
   ROOFTOP_SEATS.forEach((s, idx) => {
     const b = s.footprint;
-    if (s.id.startsWith('roof_bean_')) {
+    if (s.id.startsWith('band_')) {
+      drawBandInstrumentSpot(ctx, s, now / 1000);
+    } else if (s.id.startsWith('roof_bean_')) {
       const col = beanColors[idx % beanColors.length];
       drawIsoBox(ctx, b.minX + 0.08, b.minY + 0.08, 0.84, 0.84, 0, 5, col, '#4c1d95', '#3b1475');
     } else if (s.id.startsWith('roof_bbq_stool_')) {
@@ -646,6 +650,13 @@ export function renderRooftopWorldFrame(
         cutAlpha: 0.72,
         glowColor: '#bae6fd',
         glowAlpha: 0.12,
+      },
+      {
+        ...gridToIso(17.0, 12.1, 14),
+        radius: 86,
+        cutAlpha: 0.84,
+        glowColor: '#f472b6',
+        glowAlpha: 0.17,
       },
       ...(skyEffects
         ? skyEffects.getLightSources('rooftop').map((sl) => ({

@@ -36,6 +36,7 @@ export const ROOFTOP_PROPS = {
     interactRadius: 2.05,
   },
   photoDeckBounds: { minX: 5.2, maxX: 13.0, minY: 12.6, maxY: 17.1 } as GridBox,
+  bandStageBounds: { minX: 14.4, maxX: 19.6, minY: 11.1, maxY: 13.2 } as GridBox,
 };
 
 export const ROOFTOP_OBSTACLES: GridBox[] = [
@@ -100,6 +101,48 @@ export const ROOFTOP_SEATS: ClickableSpot[] = [
     seat: { gx: 10.8, gy: 15.55, direction: 'down_left' },
     exitSpot: { gx: 10.8, gy: 14.4 },
     mode: 'mode_relax',
+  },
+
+  // 5 Alat Musik Auto-Sit di Panggung Jam Session Rooftop!
+  {
+    id: 'band_roof_guitar',
+    label: '🎸 Gitar Rooftop',
+    footprint: { minX: 14.55, maxX: 15.45, minY: 12.15, maxY: 13.05 },
+    seat: { gx: 15.0, gy: 12.6, direction: 'down_right' },
+    exitSpot: { gx: 15.0, gy: 13.8 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_roof_keyboard',
+    label: '🎹 Keyboard Rooftop',
+    footprint: { minX: 15.55, maxX: 16.45, minY: 11.25, maxY: 12.15 },
+    seat: { gx: 16.0, gy: 11.7, direction: 'down_right' },
+    exitSpot: { gx: 16.0, gy: 13.7 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_roof_drums',
+    label: '🥁 Drum Rooftop',
+    footprint: { minX: 16.65, maxX: 17.55, minY: 11.15, maxY: 12.05 },
+    seat: { gx: 17.1, gy: 11.6, direction: 'down_left' },
+    exitSpot: { gx: 17.1, gy: 13.7 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_roof_bass',
+    label: '🎸 Bass Rooftop',
+    footprint: { minX: 17.75, maxX: 18.65, minY: 11.25, maxY: 12.15 },
+    seat: { gx: 18.2, gy: 11.7, direction: 'down_left' },
+    exitSpot: { gx: 18.2, gy: 13.7 },
+    mode: 'mode_chat',
+  },
+  {
+    id: 'band_roof_maracas',
+    label: '🪇 Marakas Rooftop',
+    footprint: { minX: 18.6, maxX: 19.5, minY: 12.15, maxY: 13.05 },
+    seat: { gx: 19.05, gy: 12.6, direction: 'down_left' },
+    exitSpot: { gx: 19.05, gy: 13.8 },
+    mode: 'mode_chat',
   },
 ];
 

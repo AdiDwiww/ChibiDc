@@ -207,6 +207,15 @@ export function getMobileActionMeta(
       color: prompt.phase === 'bite' ? '#facc15' : '#38bdf8',
     };
   }
+  if (prompt.kind === 'hide_seek_bell') {
+    return { icon: '🙈', label: 'Umpet', color: '#facc15' };
+  }
+  if (prompt.kind === 'hide_seek_catch') {
+    return { icon: '🖐️', label: 'Tangkap!', color: '#ef4444' };
+  }
+  if (prompt.kind === 'race_board_street' || prompt.kind === 'race_board_beach') {
+    return { icon: '🏁', label: 'Balap', color: '#facc15' };
+  }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
     icon: short?.icon ?? prompt.icon,
