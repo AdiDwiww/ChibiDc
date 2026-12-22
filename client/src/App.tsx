@@ -73,6 +73,7 @@ import {
   type JoinErrorEvent,
   type KitchenCookedEvent,
   type MorningSkipEvent,
+  type NatureUpdatedEvent,
   type PlayerAteEvent,
   type PlayerAvatarUpdatedEvent,
   type PlayerChatEvent,
@@ -115,6 +116,7 @@ import type {
   ActiveInteraction,
   ActiveOverlay,
   AppRunMode,
+  AquariumFishId,
   AudioSettings,
   AvatarConfig,
   CameraZoomMode,
@@ -138,6 +140,7 @@ import type {
   ItemId,
   MadingColor,
   MapZoneId,
+  NatureWorldState,
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
@@ -254,6 +257,7 @@ export default function App() {
   const [coLiving, setCoLiving] = useState<CoLivingState | null>(null);
   const [socialWorld, setSocialWorld] = useState<SocialWorldState | null>(null);
   const [economy, setEconomy] = useState<EconomyWorldState | null>(null);
+  const [nature, setNature] = useState<NatureWorldState | null>(null);
   const [onScooter, setOnScooter] = useState<boolean>(false);
   const [sparkleTrailEnabled, setSparkleTrailEnabled] = useState<boolean>(() =>
     loadSparkleTrailEnabled()
@@ -339,6 +343,16 @@ export default function App() {
     gx: number;
     gy: number;
   } | null>(null);
+  const [navigateBeachCommand, setNavigateBeachCommand] = useState<{
+    id: number;
+    gx: number;
+    gy: number;
+  } | null>(null);
+  const [navigateForestCommand, setNavigateForestCommand] = useState<{
+    id: number;
+    gx: number;
+    gy: number;
+  } | null>(null);
 
   const joystickVectorRef = useRef<JoystickVector>({ sx: 0, sy: 0 });
   const capturePhotoRef = useRef<(() => { fullPng: string; thumbJpeg: string } | null) | null>(null);
@@ -364,12 +378,13 @@ export default function App() {
   const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
   const canUseScooter =
     selfLevel >= 2 &&
+    currentState !== 'swim' &&
+    currentState !== 'sleep' &&
+    !selfPlayer?.seatId &&
     (selfZoneId === 'street' ||
-      (selfZoneId === 'apartment' &&
-        (!currentZoneId || !MAP_ZONES[currentZoneId]?.isIndoor) &&
-        currentState !== 'swim' &&
-        currentState !== 'sleep' &&
-        !selfPlayer?.seatId));
+      selfZoneId === 'beach' ||
+      selfZoneId === 'forest' ||
+      (selfZoneId === 'apartment' && (!currentZoneId || !MAP_ZONES[currentZoneId]?.isIndoor)));
   const nearDiningTable =
     selfPlayer && selfZoneId === 'apartment'
       ? isNearDiningTable(selfPlayer.x, selfPlayer.y)
@@ -630,6 +645,7 @@ export default function App() {
       if (data.coLiving) setCoLiving(data.coLiving);
       if (data.social) setSocialWorld(data.social);
       if (data.economy) setEconomy(data.economy);
+      if (data.nature) setNature(data.nature);
       if (Array.isArray(data.inventory)) setInventory(data.inventory);
       if (data.clock) setGameClock(data.clock);
       if (data.sleepVote) setSleepVote(data.sleepVote);
@@ -659,6 +675,7 @@ export default function App() {
       if (data.clock) setGameClock(data.clock);
       if (data.weather) setWeather(data.weather);
       if (data.coLiving) setCoLiving(data.coLiving);
+      if (data.nature) setNature(data.nature);
 
       const wokenMap = new Map(data.wokenPlayers.map((w) => [w.playerId, w]));
       setPlayers((prev) =>
@@ -1019,6 +1036,11 @@ export default function App() {
       if (data.notice) pushToast(data.notice);
     });
 
+    socket.on('nature:updated', (data: NatureUpdatedEvent) => {
+      if (data.nature) setNature(data.nature);
+      if (data.notice) pushToast(data.notice);
+    });
+
     socket.on('claw:started', (data: ClawStartedEvent) => {
       if (data?.sessionId) {
         setClawResult(null);
@@ -1128,6 +1150,22 @@ export default function App() {
         3800,
         '#fbbf24'
       );
+      if (data.recipeId === 'sup_jamur' || data.recipeId === 'teh_madu') {
+        setGiftedStatuses((prev) => {
+          const next = new Map(prev);
+          next.set(data.playerId, {
+            playerId: data.playerId,
+            itemId: 'biologi',
+            icon: '✨',
+            label: 'Aura Hangat',
+            statusText: '✨ Aura Hangat Hutan',
+            color: '#fbbf24',
+            fromNickname: data.recipeName,
+            expiresAt: performance.now() + 10000,
+          });
+          return next;
+        });
+      }
     });
 
     socket.on('player:left', ({ playerId }: { playerId: string }) => {
@@ -1453,6 +1491,51 @@ export default function App() {
     setNavigateStreetCommand({ id: Date.now(), gx, gy });
   }, []);
 
+  const handleNavigateBeachSpot = useCallback((gx: number, gy: number) => {
+    setNavigateBeachCommand({ id: Date.now(), gx, gy });
+  }, []);
+
+  const handleNavigateForestSpot = useCallback((gx: number, gy: number) => {
+    setNavigateForestCommand({ id: Date.now(), gx, gy });
+  }, []);
+
+  const handleForageSpot = useCallback((spotId: string) => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playForagePick();
+    socketRef.current.emit('forest:forage', { spotId });
+  }, []);
+
+  const handleCatchFirefly = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playFireflyCatch();
+    socketRef.current.emit('forest:catch_firefly', {});
+  }, []);
+
+  const handleBoardBeachBoat = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playBoatPaddle();
+    socketRef.current.emit('beach:boat_board', {});
+  }, []);
+
+  const handleLeaveBeachBoat = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('beach:boat_leave', {});
+  }, []);
+
+  const handleMoveBeachBoat = useCallback((gx: number, gy: number, direction: Direction) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('beach:boat_move', { gx, gy, direction });
+  }, []);
+
+  const handleOnsenComplete = useCallback(() => {
+    syncMyStats(selfHungerRef.current, 100);
+    soundManager.playOnsenRelax();
+    const myId = socketRef.current?.id;
+    if (myId) {
+      pushPlayerBubble(myId, '♨️ Hangat & rileks! Bersih 100%', 3800, '#2dd4bf');
+    }
+  }, [syncMyStats, pushPlayerBubble]);
+
   const handleToggleScooter = useCallback(() => {
     if (!canUseScooter) {
       if (selfLevel < 2) {
@@ -1519,7 +1602,7 @@ export default function App() {
     socketRef.current.emit('room:set_decor', { anchorId, decorId });
   }, []);
 
-  const handleAddAquariumFish = useCallback((fishItemId: 'ikan_nila' | 'ikan_mas' | 'udang') => {
+  const handleAddAquariumFish = useCallback((fishItemId: AquariumFishId) => {
     if (!socketRef.current?.connected) return;
     socketRef.current.emit('aquarium:add_fish', { fishItemId });
   }, []);
@@ -1940,6 +2023,7 @@ export default function App() {
         coLiving={coLiving}
         social={socialWorld}
         economy={economy}
+        nature={nature}
         selfZoneId={selfZoneId}
         onScooter={onScooter}
         sparkleTrailEnabled={sparkleTrailEnabled}
@@ -1968,6 +2052,8 @@ export default function App() {
         navigateZoneCommand={navigateZoneCommand}
         navigateRooftopCommand={navigateRooftopCommand}
         navigateStreetCommand={navigateStreetCommand}
+        navigateBeachCommand={navigateBeachCommand}
+        navigateForestCommand={navigateForestCommand}
         cookingAnimTrigger={cookingAnimTrigger}
         lastJumpEvent={lastJumpEvent}
         lastSocialEvent={lastSocialEvent}
@@ -2020,6 +2106,12 @@ export default function App() {
         onOpenAquarium={handleOpenAquarium}
         onOpenMinimarket={handleOpenMinimarket}
         onOpenClawMachine={handleOpenClawMachine}
+        onForageSpot={handleForageSpot}
+        onCatchFirefly={handleCatchFirefly}
+        onBoardBeachBoat={handleBoardBeachBoat}
+        onLeaveBeachBoat={handleLeaveBeachBoat}
+        onMoveBeachBoat={handleMoveBeachBoat}
+        onOnsenComplete={handleOnsenComplete}
       />
 
       {/* ARSITEKTUR HUD 6 ZONA (Full-Viewport Flex/Grid, Zero Overlap!) */}
@@ -2077,6 +2169,8 @@ export default function App() {
         onNavigateZone={handleNavigateZone}
         onNavigateRooftopSpot={handleNavigateRooftopSpot}
         onNavigateStreetSpot={handleNavigateStreetSpot}
+        onNavigateBeachSpot={handleNavigateBeachSpot}
+        onNavigateForestSpot={handleNavigateForestSpot}
         onTravelZone={handleTravelZone}
         onSamperinPlayer={handleSamperinPlayer}
         onRespondRps={handleRespondRps}
@@ -2230,6 +2324,8 @@ export default function App() {
           onNavigateZone={handleNavigateZone}
           onNavigateRooftopSpot={handleNavigateRooftopSpot}
           onNavigateStreetSpot={handleNavigateStreetSpot}
+          onNavigateBeachSpot={handleNavigateBeachSpot}
+          onNavigateForestSpot={handleNavigateForestSpot}
           onTravelZone={handleTravelZone}
           onSamperinPlayer={handleSamperinPlayer}
           onClose={closeOverlay}

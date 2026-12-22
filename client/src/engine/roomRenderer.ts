@@ -2432,7 +2432,20 @@ function buildLayer3StandingObjects(
               const fy = pos.gy + Math.cos(phase * 0.7) * 0.14;
               const fz = 12.5 + idx * 2.3 + Math.sin(phase * 2) * 0.8;
               const pt = gridToIso(fx, fy, fz);
-              ctx.fillStyle = f.catchId === 'ikan_mas' ? '#facc15' : f.catchId === 'udang' ? '#fb7185' : '#e2e8f0';
+              ctx.fillStyle =
+                f.catchId === 'ikan_mas'
+                  ? '#facc15'
+                  : f.catchId === 'udang'
+                    ? '#fb7185'
+                    : f.catchId === 'ikan_tuna'
+                      ? '#60a5fa'
+                      : f.catchId === 'cumi_cumi'
+                        ? '#f9a8d4'
+                        : f.catchId === 'kepiting_merah'
+                          ? '#ef4444'
+                          : f.catchId === 'kerang_mutiara'
+                            ? '#e9d5ff'
+                            : '#e2e8f0';
               ctx.fillRect(Math.round(pt.x) - 2, Math.round(pt.y) - 1, 4, 2);
               ctx.fillStyle = '#0f172a';
               ctx.fillRect(Math.round(pt.x) + (Math.cos(phase) >= 0 ? 1 : -2), Math.round(pt.y) - 1, 1, 1);
@@ -2469,6 +2482,28 @@ function buildLayer3StandingObjects(
             ctx.fillStyle = '#1e1b2e';
             ctx.fillRect(x - 3, y - 8, 1, 2);
             ctx.fillRect(x + 2, y - 8, 1, 2);
+          } else if (decorId === 'toples_kunang') {
+            // Toples Kunang-Kunang Bercahaya alami di atas alas kayu + 2 titik cahaya berdenyut
+            drawIsoBox(ctx, { gx: pos.gx - 0.24, gy: pos.gy - 0.24, gz: 0, dw: 0.48, dd: 0.48, dh: 4, topColor: '#b45309', leftColor: '#92400e', rightColor: '#78350f', shadowAlpha: 0.18 });
+            const pt = gridToIso(pos.gx, pos.gy, 4);
+            const jx = Math.round(pt.x);
+            const jy = Math.round(pt.y);
+            ctx.fillStyle = 'rgba(190, 242, 100, 0.26)';
+            ctx.beginPath();
+            ctx.arc(jx, jy - 6, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = ISO_OUTLINE;
+            ctx.fillRect(jx - 5, jy - 12, 10, 11);
+            ctx.fillStyle = 'rgba(203, 213, 225, 0.85)';
+            ctx.fillRect(jx - 4, jy - 10, 8, 8);
+            ctx.fillStyle = '#92400e';
+            ctx.fillRect(jx - 4, jy - 12, 8, 2);
+            const p1 = Math.sin(timeSec * 3.8) * 1.5;
+            const p2 = Math.cos(timeSec * 4.4) * 1.5;
+            ctx.fillStyle = '#d9f99d';
+            ctx.fillRect(Math.round(jx - 2 + p1), Math.round(jy - 8 + p2 * 0.5), 2, 2);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(Math.round(jx + 1 - p1 * 0.6), Math.round(jy - 5 - p2 * 0.5), 2, 2);
           } else {
             // Boneka langka Mesin Capit (plush_bebek / plush_dino / plush_panda / plush_alien) di atas alas kayu!
             drawIsoBox(ctx, { gx: pos.gx - 0.26, gy: pos.gy - 0.26, gz: 0, dw: 0.52, dd: 0.52, dh: 4, topColor: '#d4a373', leftColor: '#a66e46', rightColor: '#7a4d2f', shadowAlpha: 0.16 });
@@ -3775,6 +3810,16 @@ export function renderApartmentWorldFrame(
       if (dec.wall === 'lampu_neon') {
         const wp = ROOM_DECOR_ANCHORS[sm.id].wall;
         lights.push({ gx: wp.gx, gy: wp.gy, gz: 26, cutoutRadius: 50, cutoutStrength: 0.74, glowRadius: 44, glowRgb: [244, 114, 182], glowAlpha: 0.18 * boost });
+      }
+      if (dec.corner_a === 'toples_kunang') {
+        const ca = ROOM_DECOR_ANCHORS[sm.id].corner_a;
+        const pulse = 0.92 + Math.sin(timeSec * 3.6) * 0.08;
+        lights.push({ gx: ca.gx, gy: ca.gy, gz: 12, cutoutRadius: 68 * pulse, cutoutStrength: 0.78, glowRadius: 56 * pulse, glowRgb: [190, 242, 100], glowAlpha: 0.2 * boost });
+      }
+      if (dec.corner_b === 'toples_kunang') {
+        const cb = ROOM_DECOR_ANCHORS[sm.id].corner_b;
+        const pulse = 0.92 + Math.cos(timeSec * 3.6) * 0.08;
+        lights.push({ gx: cb.gx, gy: cb.gy, gz: 12, cutoutRadius: 68 * pulse, cutoutStrength: 0.78, glowRadius: 56 * pulse, glowRgb: [190, 242, 100], glowAlpha: 0.2 * boost });
       }
     }
   }

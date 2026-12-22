@@ -31,6 +31,8 @@ type RpsChoice = 'rock' | 'paper' | 'scissors';
 
 type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
 type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' | 'es_krim';
+type OceanCatchId = 'ikan_tuna' | 'cumi_cumi' | 'kepiting_merah' | 'kerang_mutiara';
+type ForageItemId = 'jamur_hutan' | 'madu_liar' | 'daun_herbal' | 'buah_beri';
 type IngredientId =
   | 'mie'
   | 'beras'
@@ -40,8 +42,11 @@ type IngredientId =
   | 'ikan_nila'
   | 'ikan_mas'
   | 'udang'
+  | OceanCatchId
+  | ForageItemId
   | GroceryIngredientId;
-type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot';
+type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot' | OceanCatchId;
+type AquariumFishId = 'ikan_nila' | 'ikan_mas' | 'udang' | OceanCatchId;
 type RecipeId =
   | 'mie_telur'
   | 'nasi_goreng'
@@ -52,7 +57,11 @@ type RecipeId =
   | 'jagung_bakar'
   | 'ramen_spesial'
   | 'steak_panggang'
-  | 'kue_ulang_tahun';
+  | 'kue_ulang_tahun'
+  | 'cumi_bakar'
+  | 'kepiting_padang'
+  | 'sup_jamur'
+  | 'teh_madu';
 type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
 type ShopDecorId =
   | 'plush_kucing'
@@ -62,7 +71,7 @@ type ShopDecorId =
   | 'poster_retro'
   | 'gramofon'
   | 'akuarium';
-type DecorItemId = ShopDecorId | RarePlushieId;
+type DecorItemId = ShopDecorId | RarePlushieId | 'toples_kunang';
 type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 type MajorItemId =
   | 'major_ilkom_1'
@@ -73,11 +82,11 @@ type MajorItemId =
   | 'major_farmasi'
   | 'major_geografi'
   | 'major_bahasa_inggris';
-type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId | RarePlushieId;
+type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId | RarePlushieId | 'toples_kunang';
 
 interface AquariumFishEntry {
   id: string;
-  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  catchId: AquariumFishId;
   label: string;
   weightKg: number;
   addedAt: number;
@@ -88,6 +97,24 @@ interface EconomyWorldState {
   ownedDecor: Partial<Record<SlotId, DecorItemId[]>>;
   roomDecor: Partial<Record<SlotId, RoomDecorSlots>>;
   aquariums: Partial<Record<SlotId, AquariumFishEntry[]>>;
+}
+interface ForageSpotState {
+  id: string;
+  itemId: ForageItemId;
+  gx: number;
+  gy: number;
+  picked: boolean;
+  respawnAt: number;
+}
+interface BeachBoatState {
+  gx: number;
+  gy: number;
+  direction: Direction;
+  seats: Array<string | null>;
+}
+interface NatureWorldState {
+  forageSpots: ForageSpotState[];
+  boat: BeachBoatState;
 }
 
 interface InventoryItem {
@@ -105,7 +132,7 @@ interface DiningTableSlot {
 }
 
 interface FishingRecordEntry {
-  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  catchId: AquariumFishId;
   label: string;
   weightKg: number;
   caughtBy: string;
@@ -228,6 +255,7 @@ interface WorkerWorldState {
   coLiving: CoLivingState;
   social?: SocialWorldState;
   economy?: EconomyWorldState;
+  nature?: NatureWorldState;
   lastStapleRestockAt: number;
   gameDay: number;
   gameMinutes: number;
@@ -384,28 +412,38 @@ const VALID_SOCIAL_KINDS = new Set<SocialActionKind>([
 ]);
 const VALID_CROPS = new Set<CropId>(['tomat', 'bayam', 'jagung', 'stroberi', 'cabai']);
 const RAW_INGREDIENT_SET = new Set<IngredientId>([
-  'mie',
-  'beras',
-  'susu',
-  'telur',
-  'tomat',
-  'bayam',
-  'jagung',
-  'stroberi',
-  'cabai',
-  'ikan_nila',
-  'ikan_mas',
-  'udang',
-  'bumbu_ramen',
-  'daging_sapi',
-  'tepung_kue',
-  'es_krim',
+  'mie', 'beras', 'susu', 'telur', 'tomat', 'bayam', 'jagung', 'stroberi', 'cabai',
+  'ikan_nila', 'ikan_mas', 'udang', 'ikan_tuna', 'cumi_cumi', 'kepiting_merah', 'kerang_mutiara',
+  'jamur_hutan', 'madu_liar', 'daun_herbal', 'buah_beri',
+  'bumbu_ramen', 'daging_sapi', 'tepung_kue', 'es_krim',
 ]);
 
+const AQUARIUM_FISH_SET = new Set<AquariumFishId>([
+  'ikan_nila', 'ikan_mas', 'udang', 'ikan_tuna', 'cumi_cumi', 'kepiting_merah', 'kerang_mutiara',
+]);
+const FORAGE_ITEMS: ForageItemId[] = ['jamur_hutan', 'madu_liar', 'daun_herbal', 'buah_beri'];
+const FOREST_FORAGE_ANCHORS = [
+  { id: 'fg_0', gx: 6.4, gy: 12.2 },
+  { id: 'fg_1', gx: 14.5, gy: 9.2 },
+  { id: 'fg_2', gx: 19.6, gy: 9.4 },
+  { id: 'fg_3', gx: 7.8, gy: 17.2 },
+  { id: 'fg_4', gx: 13.4, gy: 17.6 },
+  { id: 'fg_5', gx: 21.4, gy: 17.2 },
+  { id: 'fg_6', gx: 26.2, gy: 17.4 },
+  { id: 'fg_7', gx: 10.6, gy: 21.6 },
+];
+const BOAT_SEAT_OFFSETS = [
+  { dx: -0.58, dy: -0.35 },
+  { dx: 0.58, dy: -0.35 },
+  { dx: -0.58, dy: 0.42 },
+  { dx: 0.58, dy: 0.42 },
+];
 const RARE_PLUSHIE_LIST: RarePlushieId[] = ['plush_bebek', 'plush_dino', 'plush_panda', 'plush_alien'];
-const RARE_PLUSHIE_SET = new Set<ItemId>(RARE_PLUSHIE_LIST);
+const RARE_PLUSHIE_SET = new Set<ItemId>([...RARE_PLUSHIE_LIST, 'toples_kunang']);
 const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
-  'tomat', 'bayam', 'jagung', 'stroberi', 'cabai', 'telur', 'ikan_nila', 'ikan_mas', 'udang', 'sepatu_bot',
+  'tomat', 'bayam', 'jagung', 'stroberi', 'cabai', 'telur',
+  'ikan_nila', 'ikan_mas', 'udang', 'ikan_tuna', 'cumi_cumi', 'kepiting_merah', 'kerang_mutiara',
+  'jamur_hutan', 'madu_liar', 'daun_herbal', 'buah_beri', 'sepatu_bot',
 ]);
 const VALID_DECOR_ANCHORS = new Set<DecorAnchorId>(['wall', 'corner_a', 'corner_b', 'rug', 'aquarium']);
 const CLAW_COST = 25;
@@ -414,8 +452,11 @@ const STARTING_COINS = 100;
 const WORKER_SELL_PRICES: Partial<Record<ItemId, number>> = {
   tomat: 10, bayam: 9, jagung: 12, stroberi: 15, cabai: 11, telur: 12,
   ikan_nila: 24, ikan_mas: 28, udang: 30, sepatu_bot: 1,
+  ikan_tuna: 38, cumi_cumi: 34, kepiting_merah: 42, kerang_mutiara: 65,
+  jamur_hutan: 16, madu_liar: 22, daun_herbal: 14, buah_beri: 18, toples_kunang: 40,
   mie_telur: 28, nasi_goreng: 42, ikan_bakar: 52, sup_ikan: 60, udang_mentega: 56,
   smoothie_stroberi: 36, jagung_bakar: 26, ramen_spesial: 78, steak_panggang: 84, kue_ulang_tahun: 92,
+  cumi_bakar: 58, kepiting_padang: 76, sup_jamur: 52, teh_madu: 46,
   plush_bebek: 35, plush_dino: 35, plush_panda: 35, plush_alien: 45,
 };
 
@@ -438,6 +479,7 @@ const WORKER_DECOR_RULES: Record<
   plush_dino: { name: 'Boneka Dino Langka', icon: '🦖', price: 0, anchors: ['corner_a', 'corner_b'] },
   plush_panda: { name: 'Boneka Panda Langka', icon: '🐼', price: 0, anchors: ['corner_a', 'corner_b'] },
   plush_alien: { name: 'Boneka Alien Langka', icon: '👽', price: 0, anchors: ['corner_a', 'corner_b'] },
+  toples_kunang: { name: 'Toples Kunang-Kunang', icon: '✨', price: 0, anchors: ['corner_a', 'corner_b'] },
 };
 
 const CROP_GROW_MS: Record<CropId, number> = {
@@ -478,6 +520,15 @@ const WORKER_ITEMS: Record<ItemId, WorkerItemInfo> = {
   ikan_nila: { id: 'ikan_nila', name: 'Ikan Nila', icon: '🐟', isRawFish: true, hungerRestore: 10 },
   ikan_mas: { id: 'ikan_mas', name: 'Ikan Mas', icon: '🐠', isRawFish: true, hungerRestore: 10 },
   udang: { id: 'udang', name: 'Udang Segar', icon: '🦐', isRawFish: true, hungerRestore: 10 },
+  ikan_tuna: { id: 'ikan_tuna', name: 'Ikan Tuna', icon: '🐟', isRawFish: true, hungerRestore: 14 },
+  cumi_cumi: { id: 'cumi_cumi', name: 'Cumi-Cumi', icon: '🦑', isRawFish: true, hungerRestore: 12 },
+  kepiting_merah: { id: 'kepiting_merah', name: 'Kepiting Merah', icon: '🦀', isRawFish: true, hungerRestore: 12 },
+  kerang_mutiara: { id: 'kerang_mutiara', name: 'Kerang Mutiara', icon: '🐚' },
+  jamur_hutan: { id: 'jamur_hutan', name: 'Jamur Hutan', icon: '🍄', edible: true, hungerRestore: 18 },
+  madu_liar: { id: 'madu_liar', name: 'Madu Liar', icon: '🍯', edible: true, hungerRestore: 22 },
+  daun_herbal: { id: 'daun_herbal', name: 'Daun Herbal', icon: '🌿' },
+  buah_beri: { id: 'buah_beri', name: 'Buah Beri', icon: '🫐', edible: true, hungerRestore: 20 },
+  toples_kunang: { id: 'toples_kunang', name: 'Toples Kunang-Kunang', icon: '✨' },
   bumbu_ramen: { id: 'bumbu_ramen', name: 'Bumbu Ramen', icon: '🍜' },
   daging_sapi: { id: 'daging_sapi', name: 'Daging Sapi', icon: '🥩' },
   tepung_kue: { id: 'tepung_kue', name: 'Tepung Kue', icon: '🌾' },
@@ -493,6 +544,10 @@ const WORKER_ITEMS: Record<ItemId, WorkerItemInfo> = {
   ramen_spesial: { id: 'ramen_spesial', name: 'Ramen Spesial', icon: '🍜', edible: true, hungerRestore: 72, isCookedDish: true },
   steak_panggang: { id: 'steak_panggang', name: 'Steak Panggang', icon: '🥩', edible: true, hungerRestore: 76, isCookedDish: true },
   kue_ulang_tahun: { id: 'kue_ulang_tahun', name: 'Kue Ulang Tahun', icon: '🎂', edible: true, hungerRestore: 68, isCookedDish: true },
+  cumi_bakar: { id: 'cumi_bakar', name: 'Cumi Bakar', icon: '🦑', edible: true, hungerRestore: 62, isCookedDish: true },
+  kepiting_padang: { id: 'kepiting_padang', name: 'Kepiting Saus Padang', icon: '🦀', edible: true, hungerRestore: 74, isCookedDish: true },
+  sup_jamur: { id: 'sup_jamur', name: 'Sup Jamur Hangat', icon: '🍲', edible: true, hungerRestore: 56, isCookedDish: true },
+  teh_madu: { id: 'teh_madu', name: 'Teh Madu Herbal', icon: '🍵', edible: true, hungerRestore: 44, isCookedDish: true },
   plush_bebek: { id: 'plush_bebek', name: 'Boneka Bebek Langka', icon: '🦆' },
   plush_dino: { id: 'plush_dino', name: 'Boneka Dino Langka', icon: '🦖' },
   plush_panda: { id: 'plush_panda', name: 'Boneka Panda Langka', icon: '🐼' },
@@ -528,9 +583,13 @@ const WORKER_RECIPES: Record<RecipeId, WorkerRecipeRule> = {
   steak_panggang: { id: 'steak_panggang', name: 'Steak Panggang', icon: '🥩', hungerRestore: 76, ingredients: { daging_sapi: 1, cabai: 1 } },
   ramen_spesial: { id: 'ramen_spesial', name: 'Ramen Spesial', icon: '🍜', hungerRestore: 72, minLevel: 5, ingredients: { mie: 1, bumbu_ramen: 1, telur: 1 } },
   kue_ulang_tahun: { id: 'kue_ulang_tahun', name: 'Kue Ulang Tahun', icon: '🎂', hungerRestore: 68, minLevel: 5, ingredients: { tepung_kue: 1, susu: 1, stroberi: 1 } },
+  cumi_bakar: { id: 'cumi_bakar', name: 'Cumi Bakar', icon: '🦑', hungerRestore: 62, ingredients: { cumi_cumi: 1, cabai: 1 } },
+  kepiting_padang: { id: 'kepiting_padang', name: 'Kepiting Saus Padang', icon: '🦀', hungerRestore: 74, ingredients: { kepiting_merah: 1, tomat: 1, cabai: 1 } },
+  sup_jamur: { id: 'sup_jamur', name: 'Sup Jamur Hangat', icon: '🍲', hungerRestore: 56, ingredients: { jamur_hutan: 1, susu: 1 } },
+  teh_madu: { id: 'teh_madu', name: 'Teh Madu Herbal', icon: '🍵', hungerRestore: 44, ingredients: { madu_liar: 1, daun_herbal: 1 } },
 };
 
-const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop', 'street']);
+const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop', 'street', 'beach', 'forest']);
 const WHITEBOARD_W = 64;
 const WHITEBOARD_H = 40;
 const WHITEBOARD_LEN = WHITEBOARD_W * WHITEBOARD_H;
@@ -682,14 +741,34 @@ function createInitialEconomy(): EconomyWorldState {
   return { coins: {}, ownedDecor: {}, roomDecor: {}, aquariums: {} };
 }
 
+function createInitialForageSpots(): ForageSpotState[] {
+  return FOREST_FORAGE_ANCHORS.map((a, idx) => ({
+    id: a.id,
+    itemId: FORAGE_ITEMS[(idx + Math.floor(Math.random() * FORAGE_ITEMS.length)) % FORAGE_ITEMS.length],
+    gx: a.gx,
+    gy: a.gy,
+    picked: false,
+    respawnAt: 0,
+  }));
+}
+
+function createInitialNature(): NatureWorldState {
+  return {
+    forageSpots: createInitialForageSpots(),
+    boat: { gx: 20.6, gy: 20.6, direction: 'down_left', seats: [null, null, null, null] },
+  };
+}
+
 function clampGridX(x: number, zoneId: WorldZoneId = 'apartment'): number {
   if (zoneId === 'rooftop') return Number.isFinite(x) ? roundCoord(Math.max(1.5, Math.min(24.5, x))) : 13;
   if (zoneId === 'street') return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(31.8, x))) : 18;
+  if (zoneId === 'beach' || zoneId === 'forest') return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(29.8, x))) : 17;
   return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(44.5, x))) : 23;
 }
 function clampGridY(y: number, zoneId: WorldZoneId = 'apartment'): number {
   if (zoneId === 'rooftop') return Number.isFinite(y) ? roundCoord(Math.max(3.2, Math.min(20.5, y))) : 10;
   if (zoneId === 'street') return Number.isFinite(y) ? roundCoord(Math.max(4.5, Math.min(24.6, y))) : 8;
+  if (zoneId === 'beach' || zoneId === 'forest') return Number.isFinite(y) ? roundCoord(Math.max(4.4, Math.min(24.6, y))) : 12;
   return Number.isFinite(y) ? roundCoord(Math.max(4.2, Math.min(43.5, y))) : 16;
 }
 function directionFromDelta(dx: number, dy: number, prev: Direction): Direction {
@@ -739,7 +818,9 @@ function createInitialWorld(): WorkerWorldState {
       fridge: {
         ingredients: {
           mie: 4, beras: 4, susu: 4, telur: 4, tomat: 2, bayam: 2, jagung: 2, stroberi: 2, cabai: 2,
-          ikan_nila: 1, ikan_mas: 1, udang: 1, bumbu_ramen: 0, daging_sapi: 0, tepung_kue: 0, es_krim: 0,
+          ikan_nila: 1, ikan_mas: 1, udang: 1, ikan_tuna: 0, cumi_cumi: 0, kepiting_merah: 0, kerang_mutiara: 0,
+          jamur_hutan: 0, madu_liar: 0, daun_herbal: 0, buah_beri: 0,
+          bumbu_ramen: 0, daging_sapi: 0, tepung_kue: 0, es_krim: 0,
         },
         cookedDishes: [],
       },
@@ -748,6 +829,7 @@ function createInitialWorld(): WorkerWorldState {
     },
     social: createInitialSocial(),
     economy: createInitialEconomy(),
+    nature: createInitialNature(),
     lastStapleRestockAt: now,
     gameDay: 1,
     gameMinutes: 540,
@@ -769,6 +851,7 @@ export class HangoutRoom extends DurableObject<Env> {
   private rpsChallenges = new Map<string, { challengeId: string; fromId: string; fromNick: string; toId: string; toNick: string; expiresAt: number }>();
   private rpsMatches = new Map<string, { matchId: string; aId: string; aNick: string; bId: string; bNick: string; picks: Partial<Record<string, RpsChoice>>; endsAt: number; resolved: boolean }>();
   private clawSessions = new Map<string, { playerId: string; expiresAt: number }>();
+  private fireflyCooldown = new Map<string, number>();
 
   private async ensureWorld(): Promise<WorkerWorldState> {
     if (!this.worldCache) {
@@ -788,6 +871,11 @@ export class HangoutRoom extends DurableObject<Env> {
         if (!saved.economy.ownedDecor) saved.economy.ownedDecor = {};
         if (!saved.economy.roomDecor) saved.economy.roomDecor = {};
         if (!saved.economy.aquariums) saved.economy.aquariums = {};
+        if (!saved.nature || !Array.isArray(saved.nature.forageSpots) || saved.nature.forageSpots.length !== 8) {
+          saved.nature = createInitialNature();
+        } else if (!saved.nature.boat) {
+          saved.nature.boat = createInitialNature().boat;
+        }
         this.worldCache = saved;
       } else {
         this.worldCache = createInitialWorld();
@@ -811,13 +899,31 @@ export class HangoutRoom extends DurableObject<Env> {
     return w.social;
   }
 
+  private getNature(w: WorkerWorldState): NatureWorldState {
+    if (!w.nature) w.nature = createInitialNature();
+    return w.nature;
+  }
+
+  private removeFromBoat(w: WorkerWorldState, playerId: string): boolean {
+    const seats = this.getNature(w).boat.seats;
+    let changed = false;
+    for (let i = 0; i < seats.length; i++) {
+      if (seats[i] === playerId) { seats[i] = null; changed = true; }
+    }
+    return changed;
+  }
+
   private advanceClock(w: WorkerWorldState): void {
     const now = Date.now();
     const elapsedSec = Math.floor((now - w.lastClockAt) / 1000);
     if (elapsedSec > 0) {
       w.lastClockAt += elapsedSec * 1000;
       const total = w.gameMinutes + elapsedSec;
-      w.gameDay += Math.floor(total / 1440);
+      const dayInc = Math.floor(total / 1440);
+      if (dayInc > 0) {
+        w.gameDay += dayInc;
+        this.getNature(w).forageSpots = createInitialForageSpots();
+      }
       w.gameMinutes = total % 1440;
     }
   }
@@ -987,13 +1093,19 @@ export class HangoutRoom extends DurableObject<Env> {
         if (plot.crop && plot.growDurationMs > 0) plot.plantedAt -= Math.round(plot.growDurationMs * 0.45);
       }
       if (w.coLiving.coop.eggsInNest < 6) w.coLiving.coop.eggsInNest += 1;
+      this.getNature(w).forageSpots = createInitialForageSpots();
 
       const wokenPlayers: Array<{ playerId: string; x: number; y: number }> = [];
       for (const entry of activeEntries) {
-        const bedId = entry.p.sleepBedId ?? entry.p.avatar.slot;
-        const wake = BED_WAKE_SPOTS[bedId] ?? SLOT_SPAWN_SPOTS[entry.p.avatar.slot];
-        entry.p.x = wake.x;
-        entry.p.y = wake.y;
+        if (entry.p.zoneId === 'forest') {
+          entry.p.x = entry.p.seatId === 'forest_tent_2' ? 12.2 : 9.0;
+          entry.p.y = 10.1;
+        } else {
+          const bedId = entry.p.sleepBedId ?? entry.p.avatar.slot;
+          const wake = BED_WAKE_SPOTS[bedId] ?? SLOT_SPAWN_SPOTS[entry.p.avatar.slot];
+          entry.p.x = wake.x;
+          entry.p.y = wake.y;
+        }
         entry.p.state = 'idle';
         entry.p.sleepBedId = null;
         entry.p.seatId = null;
@@ -1010,6 +1122,7 @@ export class HangoutRoom extends DurableObject<Env> {
         wokenPlayers,
         clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: now },
       });
+      this.broadcast('nature:updated', { nature: this.getNature(w) });
       for (const entry of activeEntries) {
         this.awardExp(w, entry.ws, entry.att, 20);
       }
@@ -1086,9 +1199,20 @@ export class HangoutRoom extends DurableObject<Env> {
       if ((inv.telur ?? 0) < 2) inv.telur = (inv.telur ?? 0) + 1;
     }
 
+    let natureRespawned = false;
+    for (const sp of this.getNature(w).forageSpots) {
+      if (sp.picked && sp.respawnAt > 0 && now >= sp.respawnAt) {
+        sp.picked = false;
+        sp.respawnAt = 0;
+        sp.itemId = FORAGE_ITEMS[Math.floor(Math.random() * FORAGE_ITEMS.length)];
+        natureRespawned = true;
+      }
+    }
+
     await this.saveWorld(w);
     this.broadcast('cats:updated', { cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub) });
     this.broadcast('coliving:updated', { coLiving: w.coLiving });
+    if (natureRespawned) this.broadcast('nature:updated', { nature: this.getNature(w) });
     this.broadcast('world:clock', { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: now });
     await this.scheduleNextAlarm(w);
   }
@@ -1248,6 +1372,7 @@ export class HangoutRoom extends DurableObject<Env> {
         coLiving: w.coLiving,
         social: this.getSocial(w),
         economy: this.getEconomy(w),
+        nature: this.getNature(w),
         inventory: inv,
         clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: Date.now() },
         sleepVote: this.getSleepVote(w),
@@ -1641,7 +1766,12 @@ export class HangoutRoom extends DurableObject<Env> {
       let icon = '🐟';
       let isBoot = false;
       let weightKg = 1.5;
-      if (r < 0.38) { catchId = 'ikan_nila'; label = 'Ikan Nila'; icon = '🐟'; weightKg = Math.round((1.0 + Math.random() * 3.5) * 10) / 10; }
+      if (player.zoneId === 'beach') {
+        if (r < 0.32) { catchId = 'ikan_tuna'; label = 'Ikan Tuna'; icon = '🐟'; weightKg = Math.round((4.5 + Math.random() * 10.0) * 10) / 10; }
+        else if (r < 0.62) { catchId = 'cumi_cumi'; label = 'Cumi-Cumi'; icon = '🦑'; weightKg = Math.round((0.9 + Math.random() * 2.5) * 10) / 10; }
+        else if (r < 0.86) { catchId = 'kepiting_merah'; label = 'Kepiting Merah'; icon = '🦀'; weightKg = Math.round((0.8 + Math.random() * 1.8) * 10) / 10; }
+        else { catchId = 'kerang_mutiara'; label = 'Kerang Mutiara'; icon = '🐚'; weightKg = Math.round((0.3 + Math.random() * 0.8) * 10) / 10; }
+      } else if (r < 0.38) { catchId = 'ikan_nila'; label = 'Ikan Nila'; icon = '🐟'; weightKg = Math.round((1.0 + Math.random() * 3.5) * 10) / 10; }
       else if (r < 0.68) { catchId = 'ikan_mas'; label = 'Ikan Mas'; icon = '🐠'; weightKg = Math.round((0.8 + Math.random() * 4.4) * 10) / 10; }
       else if (r < 0.9) { catchId = 'udang'; label = 'Udang Segar'; icon = '🦐'; weightKg = Math.round((0.2 + Math.random() * 1.0) * 10) / 10; }
       else { catchId = 'sepatu_bot'; label = 'Sepatu Bot Tua'; icon = '👢'; weightKg = 0.9; isBoot = true; }
@@ -1656,7 +1786,7 @@ export class HangoutRoom extends DurableObject<Env> {
       if (!isBoot) {
         const prevTop = w.coLiving.fishingRecords[0]?.weightKg ?? 0;
         if (weightKg > prevTop) brokeRecord = true;
-        w.coLiving.fishingRecords.push({ catchId: catchId as 'ikan_nila' | 'ikan_mas' | 'udang', label, weightKg, caughtBy: player.nickname, caughtAt: Date.now() });
+        w.coLiving.fishingRecords.push({ catchId: catchId as AquariumFishId, label, weightKg, caughtBy: player.nickname, caughtAt: Date.now() });
         w.coLiving.fishingRecords.sort((a, b) => b.weightKg - a.weightKg);
         if (w.coLiving.fishingRecords.length > 3) w.coLiving.fishingRecords.length = 3;
         this.awardExp(w, ws, att, brokeRecord ? 50 : 20);
@@ -1981,26 +2111,43 @@ export class HangoutRoom extends DurableObject<Env> {
             ? roundCoord(Math.max(2.6, Math.min(23.4, friend.x + 0.75)))
             : destZone === 'street'
               ? roundCoord(Math.max(4.6, Math.min(31.4, friend.x + 0.75)))
-              : roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
+              : destZone === 'beach' || destZone === 'forest'
+                ? roundCoord(Math.max(5.0, Math.min(29.0, friend.x + 0.75)))
+                : roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
         destY =
           destZone === 'rooftop'
             ? roundCoord(Math.max(5.8, Math.min(18.8, friend.y + 0.45)))
             : destZone === 'street'
               ? roundCoord(Math.max(5.2, Math.min(24.0, friend.y + 0.45)))
-              : roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
+              : destZone === 'beach'
+                ? roundCoord(Math.max(5.6, Math.min(18.0, friend.y + 0.45)))
+                : destZone === 'forest'
+                  ? roundCoord(Math.max(5.6, Math.min(23.0, friend.y + 0.45)))
+                  : roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
       } else {
         if (!PLAYABLE_ZONES.has(destZone)) return;
         if (destZone === 'rooftop') { destX = 13.0; destY = 6.35; }
-        else if (destZone === 'street') { destX = 18.0; destY = 6.45; }
+        else if (destZone === 'beach') { destX = 17.0; destY = 7.0; }
+        else if (destZone === 'forest') { destX = 17.0; destY = 21.4; }
+        else if (destZone === 'street') {
+          if (player.zoneId === 'beach') { destX = 28.5; destY = 18.15; }
+          else if (player.zoneId === 'forest') { destX = 7.5; destY = 18.15; }
+          else { destX = 18.0; destY = 6.45; }
+        }
         else if ((player.zoneId ?? 'apartment') === 'street') { destX = 24.3; destY = 40.4; }
         else { destX = 23.0; destY = (player.zoneId ?? 'apartment') === 'rooftop' ? 12.15 : 17.8; }
       }
       const fromZoneId = player.zoneId ?? 'apartment';
       const wasSleeping = player.state === 'sleep';
+      const wTravel = await this.ensureWorld();
+      const leftBoat = this.removeFromBoat(wTravel, player.id);
       player.zoneId = destZone;
       player.x = destX;
       player.y = destY;
-      player.direction = destZone === 'apartment' && fromZoneId === 'street' ? 'up_left' : 'down_left';
+      player.direction =
+        destZone === 'forest' || (destZone === 'apartment' && fromZoneId === 'street')
+          ? 'up_left'
+          : 'down_left';
       player.state = 'idle';
       player.sleepBedId = null;
       player.seatId = null;
@@ -2010,6 +2157,7 @@ export class HangoutRoom extends DurableObject<Env> {
       this.broadcast('player:zone_changed', {
         playerId: player.id, nickname: player.nickname, zoneId: destZone, fromZoneId, x: player.x, y: player.y, direction: player.direction,
       });
+      if (leftBoat) this.broadcast('nature:updated', { nature: this.getNature(wTravel) });
       if (wasSleeping) {
         const w = await this.ensureWorld();
         await this.evaluateSleepAndSchedule(w);
@@ -2391,8 +2539,8 @@ export class HangoutRoom extends DurableObject<Env> {
     }
 
     if (type === 'aquarium:add_fish') {
-      const fishItemId = payload.fishItemId as 'ikan_nila' | 'ikan_mas' | 'udang';
-      if (fishItemId !== 'ikan_nila' && fishItemId !== 'ikan_mas' && fishItemId !== 'udang') return;
+      const fishItemId = payload.fishItemId as AquariumFishId;
+      if (!AQUARIUM_FISH_SET.has(fishItemId)) return;
       const w = await this.ensureWorld();
       if (this.ensureRoomDecor(w, player.avatar.slot).aquarium !== 'akuarium') {
         this.sendTo(ws, 'inventory:full', { message: 'Pasang Akuarium Mini di kamarmu dulu lewat Hias Kamar!' });
@@ -2413,7 +2561,20 @@ export class HangoutRoom extends DurableObject<Env> {
       }
       const info = WORKER_ITEMS[fishItemId];
       const rec = w.coLiving.fishingRecords.find((r) => r.catchId === fishItemId);
-      const baseW = fishItemId === 'ikan_nila' ? 1.3 + Math.random() * 2.8 : fishItemId === 'ikan_mas' ? 1.1 + Math.random() * 3.4 : 0.3 + Math.random() * 0.8;
+      const baseW =
+        fishItemId === 'ikan_tuna'
+          ? 5.0 + Math.random() * 8.5
+          : fishItemId === 'cumi_cumi'
+            ? 1.0 + Math.random() * 2.2
+            : fishItemId === 'kepiting_merah'
+              ? 0.9 + Math.random() * 1.6
+              : fishItemId === 'kerang_mutiara'
+                ? 0.4 + Math.random() * 0.6
+                : fishItemId === 'ikan_nila'
+                  ? 1.3 + Math.random() * 2.8
+                  : fishItemId === 'ikan_mas'
+                    ? 1.1 + Math.random() * 3.4
+                    : 0.3 + Math.random() * 0.8;
       const fish: AquariumFishEntry = {
         id: `fish_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         catchId: fishItemId,
@@ -2524,6 +2685,117 @@ export class HangoutRoom extends DurableObject<Env> {
       this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🧸 JACKPOT! ${player.nickname} dapat ${info.icon} ${info.name} dari Mesin Capit!` });
       return;
     }
+
+    // === PANTAI (RAKIT 4 PENUMPANG) & HUTAN PINUS (FORAGING + KUNANG-KUNANG) ===
+    if (type === 'forest:forage') {
+      const spotId = typeof payload.spotId === 'string' ? payload.spotId : '';
+      if (!spotId || player.zoneId !== 'forest') return;
+      const w = await this.ensureWorld();
+      const nat = this.getNature(w);
+      const spot = nat.forageSpots.find((s) => s.id === spotId && !s.picked);
+      if (!spot) return;
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(bag, spot.itemId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+        return;
+      }
+      spot.picked = true;
+      spot.respawnAt = Date.now() + 120_000 + Math.floor(Math.random() * 60_000);
+      this.addInv(bag, spot.itemId, 1);
+      const item = WORKER_ITEMS[spot.itemId];
+      this.awardExp(w, ws, att, 10);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+1 ${item.icon} ${item.name}` });
+      this.broadcast('nature:updated', { nature: nat, notice: `${item.icon} ${player.nickname} memetik ${item.name} di Hutan Pinus!` });
+      return;
+    }
+
+    if (type === 'forest:catch_firefly') {
+      if (player.zoneId !== 'forest') return;
+      const now = Date.now();
+      if (now - (this.fireflyCooldown.get(player.id) ?? 0) < 8_000) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tunggu sebentar sebelum menangkap kunang-kunang lagi ✨' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(bag, 'toples_kunang')) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Kosongkan 1 slot dulu.' });
+        return;
+      }
+      this.fireflyCooldown.set(player.id, now);
+      this.addInv(bag, 'toples_kunang', 1);
+      const owned = this.ensureOwnedDecor(w, player.avatar.slot);
+      if (!owned.includes('toples_kunang')) owned.push('toples_kunang');
+      this.awardExp(w, ws, att, 10);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: '+1 ✨ Toples Kunang-Kunang' });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `✨ ${player.nickname} menangkap Toples Kunang-Kunang Bercahaya! (Bisa dipasang di kamar!)` });
+      return;
+    }
+
+    if (type === 'beach:boat_board') {
+      if (player.zoneId !== 'beach') return;
+      const w = await this.ensureWorld();
+      const nat = this.getNature(w);
+      let seatIdx = nat.boat.seats.indexOf(player.id);
+      if (seatIdx === -1) {
+        seatIdx = nat.boat.seats.findIndex((s) => s === null);
+        if (seatIdx === -1) return;
+        nat.boat.seats[seatIdx] = player.id;
+      }
+      const off = BOAT_SEAT_OFFSETS[seatIdx];
+      player.x = roundCoord(nat.boat.gx + off.dx);
+      player.y = roundCoord(nat.boat.gy + off.dy);
+      player.seatId = `beach_boat_${seatIdx}`;
+      player.state = 'mode_relax';
+      player.onScooter = false;
+      this.setAttachment(ws, att);
+      this.broadcast('nature:updated', { nature: nat });
+      this.broadcastZone('beach', 'player:updated', { playerId: player.id, x: player.x, y: player.y, direction: player.direction, state: player.state, seatId: player.seatId, onScooter: false });
+      return;
+    }
+
+    if (type === 'beach:boat_leave') {
+      const w = await this.ensureWorld();
+      if (!this.removeFromBoat(w, player.id)) return;
+      const nat = this.getNature(w);
+      const bx = nat.boat.gx;
+      if (bx >= 13.5 && bx <= 20.5) { player.x = bx >= 17 ? 17.8 : 16.2; player.y = 20.4; }
+      else { player.x = roundCoord(Math.max(5.5, Math.min(28.5, bx))); player.y = 17.8; }
+      player.seatId = null; player.state = 'idle';
+      this.setAttachment(ws, att);
+      this.broadcast('nature:updated', { nature: nat });
+      this.broadcastZone('beach', 'player:updated', { playerId: player.id, x: player.x, y: player.y, direction: player.direction, state: player.state, seatId: null, teleported: true });
+      return;
+    }
+
+    if (type === 'beach:boat_move') {
+      if (player.zoneId !== 'beach') return;
+      const w = await this.ensureWorld();
+      const nat = this.getNature(w);
+      if (nat.boat.seats[0] !== player.id) return;
+      const gx = Number(payload.gx); const gy = Number(payload.gy);
+      if (!Number.isFinite(gx) || !Number.isFinite(gy)) return;
+      const cx = roundCoord(Math.max(6.6, Math.min(27.4, gx)));
+      const cy = roundCoord(Math.max(19.1, Math.min(23.9, gy)));
+      if (cx >= 14.2 && cx <= 19.8 && cy <= 22.75) return;
+      nat.boat.gx = cx; nat.boat.gy = cy;
+      if (VALID_DIRECTIONS.has(payload.direction as Direction)) nat.boat.direction = payload.direction as Direction;
+      this.broadcast('nature:updated', { nature: nat });
+      nat.boat.seats.forEach((pid, idx) => {
+        if (!pid) return;
+        const entry = this.findSocketByPlayerId(pid);
+        if (!entry?.att.player) { nat.boat.seats[idx] = null; return; }
+        const off = BOAT_SEAT_OFFSETS[idx];
+        entry.att.player.x = roundCoord(cx + off.dx);
+        entry.att.player.y = roundCoord(cy + off.dy);
+        entry.att.player.direction = nat.boat.direction;
+        this.setAttachment(entry.ws, entry.att);
+        this.broadcastZone('beach', 'player:updated', { playerId: pid, x: entry.att.player.x, y: entry.att.player.y, direction: entry.att.player.direction, state: entry.att.player.state, seatId: entry.att.player.seatId, onScooter: false }, ws);
+      });
+      return;
+    }
   }
 
   private async handleDisconnect(ws: WebSocket): Promise<void> {
@@ -2537,6 +2809,9 @@ export class HangoutRoom extends DurableObject<Env> {
     this.broadcast('player:left', { playerId: leftId }, ws);
     this.broadcast('room:slots_updated', { occupiedSlots }, ws);
     const w = await this.ensureWorld();
+    if (this.removeFromBoat(w, leftId)) {
+      this.broadcast('nature:updated', { nature: this.getNature(w) }, ws);
+    }
     await this.evaluateSleepAndSchedule(w);
   }
 

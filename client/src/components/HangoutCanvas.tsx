@@ -79,11 +79,42 @@ import {
   findStreetAutoSitSpot,
   findStreetClickableSpotAtGrid,
   findStreetSeatExitTile,
+  isInStreetBeachBusPad,
+  isInStreetForestBusPad,
   isInStreetGatePortalPad,
   isStreetBlockedGrid,
   STREET_PROPS,
   STREET_SEAT_BY_ID,
 } from '../config/streetLayout';
+import {
+  BEACH_PROPS,
+  BEACH_SEAT_BY_ID,
+  findBeachAStarPath,
+  findBeachAutoSitSpot,
+  findBeachClickableSpotAtGrid,
+  findBeachSeatExitTile,
+  getAdjacentBeachPierCast,
+  isBeachBlockedGrid,
+  isBoatPositionValid,
+  isInBeachBusPortalPad,
+  isInBeachShallowWater,
+  isOnBeachPier,
+} from '../config/beachLayout';
+import {
+  findForestAStarPath,
+  findForestAutoSitSpot,
+  findForestClickableSpotAtGrid,
+  findForestSeatExitTile,
+  findForestTentAtGrid,
+  FOREST_PROPS,
+  FOREST_SEAT_BY_ID,
+  FOREST_TENT_BY_ID,
+  FOREST_TENTS,
+  getForestCritterPositions,
+  isForestBlockedGrid,
+  isInForestBusPortalPad,
+  isInForestOnsen,
+} from '../config/forestLayout';
 import type { DayNightAtmosphere } from '../engine/dayNight';
 import { gridToIso, isoToGrid } from '../engine/isoPrimitives';
 import {
@@ -102,6 +133,8 @@ import {
 } from '../engine/roomRenderer';
 import { renderRooftopWorldFrame } from '../engine/rooftopRenderer';
 import { renderStreetWorldFrame } from '../engine/streetRenderer';
+import { renderBeachWorldFrame } from '../engine/beachRenderer';
+import { renderForestWorldFrame } from '../engine/forestRenderer';
 import { soundManager } from '../engine/soundManager';
 import type {
   CatPettedEvent,
@@ -129,6 +162,7 @@ import type {
   GridBox,
   InventoryItem,
   MapZoneId,
+  NatureWorldState,
   PlayerState,
   QuickMode,
   RecipeId,
@@ -207,6 +241,30 @@ export type ContextActionTarget =
   | { kind: 'claw_machine'; id: 'claw_machine'; label: string; icon: string; color: string }
   | { kind: 'room_decor'; id: 'room_decor'; label: string; icon: string; color: string }
   | { kind: 'room_aquarium'; id: SlotId; label: string; icon: string; color: string }
+  | { kind: 'street_forest_bus'; id: 'street_forest_bus'; label: string; icon: string; color: string }
+  | { kind: 'street_beach_bus'; id: 'street_beach_bus'; label: string; icon: string; color: string }
+  | { kind: 'beach_street_bus'; id: 'beach_street_bus'; label: string; icon: string; color: string }
+  | { kind: 'forest_street_bus'; id: 'forest_street_bus'; label: string; icon: string; color: string }
+  | { kind: 'beach_shipping_bin'; id: 'beach_shipping_bin'; label: string; icon: string; color: string }
+  | {
+      kind: 'beach_pier_fish';
+      id: 'beach_pier_fish';
+      phase: 'idle' | 'casting' | 'bite';
+      label: string;
+      icon: string;
+      color: string;
+    }
+  | { kind: 'beach_boat'; id: 'beach_boat'; label: string; icon: string; color: string }
+  | {
+      kind: 'forest_tent';
+      id: 'forest_tent_1' | 'forest_tent_2';
+      label: string;
+      icon: string;
+      color: string;
+      isWake: boolean;
+    }
+  | { kind: 'forest_forage'; id: string; label: string; icon: string; color: string }
+  | { kind: 'forest_firefly'; id: string; label: string; icon: string; color: string }
   | { kind: 'player'; id: string; nickname: string; label: string; icon: string; color: string };
 
 interface HangoutCanvasProps {
@@ -215,6 +273,7 @@ interface HangoutCanvasProps {
   coLiving: CoLivingState | null;
   social: SocialWorldState | null;
   economy: EconomyWorldState | null;
+  nature: NatureWorldState | null;
   selfZoneId: WorldZoneId;
   onScooter: boolean;
   sparkleTrailEnabled: boolean;
@@ -243,6 +302,8 @@ interface HangoutCanvasProps {
   navigateZoneCommand: NavigateZoneCommand | null;
   navigateRooftopCommand: { id: number; gx: number; gy: number } | null;
   navigateStreetCommand: { id: number; gx: number; gy: number } | null;
+  navigateBeachCommand: { id: number; gx: number; gy: number } | null;
+  navigateForestCommand: { id: number; gx: number; gy: number } | null;
   cookingAnimTrigger: { nonce: number; active: boolean } | null;
   lastJumpEvent: { nonce: number; playerId: string } | null;
   lastSocialEvent: (PlayerSocialEvent & { nonce: number }) | null;
@@ -305,6 +366,12 @@ interface HangoutCanvasProps {
   onOpenAquarium: (ownerSlot: SlotId) => void;
   onOpenMinimarket: () => void;
   onOpenClawMachine: () => void;
+  onForageSpot: (spotId: string) => void;
+  onCatchFirefly: () => void;
+  onBoardBeachBoat: () => void;
+  onLeaveBeachBoat: () => void;
+  onMoveBeachBoat: (gx: number, gy: number, direction: Direction) => void;
+  onOnsenComplete: () => void;
 }
 
 interface WalkPlan {
@@ -341,8 +408,18 @@ interface WalkPlan {
     | 'street_shipping_bin'
     | 'cafe_shop'
     | 'minimarket_shop'
-    | 'claw_machine';
+    | 'claw_machine'
+    | 'street_forest_bus'
+    | 'street_beach_bus'
+    | 'beach_street_bus'
+    | 'forest_street_bus'
+    | 'beach_shipping_bin';
   arrivalAquariumSlot?: SlotId;
+  arrivalBeachPierFish?: boolean;
+  arrivalBeachBoat?: boolean;
+  arrivalForestTent?: 'forest_tent_1' | 'forest_tent_2';
+  arrivalForestForageId?: string;
+  arrivalForestFirefly?: boolean;
 }
 
 interface CameraState {
@@ -381,6 +458,12 @@ const STREET_CAM_CENTER_BOUNDS = {
   minY: 120,
   maxY: 345,
 };
+const NATURE_CAM_CENTER_BOUNDS = {
+  minX: -240,
+  maxX: 240,
+  minY: 115,
+  maxY: 345,
+};
 
 function screenDeltaToIsoDir(sx: number, sy: number, prev: Direction): Direction {
   if (Math.abs(sx) < 0.001 && Math.abs(sy) < 0.001) return prev;
@@ -396,6 +479,7 @@ export function HangoutCanvas({
   coLiving,
   social,
   economy,
+  nature,
   selfZoneId,
   onScooter,
   sparkleTrailEnabled,
@@ -424,6 +508,8 @@ export function HangoutCanvas({
   navigateZoneCommand,
   navigateRooftopCommand,
   navigateStreetCommand,
+  navigateBeachCommand,
+  navigateForestCommand,
   cookingAnimTrigger,
   lastJumpEvent,
   lastSocialEvent,
@@ -476,6 +562,12 @@ export function HangoutCanvas({
   onOpenAquarium,
   onOpenMinimarket,
   onOpenClawMachine,
+  onForageSpot,
+  onCatchFirefly,
+  onBoardBeachBoat,
+  onLeaveBeachBoat,
+  onMoveBeachBoat,
+  onOnsenComplete,
 }: HangoutCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -506,6 +598,12 @@ export function HangoutCanvas({
   const coLivingRef = useRef<CoLivingState | null>(coLiving);
   const socialRef = useRef<SocialWorldState | null>(social);
   const economyRef = useRef<EconomyWorldState | null>(economy);
+  const natureRef = useRef<NatureWorldState | null>(nature);
+  const boatRenderPosRef = useRef<{ gx: number; gy: number }>({ gx: 20.6, gy: 20.6 });
+  const lastBoatSyncRef = useRef<number>(0);
+  const boatPaddleCooldownRef = useRef<number>(0);
+  const onsenSoakSecRef = useRef<number>(0);
+  const onsenDoneRef = useRef<boolean>(false);
   const selfZoneIdRef = useRef<WorldZoneId>(selfZoneId);
   const onScooterRef = useRef<boolean>(onScooter);
   const sparkleTrailRef = useRef<boolean>(sparkleTrailEnabled);
@@ -599,6 +697,12 @@ export function HangoutCanvas({
   const onOpenAquariumRef = useRef(onOpenAquarium);
   const onOpenMinimarketRef = useRef(onOpenMinimarket);
   const onOpenClawMachineRef = useRef(onOpenClawMachine);
+  const onForageSpotRef = useRef(onForageSpot);
+  const onCatchFireflyRef = useRef(onCatchFirefly);
+  const onBoardBeachBoatRef = useRef(onBoardBeachBoat);
+  const onLeaveBeachBoatRef = useRef(onLeaveBeachBoat);
+  const onMoveBeachBoatRef = useRef(onMoveBeachBoat);
+  const onOnsenCompleteRef = useRef(onOnsenComplete);
 
   onLocalMoveRef.current = onLocalMove;
   onLocalStateChangeRef.current = onLocalStateChange;
@@ -637,9 +741,16 @@ export function HangoutCanvas({
   onOpenAquariumRef.current = onOpenAquarium;
   onOpenMinimarketRef.current = onOpenMinimarket;
   onOpenClawMachineRef.current = onOpenClawMachine;
+  onForageSpotRef.current = onForageSpot;
+  onCatchFireflyRef.current = onCatchFirefly;
+  onBoardBeachBoatRef.current = onBoardBeachBoat;
+  onLeaveBeachBoatRef.current = onLeaveBeachBoat;
+  onMoveBeachBoatRef.current = onMoveBeachBoat;
+  onOnsenCompleteRef.current = onOnsenComplete;
   coLivingRef.current = coLiving;
   socialRef.current = social;
   economyRef.current = economy;
+  natureRef.current = nature;
   selfZoneIdRef.current = selfZoneId;
   onScooterRef.current = onScooter;
   sparkleTrailRef.current = sparkleTrailEnabled;
@@ -858,6 +969,24 @@ export function HangoutCanvas({
         } else {
           existing.onScooter = onScooterRef.current;
           existing.sparkleTrail = (existing.level ?? 1) >= 8 && sparkleTrailRef.current;
+          if (p.seatId?.startsWith('beach_boat_')) {
+            if (existing.seatId !== p.seatId) {
+              existing.seatId = p.seatId;
+              existing.state = p.state;
+              existing.renderGx = p.x;
+              existing.renderGy = p.y;
+              existing.x = p.x;
+              existing.y = p.y;
+              walkPlanRef.current = null;
+            }
+          } else if (existing.seatId?.startsWith('beach_boat_') && !p.seatId) {
+            existing.seatId = null;
+            existing.state = p.state;
+            existing.renderGx = p.x;
+            existing.renderGy = p.y;
+            existing.x = p.x;
+            existing.y = p.y;
+          }
           if (p.state.startsWith('interact_')) {
             existing.state = p.state;
             existing.direction = p.direction;
@@ -1137,11 +1266,18 @@ export function HangoutCanvas({
 
   const wakeFromBed = (self: RenderablePlayer) => {
     const bed = self.sleepBedId ? BED_SPOTS[self.sleepBedId] : null;
+    const tent =
+      !bed && self.seatId?.startsWith('forest_tent_') ? FOREST_TENT_BY_ID[self.seatId] : null;
     if (bed) {
       self.renderGx = bed.wakeSpot.gx;
       self.renderGy = bed.wakeSpot.gy;
       self.x = bed.wakeSpot.gx;
       self.y = bed.wakeSpot.gy;
+    } else if (tent) {
+      self.renderGx = tent.wakeSpot.gx;
+      self.renderGy = tent.wakeSpot.gy;
+      self.x = tent.wakeSpot.gx;
+      self.y = tent.wakeSpot.gy;
     }
     self.state = 'idle';
     self.sleepBedId = null;
@@ -1158,21 +1294,46 @@ export function HangoutCanvas({
   };
 
   const standUpFromSeat = (self: RenderablePlayer, doHop: boolean) => {
+    // Keluar dari Rakit Laut 4 Penumpang -> langsung kirim event beach:boat_leave + hop ringan
+    if (self.seatId?.startsWith('beach_boat_')) {
+      self.seatId = null;
+      self.state = 'idle';
+      walkPlanRef.current = null;
+      sitExitCooldownUntilRef.current = performance.now() + 850;
+      onLeaveBeachBoatRef.current();
+      if (doHop) {
+        self.vz = 92;
+        self.z = 0.5;
+        soundManager.playJump();
+        onLocalJumpRef.current();
+      }
+      return;
+    }
     const zId = selfZoneIdRef.current;
     const isRoof = zId === 'rooftop';
     const isSt = zId === 'street';
+    const isBch = zId === 'beach';
+    const isFor = zId === 'forest';
     const spot = self.seatId
       ? isRoof
         ? ROOFTOP_SEAT_BY_ID[self.seatId]
         : isSt
           ? STREET_SEAT_BY_ID[self.seatId]
-          : SEAT_BY_ID[self.seatId]
+          : isBch
+            ? BEACH_SEAT_BY_ID[self.seatId]
+            : isFor
+              ? FOREST_SEAT_BY_ID[self.seatId]
+              : SEAT_BY_ID[self.seatId]
       : null;
     const exit = isRoof
       ? findRooftopSeatExitTile(spot, self.renderGx, self.renderGy)
       : isSt
         ? findStreetSeatExitTile(spot, self.renderGx, self.renderGy)
-        : findSeatExitTile(spot, self.renderGx, self.renderGy);
+        : isBch
+          ? findBeachSeatExitTile(spot, self.renderGx, self.renderGy)
+          : isFor
+            ? findForestSeatExitTile(spot, self.renderGx, self.renderGy)
+            : findSeatExitTile(spot, self.renderGx, self.renderGy);
     self.renderGx = exit.gx;
     self.renderGy = exit.gy;
     self.x = exit.gx;
@@ -1196,6 +1357,58 @@ export function HangoutCanvas({
       null,
       null
     );
+  };
+
+  const navigateAndSleepTent = (tentId: 'forest_tent_1' | 'forest_tent_2') => {
+    if (!selfIdRef.current) return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    const tent = FOREST_TENT_BY_ID[tentId];
+    if (!self || !tent) return;
+
+    if (self.state === 'sleep' && self.seatId === tentId) {
+      wakeFromBed(self);
+      return;
+    }
+    ensureReadyToWalk(self);
+
+    const dist = Math.hypot(self.renderGx - tent.wakeSpot.gx, self.renderGy - tent.wakeSpot.gy);
+    if (dist <= 2.15) {
+      self.renderGx = tent.sleepSpot.gx;
+      self.renderGy = tent.sleepSpot.gy;
+      self.x = tent.sleepSpot.gx;
+      self.y = tent.sleepSpot.gy;
+      self.direction = tent.sleepSpot.direction;
+      self.state = 'sleep';
+      self.sleepBedId = null;
+      self.seatId = tentId;
+      self.z = 0;
+      self.vz = 0;
+      walkPlanRef.current = null;
+      soundManager.playBedSleep();
+      onLocalMoveRef.current(
+        tent.sleepSpot.gx,
+        tent.sleepSpot.gy,
+        tent.sleepSpot.direction,
+        'sleep',
+        null,
+        tentId,
+        null
+      );
+      return;
+    }
+
+    const path = findForestAStarPath(self.renderGx, self.renderGy, tent.wakeSpot.gx, tent.wakeSpot.gy);
+    if (path.length === 0) return;
+    walkPlanRef.current = {
+      waypoints: path,
+      arrivalDirection: tent.sleepSpot.direction,
+      arrivalForestTent: tentId,
+    };
+    clickMarkerRef.current = {
+      gx: tent.wakeSpot.gx,
+      gy: tent.wakeSpot.gy,
+      createdAt: performance.now(),
+    };
   };
 
   const ensureReadyToWalk = (self: RenderablePlayer) => {
@@ -1450,7 +1663,10 @@ export function HangoutCanvas({
     }
     if (fishingPhaseRef.current === 'casting') return;
 
-    const cast = getAdjacentFishPondCast(self.renderGx, self.renderGy);
+    const cast =
+      selfZoneIdRef.current === 'beach'
+        ? getAdjacentBeachPierCast(self.renderGx, self.renderGy)
+        : getAdjacentFishPondCast(self.renderGx, self.renderGy);
     if (!cast) return;
 
     self.direction = cast.direction;
@@ -1647,13 +1863,21 @@ export function HangoutCanvas({
         target.kind === 'street_shipping_bin' ||
         target.kind === 'cafe_shop' ||
         target.kind === 'minimarket_shop' ||
-        target.kind === 'claw_machine') &&
+        target.kind === 'claw_machine' ||
+        target.kind === 'street_forest_bus' ||
+        target.kind === 'street_beach_bus' ||
+        target.kind === 'beach_street_bus' ||
+        target.kind === 'forest_street_bus' ||
+        target.kind === 'beach_shipping_bin') &&
       self
     ) {
       const triggerArrival = (kind: typeof target.kind) => {
         if (kind === 'rooftop_lift') onTravelZoneRef.current('rooftop');
         else if (kind === 'apartment_lift' || kind === 'apartment_gate') onTravelZoneRef.current('apartment');
-        else if (kind === 'street_gate') onTravelZoneRef.current('street');
+        else if (kind === 'street_gate' || kind === 'beach_street_bus' || kind === 'forest_street_bus')
+          onTravelZoneRef.current('street');
+        else if (kind === 'street_forest_bus') onTravelZoneRef.current('forest');
+        else if (kind === 'street_beach_bus') onTravelZoneRef.current('beach');
         else if (kind === 'whiteboard') onOpenWhiteboardRef.current();
         else if (kind === 'mading') onOpenMadingRef.current();
         else if (kind === 'wheel') onOpenWheelRef.current();
@@ -1661,7 +1885,12 @@ export function HangoutCanvas({
         else if (kind === 'cinema') onOpenPomodoroRef.current();
         else if (kind === 'telescope') onOpenTelescopeRef.current();
         else if (kind === 'bbq') onOpenBbqRef.current();
-        else if (kind === 'shipping_bin' || kind === 'street_shipping_bin') onOpenShippingBinRef.current();
+        else if (
+          kind === 'shipping_bin' ||
+          kind === 'street_shipping_bin' ||
+          kind === 'beach_shipping_bin'
+        )
+          onOpenShippingBinRef.current();
         else if (kind === 'cafe_shop') onOpenDecorShopRef.current();
         else if (kind === 'minimarket_shop') onOpenMinimarketRef.current();
         else if (kind === 'claw_machine') onOpenClawMachineRef.current();
@@ -1683,6 +1912,11 @@ export function HangoutCanvas({
         cafe_shop: STREET_PROPS.cafeShop,
         minimarket_shop: STREET_PROPS.minimarket,
         claw_machine: STREET_PROPS.clawMachine,
+        street_forest_bus: STREET_PROPS.forestBusStop,
+        street_beach_bus: STREET_PROPS.beachBusStop,
+        beach_street_bus: BEACH_PROPS.streetBusStop,
+        forest_street_bus: FOREST_PROPS.streetBusStop,
+        beach_shipping_bin: BEACH_PROPS.shippingBin,
       };
       const meta = metaMap[target.kind];
       const sp = meta.interactSpot;
@@ -1695,7 +1929,11 @@ export function HangoutCanvas({
             ? findRooftopAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
             : selfZoneIdRef.current === 'street'
               ? findStreetAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
-              : findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+              : selfZoneIdRef.current === 'beach'
+                ? findBeachAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
+                : selfZoneIdRef.current === 'forest'
+                  ? findForestAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
+                  : findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
         if (path.length > 0) {
           walkPlanRef.current = {
             waypoints: path,
@@ -1703,6 +1941,67 @@ export function HangoutCanvas({
             arrivalSocialProp: target.kind,
           };
           clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'beach_pier_fish' && self) {
+      if (fishingPhaseRef.current === 'bite') {
+        startOrReelFishingNow(self);
+        return;
+      }
+      const adj = getAdjacentBeachPierCast(self.renderGx, self.renderGy);
+      if (adj) {
+        startOrReelFishingNow(self);
+      } else {
+        ensureReadyToWalk(self);
+        const standX = self.renderGx < 17 ? 16.0 : 18.0;
+        const standY = Math.max(16.6, Math.min(20.9, self.renderGy));
+        const path = findBeachAStarPath(self.renderGx, self.renderGy, standX, standY);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalBeachPierFish: true };
+          clickMarkerRef.current = { gx: standX, gy: standY, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'beach_boat' && self) {
+      const bPos = boatRenderPosRef.current;
+      if (Math.hypot(self.renderGx - bPos.gx, self.renderGy - bPos.gy) <= 3.6) {
+        onBoardBeachBoatRef.current();
+      } else {
+        ensureReadyToWalk(self);
+        const destX = Math.max(16.0, Math.min(18.0, bPos.gx));
+        const destY = Math.max(17.5, Math.min(20.9, bPos.gy));
+        const path = findBeachAStarPath(self.renderGx, self.renderGy, destX, destY);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalBeachBoat: true };
+          clickMarkerRef.current = { gx: destX, gy: destY, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'forest_tent') {
+      onCloseOverlayRef.current();
+      navigateAndSleepTent(target.id);
+    } else if (target.kind === 'forest_forage' && self) {
+      const sp = natureRef.current?.forageSpots.find((f) => f.id === target.id && !f.picked);
+      if (!sp) return;
+      if (Math.hypot(self.renderGx - sp.gx, self.renderGy - sp.gy) <= 1.8) {
+        onForageSpotRef.current(sp.id);
+      } else {
+        ensureReadyToWalk(self);
+        const path = findForestAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalForestForageId: sp.id };
+          clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'forest_firefly' && self) {
+      const critters = getForestCritterPositions(performance.now() / 1000);
+      const hit = critters.find((c) => c.id === target.id) ?? critters[0];
+      if (!hit || Math.hypot(self.renderGx - hit.gx, self.renderGy - hit.gy) <= 2.4) {
+        onCatchFireflyRef.current();
+      } else {
+        ensureReadyToWalk(self);
+        const path = findForestAStarPath(self.renderGx, self.renderGy, hit.gx, hit.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalForestFirefly: true };
+          clickMarkerRef.current = { gx: hit.gx, gy: hit.gy, createdAt: performance.now() };
         }
       }
     } else if (target.kind === 'room_decor') {
@@ -1804,6 +2103,48 @@ export function HangoutCanvas({
       createdAt: performance.now(),
     };
   }, [navigateStreetCommand]);
+
+  useEffect(() => {
+    if (!navigateBeachCommand || !selfIdRef.current) return;
+    if (selfZoneIdRef.current !== 'beach') return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self) return;
+    ensureReadyToWalk(self);
+    const path = findBeachAStarPath(
+      self.renderGx,
+      self.renderGy,
+      navigateBeachCommand.gx,
+      navigateBeachCommand.gy
+    );
+    if (path.length === 0) return;
+    walkPlanRef.current = { waypoints: path };
+    clickMarkerRef.current = {
+      gx: navigateBeachCommand.gx,
+      gy: navigateBeachCommand.gy,
+      createdAt: performance.now(),
+    };
+  }, [navigateBeachCommand]);
+
+  useEffect(() => {
+    if (!navigateForestCommand || !selfIdRef.current) return;
+    if (selfZoneIdRef.current !== 'forest') return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self) return;
+    ensureReadyToWalk(self);
+    const path = findForestAStarPath(
+      self.renderGx,
+      self.renderGy,
+      navigateForestCommand.gx,
+      navigateForestCommand.gy
+    );
+    if (path.length === 0) return;
+    walkPlanRef.current = { waypoints: path };
+    clickMarkerRef.current = {
+      gx: navigateForestCommand.gx,
+      gy: navigateForestCommand.gy,
+      createdAt: performance.now(),
+    };
+  }, [navigateForestCommand]);
 
   useEffect(() => {
     if (!quickModeCommand || !selfIdRef.current) return;
@@ -1936,12 +2277,30 @@ export function HangoutCanvas({
       const atm = atmosphereRef.current;
       const isRooftop = selfZoneIdRef.current === 'rooftop';
       const isStreet = selfZoneIdRef.current === 'street';
-      const isApartment = !isRooftop && !isStreet;
+      const isBeach = selfZoneIdRef.current === 'beach';
+      const isForest = selfZoneIdRef.current === 'forest';
+      const isApartment = !isRooftop && !isStreet && !isBeach && !isForest;
       const activeZonePlayers: RenderablePlayer[] = [];
       for (const p of map.values()) {
         if ((p.zoneId ?? 'apartment') === selfZoneIdRef.current) {
           activeZonePlayers.push(p);
         }
+      }
+
+      // Sinkronkan posisi rakit pantai secara halus jika bukan kita yang sedang menyetirnya
+      const srvBoat = natureRef.current?.boat ?? {
+        gx: 20.6,
+        gy: 20.6,
+        direction: 'down_right' as Direction,
+        seats: [null, null, null, null] as Array<string | null>,
+      };
+      const isDrivingBoat = Boolean(
+        isBeach && currentSelfId && map.get(currentSelfId)?.seatId === 'beach_boat_0'
+      );
+      if (!isDrivingBoat) {
+        const bAlpha = 1 - Math.exp(-10 * dt);
+        boatRenderPosRef.current.gx += (srvBoat.gx - boatRenderPosRef.current.gx) * bAlpha;
+        boatRenderPosRef.current.gy += (srvBoat.gy - boatRenderPosRef.current.gy) * bAlpha;
       }
 
       let selfPlayer: RenderablePlayer | undefined;
@@ -1978,16 +2337,23 @@ export function HangoutCanvas({
           const prevScooter = Boolean(selfPlayer.onScooter);
 
           const currentlySwimming =
-            isApartment &&
             selfPlayer.state !== 'sleep' &&
-            isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy);
+            ((isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+              (isBeach &&
+                !selfPlayer.seatId?.startsWith('beach_boat_') &&
+                isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy)));
 
-          // Auto-turun skuter saat masuk indoor, berenang, tidur, duduk, atau di Rooftop
+          // Auto-turun skuter saat masuk indoor, berenang, dermaga, Onsen, tidur, duduk, atau Rooftop
           const currentAptZone = isApartment
             ? getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy)
             : null;
           const isOutdoorForScooter =
-            isStreet || (isApartment && !currentAptZone?.isIndoor && !currentlySwimming);
+            isStreet ||
+            (isApartment && !currentAptZone?.isIndoor && !currentlySwimming) ||
+            (isBeach &&
+              !currentlySwimming &&
+              !isOnBeachPier(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+            (isForest && !isInForestOnsen(selfPlayer.renderGx, selfPlayer.renderGy));
           if (
             onScooterRef.current &&
             (!isOutdoorForScooter ||
@@ -2022,14 +2388,76 @@ export function HangoutCanvas({
               ? isRooftopBlockedGrid(gx, gy)
               : isStreet
                 ? isStreetBlockedGrid(gx, gy)
-                : isBlockedGrid(gx, gy);
+                : isBeach
+                  ? isBeachBlockedGrid(gx, gy)
+                  : isForest
+                    ? isForestBlockedGrid(gx, gy)
+                    : isBlockedGrid(gx, gy);
 
-          if (selfPlayer.seatId) {
+          if (selfPlayer.seatId?.startsWith('beach_boat_') && isBeach) {
+            const seatIdx = Math.max(
+              0,
+              Math.min(3, Number(selfPlayer.seatId.replace('beach_boat_', '')) || 0)
+            );
+            // Penumpang Kursi 0 menyetir rakit pelan di dalam area pelampung batas laut!
+            if (seatIdx === 0 && (sxInput !== 0 || syInput !== 0)) {
+              const len = Math.hypot(sxInput, syInput);
+              const bSpeed = SCREEN_MOVE_SPEED * 0.56 * analogScale * dt;
+              const vx = (sxInput / len) * bSpeed;
+              const vy = (syInput / len) * bSpeed;
+              const halfW = TILE_W / 2;
+              const halfH = TILE_H / 2;
+              const dgx = (vx / halfW + vy / halfH) / 2;
+              const dgy = (vy / halfH - vx / halfW) / 2;
+              let bMoved = false;
+              if (isBoatPositionValid(boatRenderPosRef.current.gx + dgx, boatRenderPosRef.current.gy)) {
+                boatRenderPosRef.current.gx += dgx;
+                bMoved = true;
+              }
+              if (isBoatPositionValid(boatRenderPosRef.current.gx, boatRenderPosRef.current.gy + dgy)) {
+                boatRenderPosRef.current.gy += dgy;
+                bMoved = true;
+              }
+              const nextDir = screenDeltaToIsoDir(sxInput, syInput, selfPlayer.direction);
+              selfPlayer.direction = nextDir;
+              if (bMoved && now - lastBoatSyncRef.current >= 75) {
+                lastBoatSyncRef.current = now;
+                onMoveBeachBoatRef.current(
+                  Math.round(boatRenderPosRef.current.gx * 100) / 100,
+                  Math.round(boatRenderPosRef.current.gy * 100) / 100,
+                  nextDir
+                );
+              }
+              boatPaddleCooldownRef.current -= dt;
+              if (bMoved && boatPaddleCooldownRef.current <= 0) {
+                boatPaddleCooldownRef.current = 0.95;
+                soundManager.playBoatPaddle();
+              }
+            }
+            const off = BEACH_PROPS.boatSeatOffsets[seatIdx] ?? BEACH_PROPS.boatSeatOffsets[0];
+            selfPlayer.renderGx = boatRenderPosRef.current.gx + off.dx;
+            selfPlayer.renderGy = boatRenderPosRef.current.gy + off.dy;
+            selfPlayer.x = selfPlayer.renderGx;
+            selfPlayer.y = selfPlayer.renderGy;
+            selfPlayer.state = 'mode_relax';
+          } else if (selfPlayer.seatId?.startsWith('forest_tent_') && selfPlayer.state === 'sleep') {
+            const tent = FOREST_TENT_BY_ID[selfPlayer.seatId];
+            if (tent) {
+              selfPlayer.renderGx = tent.sleepSpot.gx;
+              selfPlayer.renderGy = tent.sleepSpot.gy;
+              selfPlayer.x = tent.sleepSpot.gx;
+              selfPlayer.y = tent.sleepSpot.gy;
+            }
+          } else if (selfPlayer.seatId) {
             const spot = isRooftop
               ? ROOFTOP_SEAT_BY_ID[selfPlayer.seatId]
               : isStreet
                 ? STREET_SEAT_BY_ID[selfPlayer.seatId]
-                : SEAT_BY_ID[selfPlayer.seatId];
+                : isBeach
+                  ? BEACH_SEAT_BY_ID[selfPlayer.seatId]
+                  : isForest
+                    ? FOREST_SEAT_BY_ID[selfPlayer.seatId]
+                    : SEAT_BY_ID[selfPlayer.seatId];
             if (spot) {
               selfPlayer.renderGx = spot.seat.gx;
               selfPlayer.renderGy = spot.seat.gy;
@@ -2055,10 +2483,10 @@ export function HangoutCanvas({
             }
 
             selfPlayer.direction = screenDeltaToIsoDir(sxInput, syInput, selfPlayer.direction);
-            selfPlayer.state =
-              isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
-                ? 'swim'
-                : 'walk';
+            const inWaterNow =
+              (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+              (isBeach && isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy));
+            selfPlayer.state = inWaterNow ? 'swim' : 'walk';
             selfPlayer.sleepBedId = null;
             selfPlayer.fishingBobber = null;
             showerEndTimeRef.current = 0;
@@ -2071,7 +2499,11 @@ export function HangoutCanvas({
                 ? findRooftopAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
                 : isStreet
                   ? findStreetAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
-                  : findAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions);
+                  : isBeach
+                    ? findBeachAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
+                    : isForest
+                      ? findForestAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
+                      : findAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions);
               if (autoSpot) {
                 selfPlayer.renderGx = autoSpot.seat.gx;
                 selfPlayer.renderGy = autoSpot.seat.gy;
@@ -2108,7 +2540,14 @@ export function HangoutCanvas({
                   if (spKind === 'rooftop_lift') onTravelZoneRef.current('rooftop');
                   else if (spKind === 'apartment_lift' || spKind === 'apartment_gate')
                     onTravelZoneRef.current('apartment');
-                  else if (spKind === 'street_gate') onTravelZoneRef.current('street');
+                  else if (
+                    spKind === 'street_gate' ||
+                    spKind === 'beach_street_bus' ||
+                    spKind === 'forest_street_bus'
+                  )
+                    onTravelZoneRef.current('street');
+                  else if (spKind === 'street_forest_bus') onTravelZoneRef.current('forest');
+                  else if (spKind === 'street_beach_bus') onTravelZoneRef.current('beach');
                   else if (spKind === 'whiteboard') onOpenWhiteboardRef.current();
                   else if (spKind === 'mading') onOpenMadingRef.current();
                   else if (spKind === 'wheel') onOpenWheelRef.current();
@@ -2116,11 +2555,39 @@ export function HangoutCanvas({
                   else if (spKind === 'cinema') onOpenPomodoroRef.current();
                   else if (spKind === 'telescope') onOpenTelescopeRef.current();
                   else if (spKind === 'bbq') onOpenBbqRef.current();
-                  else if (spKind === 'shipping_bin' || spKind === 'street_shipping_bin')
+                  else if (
+                    spKind === 'shipping_bin' ||
+                    spKind === 'street_shipping_bin' ||
+                    spKind === 'beach_shipping_bin'
+                  )
                     onOpenShippingBinRef.current();
                   else if (spKind === 'cafe_shop') onOpenDecorShopRef.current();
                   else if (spKind === 'minimarket_shop') onOpenMinimarketRef.current();
                   else if (spKind === 'claw_machine') onOpenClawMachineRef.current();
+                } else if (plan.arrivalBeachPierFish) {
+                  startOrReelFishingNow(selfPlayer);
+                } else if (plan.arrivalBeachBoat) {
+                  selfPlayer.state = 'idle';
+                  onBoardBeachBoatRef.current();
+                } else if (plan.arrivalForestTent) {
+                  const tent = FOREST_TENT_BY_ID[plan.arrivalForestTent];
+                  if (tent) {
+                    selfPlayer.renderGx = tent.sleepSpot.gx;
+                    selfPlayer.renderGy = tent.sleepSpot.gy;
+                    selfPlayer.direction = tent.sleepSpot.direction;
+                    selfPlayer.state = 'sleep';
+                    selfPlayer.sleepBedId = null;
+                    selfPlayer.seatId = tent.id;
+                    selfPlayer.z = 0;
+                    selfPlayer.vz = 0;
+                    soundManager.playBedSleep();
+                  }
+                } else if (plan.arrivalForestForageId) {
+                  selfPlayer.state = 'idle';
+                  onForageSpotRef.current(plan.arrivalForestForageId);
+                } else if (plan.arrivalForestFirefly) {
+                  selfPlayer.state = 'idle';
+                  onCatchFireflyRef.current();
                 } else if (plan.arrivalAquariumSlot) {
                   selfPlayer.state = 'idle';
                   onOpenAquariumRef.current(plan.arrivalAquariumSlot);
@@ -2191,7 +2658,11 @@ export function HangoutCanvas({
                     ? ROOFTOP_SEAT_BY_ID[plan.arrivalSeatId]
                     : isStreet
                       ? STREET_SEAT_BY_ID[plan.arrivalSeatId]
-                      : SEAT_BY_ID[plan.arrivalSeatId];
+                      : isBeach
+                        ? BEACH_SEAT_BY_ID[plan.arrivalSeatId]
+                        : isForest
+                          ? FOREST_SEAT_BY_ID[plan.arrivalSeatId]
+                          : SEAT_BY_ID[plan.arrivalSeatId];
                   const occupied =
                     spot &&
                     otherSeatPositions.some(
@@ -2209,7 +2680,10 @@ export function HangoutCanvas({
                   } else {
                     selfPlayer.state = 'idle';
                   }
-                } else if (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) {
+                } else if (
+                  (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+                  (isBeach && isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy))
+                ) {
                   selfPlayer.state = 'swim';
                 } else {
                   const autoEnd =
@@ -2226,11 +2700,23 @@ export function HangoutCanvas({
                               selfPlayer.renderGy,
                               otherSeatPositions
                             )
-                          : findAutoSitSpot(
-                              selfPlayer.renderGx,
-                              selfPlayer.renderGy,
-                              otherSeatPositions
-                            )
+                          : isBeach
+                            ? findBeachAutoSitSpot(
+                                selfPlayer.renderGx,
+                                selfPlayer.renderGy,
+                                otherSeatPositions
+                              )
+                            : isForest
+                              ? findForestAutoSitSpot(
+                                  selfPlayer.renderGx,
+                                  selfPlayer.renderGy,
+                                  otherSeatPositions
+                                )
+                              : findAutoSitSpot(
+                                  selfPlayer.renderGx,
+                                  selfPlayer.renderGy,
+                                  otherSeatPositions
+                                )
                       : null;
                   if (autoEnd) {
                     selfPlayer.renderGx = autoEnd.seat.gx;
@@ -2259,11 +2745,11 @@ export function HangoutCanvas({
                 moved = true;
               }
 
+              const inWaterStep =
+                (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+                (isBeach && isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy));
               if (!moved) {
-                selfPlayer.state =
-                  isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
-                    ? 'swim'
-                    : 'idle';
+                selfPlayer.state = inWaterStep ? 'swim' : 'idle';
                 walkPlanRef.current = null;
               } else {
                 selfPlayer.direction = screenDeltaToIsoDir(
@@ -2271,23 +2757,23 @@ export function HangoutCanvas({
                   toIso.y - fromIso.y,
                   selfPlayer.direction
                 );
-                selfPlayer.state =
-                  isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
-                    ? 'swim'
-                    : 'walk';
+                selfPlayer.state = inWaterStep ? 'swim' : 'walk';
               }
             }
             selfPlayer.x = selfPlayer.renderGx;
             selfPlayer.y = selfPlayer.renderGy;
           } else if (selfPlayer.state !== 'sleep') {
-            if (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) {
+            if (
+              (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+              (isBeach && isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy))
+            ) {
               selfPlayer.state = 'swim';
             } else if (selfPlayer.state === 'walk' || selfPlayer.state === 'swim') {
               selfPlayer.state = 'idle';
             }
           }
 
-          // Auto-portal berjalan masuk ke Lift Rooftop <-> Apartemen & Gerbang Depan <-> Jalan Kompleks!
+          // Auto-portal berjalan masuk: Lift Rooftop, Gerbang Jalan, & Halte Bus Hutan/Pantai!
           if (now > portalCooldownUntilRef.current && selfPlayer.state === 'walk') {
             if (isApartment && isInApartmentRooftopPortalPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
               portalCooldownUntilRef.current = now + 2200;
@@ -2305,7 +2791,40 @@ export function HangoutCanvas({
               portalCooldownUntilRef.current = now + 2200;
               walkPlanRef.current = null;
               onTravelZoneRef.current('apartment');
+            } else if (isStreet && isInStreetForestBusPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('forest');
+            } else if (isStreet && isInStreetBeachBusPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('beach');
+            } else if (isBeach && isInBeachBusPortalPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('street');
+            } else if (isForest && isInForestBusPortalPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('street');
             }
+          }
+
+          // Pemandian Air Panas (Onsen Hutan): berendam 3 detik memulihkan Bersih -> 100%!
+          if (isForest && isInForestOnsen(selfPlayer.renderGx, selfPlayer.renderGy)) {
+            const onIso = gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 2);
+            particles.emitShowerFoam(selfPlayer.id, onIso.x, onIso.y, dt);
+            if (!onsenDoneRef.current) {
+              onsenSoakSecRef.current += dt;
+              if (onsenSoakSecRef.current >= 3.0) {
+                onsenDoneRef.current = true;
+                particles.emitCleanSparkles(onIso.x, onIso.y);
+                onOnsenCompleteRef.current();
+              }
+            }
+          } else {
+            onsenSoakSecRef.current = 0;
+            onsenDoneRef.current = false;
           }
 
           if (
@@ -2318,11 +2837,22 @@ export function HangoutCanvas({
                 soundManager.playScooterRoll();
                 footstepTimerRef.current = 0.24;
               } else {
-                const surf = isRooftop
+                const surf = isRooftop || isStreet
                   ? 'wood'
-                  : isStreet
-                    ? 'wood'
-                    : getFloorSurfaceAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
+                  : isBeach
+                    ? isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy)
+                      ? 'water'
+                      : isOnBeachPier(selfPlayer.renderGx, selfPlayer.renderGy)
+                        ? 'wood'
+                        : 'grass'
+                    : isForest
+                      ? isInForestOnsen(selfPlayer.renderGx, selfPlayer.renderGy)
+                        ? 'water'
+                        : selfPlayer.renderGy >= FOREST_PROPS.streamY.min - 0.3 &&
+                            selfPlayer.renderGy <= FOREST_PROPS.streamY.max + 0.3
+                          ? 'wood'
+                          : 'grass'
+                      : getFloorSurfaceAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
                 soundManager.playFootstep(surf);
                 footstepTimerRef.current = surf === 'water' ? 0.36 : 0.28;
               }
@@ -2513,6 +3043,32 @@ export function HangoutCanvas({
                 icon: '🕹️',
                 color: '#f472b6',
               };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.forestBusStop.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.forestBusStop.interactSpot.gy
+              ) <= STREET_PROPS.forestBusStop.interactRadius
+            ) {
+              nextContext = {
+                kind: 'street_forest_bus',
+                id: 'street_forest_bus',
+                label: 'Ke Hutan Pinus & Onsen 🌲',
+                icon: '🚌',
+                color: '#22c55e',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.beachBusStop.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.beachBusStop.interactSpot.gy
+              ) <= STREET_PROPS.beachBusStop.interactRadius
+            ) {
+              nextContext = {
+                kind: 'street_beach_bus',
+                id: 'street_beach_bus',
+                label: 'Ke Pantai & Dermaga 🏖️',
+                icon: '🚌',
+                color: '#06b6d4',
+              };
             } else {
               let nearFriend: RenderablePlayer | null = null;
               let nearFriendDist = 2.6;
@@ -2536,6 +3092,188 @@ export function HangoutCanvas({
                   icon: '🤝',
                   color: '#67e8f9',
                 };
+              }
+            }
+          } else if (isBeach) {
+            if (selfPlayer.state === 'fishing') {
+              nextContext = {
+                kind: 'beach_pier_fish',
+                id: 'beach_pier_fish',
+                phase: fishingPhaseRef.current,
+                label: fishingPhaseRef.current === 'bite' ? 'Tarik Ikan Laut! 🐟' : 'Menunggu Ikan Laut...',
+                icon: fishingPhaseRef.current === 'bite' ? '🐟' : '🎣',
+                color: fishingPhaseRef.current === 'bite' ? '#facc15' : '#38bdf8',
+              };
+            } else if (selfPlayer.seatId?.startsWith('beach_boat_')) {
+              nextContext = null;
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - BEACH_PROPS.streetBusStop.interactSpot.gx,
+                selfPlayer.renderGy - BEACH_PROPS.streetBusStop.interactSpot.gy
+              ) <= BEACH_PROPS.streetBusStop.interactRadius
+            ) {
+              nextContext = {
+                kind: 'beach_street_bus',
+                id: 'beach_street_bus',
+                label: 'Kembali ke Jalan Kompleks 🚌',
+                icon: '🚌',
+                color: '#fb923c',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - BEACH_PROPS.shippingBin.interactSpot.gx,
+                selfPlayer.renderGy - BEACH_PROPS.shippingBin.interactSpot.gy
+              ) <= BEACH_PROPS.shippingBin.interactRadius
+            ) {
+              nextContext = {
+                kind: 'beach_shipping_bin',
+                id: 'beach_shipping_bin',
+                label: 'Kotak Jual Pantai (Shipping Bin)',
+                icon: '📦',
+                color: '#facc15',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - boatRenderPosRef.current.gx,
+                selfPlayer.renderGy - boatRenderPosRef.current.gy
+              ) <= 3.1
+            ) {
+              const occCount = srvBoat.seats.filter(Boolean).length;
+              nextContext = {
+                kind: 'beach_boat',
+                id: 'beach_boat',
+                label: `Naik Rakit Kayu (${occCount}/4)`,
+                icon: '🛶',
+                color: '#fde047',
+              };
+            } else if (getAdjacentBeachPierCast(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              nextContext = {
+                kind: 'beach_pier_fish',
+                id: 'beach_pier_fish',
+                phase: 'idle',
+                label: 'Mancing Laut 🎣',
+                icon: '🎣',
+                color: '#38bdf8',
+              };
+            } else {
+              let nearFriend: RenderablePlayer | null = null;
+              let nearFriendDist = 2.6;
+              for (const other of activeZonePlayers) {
+                if (other.id === currentSelfId) continue;
+                const d = Math.hypot(
+                  selfPlayer.renderGx - other.renderGx,
+                  selfPlayer.renderGy - other.renderGy
+                );
+                if (d < nearFriendDist) {
+                  nearFriendDist = d;
+                  nearFriend = other;
+                }
+              }
+              if (nearFriend) {
+                nextContext = {
+                  kind: 'player',
+                  id: nearFriend.id,
+                  nickname: nearFriend.nickname,
+                  label: `Interaksi ${nearFriend.nickname}`,
+                  icon: '🤝',
+                  color: '#67e8f9',
+                };
+              }
+            }
+          } else if (isForest) {
+            if (selfPlayer.state === 'sleep' && selfPlayer.seatId?.startsWith('forest_tent_')) {
+              const tid = selfPlayer.seatId as 'forest_tent_1' | 'forest_tent_2';
+              nextContext = {
+                kind: 'forest_tent',
+                id: tid,
+                label: 'Bangun dari Tenda',
+                icon: '☀️',
+                color: '#fde68a',
+                isWake: true,
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - FOREST_PROPS.streetBusStop.interactSpot.gx,
+                selfPlayer.renderGy - FOREST_PROPS.streetBusStop.interactSpot.gy
+              ) <= FOREST_PROPS.streetBusStop.interactRadius
+            ) {
+              nextContext = {
+                kind: 'forest_street_bus',
+                id: 'forest_street_bus',
+                label: 'Kembali ke Jalan Kompleks 🚌',
+                icon: '🚌',
+                color: '#fb923c',
+              };
+            } else {
+              const nearTent = FOREST_TENTS.find(
+                (t) =>
+                  Math.hypot(
+                    selfPlayer!.renderGx - t.wakeSpot.gx,
+                    selfPlayer!.renderGy - t.wakeSpot.gy
+                  ) <= t.interactRadius
+              );
+              const nearForage = (natureRef.current?.forageSpots ?? []).find(
+                (sp) =>
+                  !sp.picked &&
+                  Math.hypot(selfPlayer!.renderGx - sp.gx, selfPlayer!.renderGy - sp.gy) <= 1.7
+              );
+              const nearFirefly = atm.outdoorLampsOn
+                ? getForestCritterPositions(now / 1000).find(
+                    (c) =>
+                      Math.hypot(selfPlayer!.renderGx - c.gx, selfPlayer!.renderGy - c.gy) <= 2.35
+                  )
+                : null;
+
+              if (nearForage) {
+                const im = ITEM_CATALOG[nearForage.itemId];
+                nextContext = {
+                  kind: 'forest_forage',
+                  id: nearForage.id,
+                  label: `Petik ${im?.name ?? 'Bahan Liar'}`,
+                  icon: im?.icon ?? '🍄',
+                  color: '#4ade80',
+                };
+              } else if (nearFirefly) {
+                nextContext = {
+                  kind: 'forest_firefly',
+                  id: nearFirefly.id,
+                  label: 'Tangkap Kunang-Kunang ✨',
+                  icon: '✨',
+                  color: '#bef264',
+                };
+              } else if (nearTent) {
+                nextContext = {
+                  kind: 'forest_tent',
+                  id: nearTent.id,
+                  label: `Tidur di ${nearTent.label}`,
+                  icon: '⛺',
+                  color: '#fb923c',
+                  isWake: false,
+                };
+              } else {
+                let nearFriend: RenderablePlayer | null = null;
+                let nearFriendDist = 2.6;
+                for (const other of activeZonePlayers) {
+                  if (other.id === currentSelfId) continue;
+                  const d = Math.hypot(
+                    selfPlayer.renderGx - other.renderGx,
+                    selfPlayer.renderGy - other.renderGy
+                  );
+                  if (d < nearFriendDist) {
+                    nearFriendDist = d;
+                    nearFriend = other;
+                  }
+                }
+                if (nearFriend) {
+                  nextContext = {
+                    kind: 'player',
+                    id: nearFriend.id,
+                    nickname: nearFriend.nickname,
+                    label: `Interaksi ${nearFriend.nickname}`,
+                    icon: '🤝',
+                    color: '#67e8f9',
+                  };
+                }
               }
             }
           } else if (selfPlayer.state === 'sleep' && selfPlayer.sleepBedId) {
@@ -3031,18 +3769,31 @@ export function HangoutCanvas({
       for (const p of map.values()) {
         p.animTime += dt;
         if (p.id !== currentSelfId) {
-          const dgx = p.x - p.renderGx;
-          const dgy = p.y - p.renderGy;
-          if (Math.hypot(dgx, dgy) > 4.5) {
-            p.renderGx = p.x;
-            p.renderGy = p.y;
+          if ((p.zoneId ?? 'apartment') === 'beach' && p.seatId?.startsWith('beach_boat_')) {
+            const seatIdx = Math.max(0, Math.min(3, Number(p.seatId.replace('beach_boat_', '')) || 0));
+            const off = BEACH_PROPS.boatSeatOffsets[seatIdx] ?? BEACH_PROPS.boatSeatOffsets[0];
+            p.renderGx = boatRenderPosRef.current.gx + off.dx;
+            p.renderGy = boatRenderPosRef.current.gy + off.dy;
           } else {
-            p.renderGx += dgx * lerpAlpha;
-            p.renderGy += dgy * lerpAlpha;
+            const dgx = p.x - p.renderGx;
+            const dgy = p.y - p.renderGy;
+            if (Math.hypot(dgx, dgy) > 4.5) {
+              p.renderGx = p.x;
+              p.renderGy = p.y;
+            } else {
+              p.renderGx += dgx * lerpAlpha;
+              p.renderGy += dgy * lerpAlpha;
+            }
           }
         }
 
-        const nowInPool = p.state !== 'sleep' && isInPoolWater(p.renderGx, p.renderGy);
+        const pZone = p.zoneId ?? 'apartment';
+        const nowInPool =
+          p.state !== 'sleep' &&
+          ((pZone === 'apartment' && isInPoolWater(p.renderGx, p.renderGy)) ||
+            (pZone === 'beach' &&
+              !p.seatId?.startsWith('beach_boat_') &&
+              isInBeachShallowWater(p.renderGx, p.renderGy)));
         let justLanded = false;
         if (p.z > 0 || p.vz > 0) {
           p.z += p.vz * dt;
@@ -3168,20 +3919,43 @@ export function HangoutCanvas({
         const selfZone = isApartment
           ? getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy)
           : null;
+        const campDist = isApartment
+          ? Math.hypot(
+              selfPlayer.renderGx - CAMPFIRE_POS.gx,
+              selfPlayer.renderGy - CAMPFIRE_POS.gy
+            )
+          : isBeach
+            ? Math.hypot(
+                selfPlayer.renderGx - BEACH_PROPS.campfire.pos.gx,
+                selfPlayer.renderGy - BEACH_PROPS.campfire.pos.gy
+              )
+            : isForest
+              ? Math.hypot(
+                  selfPlayer.renderGx - FOREST_PROPS.campfire.pos.gx,
+                  selfPlayer.renderGy - FOREST_PROPS.campfire.pos.gy
+                )
+              : 99;
+        const onsenDist = isForest
+          ? Math.hypot(selfPlayer.renderGx - 25.0, selfPlayer.renderGy - 9.8)
+          : 99;
         soundManager.updateSpatialAmbience({
           weather: weatherRef.current,
           isIndoor: Boolean(selfZone?.isIndoor),
-          campfireOn: isApartment && atm.campfireOn,
-          campfireDistance: isApartment
-            ? Math.hypot(
-                selfPlayer.renderGx - CAMPFIRE_POS.gx,
-                selfPlayer.renderGy - CAMPFIRE_POS.gy
-              )
-            : 99,
+          campfireOn: (isApartment || isBeach || isForest) && atm.campfireOn,
+          campfireDistance: campDist,
           poolDistance: isApartment
             ? getDistanceToPool(selfPlayer.renderGx, selfPlayer.renderGy)
-            : 99,
-          inPool: isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy),
+            : isForest
+              ? onsenDist
+              : 99,
+          inPool:
+            (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+            (isBeach &&
+              !selfPlayer.seatId?.startsWith('beach_boat_') &&
+              isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy)) ||
+            (isForest && isInForestOnsen(selfPlayer.renderGx, selfPlayer.renderGy)),
+          zoneId: selfZoneIdRef.current,
+          isNight: atm.outdoorLampsOn,
           dt,
         });
       }
@@ -3208,7 +3982,7 @@ export function HangoutCanvas({
 
       particles.update(dt);
 
-      // 3. Smooth Follow Camera + Clamp (Apartment 48x48 vs Rooftop 26x22 vs Street 36x28)
+      // 3. Smooth Follow Camera + Clamp (Apartment 48x48, Rooftop 26x22, Street 36x28, Beach/Forest 34x28)
       const cam = cameraRef.current;
       const targetDims = viewDimsRef.current;
       cam.w = targetDims.w;
@@ -3216,13 +3990,19 @@ export function HangoutCanvas({
 
       const focusPos = selfPlayer
         ? gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 12)
-        : gridToIso(isRooftop ? 13 : isStreet ? 18 : 23, isRooftop ? 10 : isStreet ? 12 : 17, 12);
+        : gridToIso(
+            isRooftop ? 13 : isStreet ? 18 : isBeach || isForest ? 17 : 23,
+            isRooftop ? 10 : isStreet ? 12 : isBeach ? 11 : isForest ? 14 : 17,
+            12
+          );
 
       const camBounds = isRooftop
         ? ROOFTOP_CAM_CENTER_BOUNDS
         : isStreet
           ? STREET_CAM_CENTER_BOUNDS
-          : CAM_CENTER_BOUNDS;
+          : isBeach || isForest
+            ? NATURE_CAM_CENTER_BOUNDS
+            : CAM_CENTER_BOUNDS;
       const minCamY = isApartment ? Math.max(camBounds.minY, cam.h / 2 + 14) : camBounds.minY;
       const maxCamY = isApartment ? Math.min(camBounds.maxY, 748 - cam.h / 2) : camBounds.maxY;
       const clampedX = Math.max(camBounds.minX, Math.min(camBounds.maxX, focusPos.x));
@@ -3317,6 +4097,35 @@ export function HangoutCanvas({
           box: { minX: aq.gx - 0.55, maxX: aq.gx + 0.55, minY: aq.gy - 0.4, maxY: aq.gy + 0.4 },
           color: '#38bdf8',
         };
+      } else if (promptTarget?.kind === 'street_forest_bus') {
+        highlightBox = { box: STREET_PROPS.forestBusStop.portalPad, color: '#22c55e' };
+      } else if (promptTarget?.kind === 'street_beach_bus') {
+        highlightBox = { box: STREET_PROPS.beachBusStop.portalPad, color: '#06b6d4' };
+      } else if (promptTarget?.kind === 'beach_street_bus') {
+        highlightBox = { box: BEACH_PROPS.streetBusStop.portalPad, color: '#fb923c' };
+      } else if (promptTarget?.kind === 'forest_street_bus') {
+        highlightBox = { box: FOREST_PROPS.streetBusStop.portalPad, color: '#fb923c' };
+      } else if (promptTarget?.kind === 'beach_shipping_bin') {
+        highlightBox = { box: BEACH_PROPS.shippingBin.footprint, color: '#facc15' };
+      } else if (promptTarget?.kind === 'beach_pier_fish') {
+        highlightBox = { box: BEACH_PROPS.pier.bounds, color: '#38bdf8' };
+      } else if (promptTarget?.kind === 'beach_boat') {
+        const bp = boatRenderPosRef.current;
+        highlightBox = {
+          box: { minX: bp.gx - 1.25, maxX: bp.gx + 1.25, minY: bp.gy - 0.95, maxY: bp.gy + 0.95 },
+          color: '#fde047',
+        };
+      } else if (promptTarget?.kind === 'forest_tent') {
+        const t = FOREST_TENT_BY_ID[promptTarget.id];
+        if (t) highlightBox = { box: t.footprint, color: '#fb923c' };
+      } else if (promptTarget?.kind === 'forest_forage') {
+        const sp = natureRef.current?.forageSpots.find((f) => f.id === promptTarget.id);
+        if (sp) {
+          highlightBox = {
+            box: { minX: sp.gx - 0.5, maxX: sp.gx + 0.5, minY: sp.gy - 0.5, maxY: sp.gy + 0.5 },
+            color: '#4ade80',
+          };
+        }
       }
 
       // 4. Render World
@@ -3372,6 +4181,45 @@ export function HangoutCanvas({
           offH,
           activeZonePlayers,
           currentSelfId,
+          atm,
+          weatherRef.current,
+          particles,
+          highlightBox,
+          clickMarkerRef.current,
+          now
+        );
+      } else if (isBeach) {
+        renderBeachWorldFrame(
+          offCtx,
+          floorCamX,
+          floorCamY,
+          offW,
+          offH,
+          activeZonePlayers,
+          currentSelfId,
+          {
+            ...srvBoat,
+            gx: boatRenderPosRef.current.gx,
+            gy: boatRenderPosRef.current.gy,
+          },
+          biteSet,
+          atm,
+          weatherRef.current,
+          particles,
+          highlightBox,
+          clickMarkerRef.current,
+          now
+        );
+      } else if (isForest) {
+        renderForestWorldFrame(
+          offCtx,
+          floorCamX,
+          floorCamY,
+          offW,
+          offH,
+          activeZonePlayers,
+          currentSelfId,
+          natureRef.current?.forageSpots ?? [],
           atm,
           weatherRef.current,
           particles,
@@ -3448,7 +4296,11 @@ export function HangoutCanvas({
 
           const sleeping = p.state === 'sleep';
           const swimming =
-            isApartment && !sleeping && (p.state === 'swim' || isInPoolWater(p.renderGx, p.renderGy));
+            !sleeping &&
+            ((isApartment && (p.state === 'swim' || isInPoolWater(p.renderGx, p.renderGy))) ||
+              (isBeach &&
+                !p.seatId?.startsWith('beach_boat_') &&
+                (p.state === 'swim' || isInBeachShallowWater(p.renderGx, p.renderGy))));
           const isoPt = gridToIso(p.renderGx, p.renderGy, sleeping ? 6 : swimming ? -4 : p.z);
           const headY =
             isoPt.y - SPRITE_HEIGHT + (sleeping ? 12 : swimming ? 7 : 4) + p.speakBouncePx;
@@ -3668,6 +4520,34 @@ export function HangoutCanvas({
           anchor = gridToIso(aq.gx, aq.gy, 22);
         } else if (promptTarget.kind === 'room_decor' && selfPlayer) {
           anchor = gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 34);
+        } else if (promptTarget.kind === 'street_forest_bus') {
+          const ap = STREET_PROPS.forestBusStop.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'street_beach_bus') {
+          const ap = STREET_PROPS.beachBusStop.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'beach_street_bus') {
+          const ap = BEACH_PROPS.streetBusStop.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'forest_street_bus') {
+          const ap = FOREST_PROPS.streetBusStop.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'beach_shipping_bin') {
+          const ap = BEACH_PROPS.shippingBin.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'beach_pier_fish' && selfPlayer) {
+          anchor = gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 36);
+        } else if (promptTarget.kind === 'beach_boat') {
+          anchor = gridToIso(boatRenderPosRef.current.gx, boatRenderPosRef.current.gy, 22);
+        } else if (promptTarget.kind === 'forest_tent') {
+          const t = FOREST_TENT_BY_ID[promptTarget.id];
+          if (t) anchor = gridToIso(t.promptAnchor.gx, t.promptAnchor.gy, t.promptAnchor.gz);
+        } else if (promptTarget.kind === 'forest_forage') {
+          const sp = natureRef.current?.forageSpots.find((f) => f.id === promptTarget.id);
+          if (sp) anchor = gridToIso(sp.gx, sp.gy, 20);
+        } else if (promptTarget.kind === 'forest_firefly') {
+          const c = getForestCritterPositions(now / 1000).find((x) => x.id === promptTarget.id);
+          if (c) anchor = gridToIso(c.gx, c.gy, c.gz + 10);
         } else if (promptTarget.kind === 'cat') {
           const c = renderCatsRef.current.get(promptTarget.id);
           if (c) anchor = gridToIso(c.renderGx, c.renderGy, 20);
@@ -3708,6 +4588,8 @@ export function HangoutCanvas({
     const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
     const isRoof = selfZoneIdRef.current === 'rooftop';
     const isSt = selfZoneIdRef.current === 'street';
+    const isBch = selfZoneIdRef.current === 'beach';
+    const isFor = selfZoneIdRef.current === 'forest';
 
     if (self) {
       let bestFriend: RenderablePlayer | null = null;
@@ -3771,6 +4653,79 @@ export function HangoutCanvas({
       }
       if (inBox(STREET_PROPS.clawMachine.footprint, 0.3)) {
         return { kind: 'claw_machine', id: 'claw_machine', label: 'Mesin Capit (25 🪙)', icon: '🕹️', color: '#f472b6' };
+      }
+      if (inBox(STREET_PROPS.forestBusStop.footprint, 0.35) || inBox(STREET_PROPS.forestBusStop.portalPad, 0.15)) {
+        return { kind: 'street_forest_bus', id: 'street_forest_bus', label: 'Ke Hutan Pinus & Onsen 🌲', icon: '🚌', color: '#22c55e' };
+      }
+      if (inBox(STREET_PROPS.beachBusStop.footprint, 0.35) || inBox(STREET_PROPS.beachBusStop.portalPad, 0.15)) {
+        return { kind: 'street_beach_bus', id: 'street_beach_bus', label: 'Ke Pantai & Dermaga 🏖️', icon: '🚌', color: '#06b6d4' };
+      }
+      return null;
+    }
+
+    if (isBch) {
+      if (inBox(BEACH_PROPS.streetBusStop.footprint, 0.35) || inBox(BEACH_PROPS.streetBusStop.portalPad, 0.15)) {
+        return { kind: 'beach_street_bus', id: 'beach_street_bus', label: 'Kembali ke Jalan Kompleks 🚌', icon: '🚌', color: '#fb923c' };
+      }
+      if (inBox(BEACH_PROPS.shippingBin.footprint, 0.3)) {
+        return { kind: 'beach_shipping_bin', id: 'beach_shipping_bin', label: 'Kotak Jual Pantai (Shipping Bin)', icon: '📦', color: '#facc15' };
+      }
+      const bPos = boatRenderPosRef.current;
+      const bMid = gridToIso(bPos.gx, bPos.gy, 2);
+      if (Math.hypot(wx - bMid.x, wy - bMid.y) <= 28) {
+        const occ = (natureRef.current?.boat.seats ?? []).filter(Boolean).length;
+        return { kind: 'beach_boat', id: 'beach_boat', label: `Naik Rakit Kayu (${occ}/4)`, icon: '🛶', color: '#fde047' };
+      }
+      if (inBox(BEACH_PROPS.pier.bounds, 0.12) && gy >= 16.0) {
+        return {
+          kind: 'beach_pier_fish',
+          id: 'beach_pier_fish',
+          phase: fishingPhaseRef.current,
+          label: fishingPhaseRef.current === 'bite' ? 'Tarik Ikan Laut! 🐟' : 'Mancing Laut 🎣',
+          icon: fishingPhaseRef.current === 'bite' ? '🐟' : '🎣',
+          color: '#38bdf8',
+        };
+      }
+      return null;
+    }
+
+    if (isFor) {
+      if (inBox(FOREST_PROPS.streetBusStop.footprint, 0.35) || inBox(FOREST_PROPS.streetBusStop.portalPad, 0.15)) {
+        return { kind: 'forest_street_bus', id: 'forest_street_bus', label: 'Kembali ke Jalan Kompleks 🚌', icon: '🚌', color: '#fb923c' };
+      }
+      if (atmosphereRef.current.outdoorLampsOn) {
+        for (const c of getForestCritterPositions(performance.now() / 1000)) {
+          const cp = gridToIso(c.gx, c.gy, c.gz);
+          if (Math.hypot(wx - cp.x, wy - cp.y) <= 18) {
+            return { kind: 'forest_firefly', id: c.id, label: 'Tangkap Kunang-Kunang ✨', icon: '✨', color: '#bef264' };
+          }
+        }
+      }
+      for (const sp of natureRef.current?.forageSpots ?? []) {
+        if (sp.picked) continue;
+        const fp = gridToIso(sp.gx, sp.gy, 5);
+        if (Math.hypot(wx - fp.x, wy - fp.y) <= 18) {
+          const im = ITEM_CATALOG[sp.itemId];
+          return {
+            kind: 'forest_forage',
+            id: sp.id,
+            label: `Petik ${im?.name ?? 'Bahan Liar'}`,
+            icon: im?.icon ?? '🍄',
+            color: '#4ade80',
+          };
+        }
+      }
+      const tent = findForestTentAtGrid(gx, gy);
+      if (tent) {
+        const isMyTent = self?.state === 'sleep' && self.seatId === tent.id;
+        return {
+          kind: 'forest_tent',
+          id: tent.id,
+          label: isMyTent ? 'Bangun dari Tenda' : `Tidur di ${tent.label}`,
+          icon: isMyTent ? '☀️' : '⛺',
+          color: '#fb923c',
+          isWake: isMyTent,
+        };
       }
       return null;
     }
@@ -4063,17 +5018,27 @@ export function HangoutCanvas({
     const { gx, gy } = isoToGrid(pt.wx, pt.wy);
     const isRoof = selfZoneIdRef.current === 'rooftop';
     const isSt = selfZoneIdRef.current === 'street';
+    const isBch = selfZoneIdRef.current === 'beach';
+    const isFor = selfZoneIdRef.current === 'forest';
     const pathFinder = isRoof
       ? findRooftopAStarPath
       : isSt
         ? findStreetAStarPath
-        : findAStarPath;
+        : isBch
+          ? findBeachAStarPath
+          : isFor
+            ? findForestAStarPath
+            : findAStarPath;
 
     const spot = isRoof
       ? findRooftopClickableSpotAtGrid(gx, gy)
       : isSt
         ? findStreetClickableSpotAtGrid(gx, gy)
-        : findClickableSpotAtGrid(gx, gy);
+        : isBch
+          ? findBeachClickableSpotAtGrid(gx, gy)
+          : isFor
+            ? findForestClickableSpotAtGrid(gx, gy)
+            : findClickableSpotAtGrid(gx, gy);
     if (spot) {
       if (self.seatId === spot.id) return;
       let occupied = false;
@@ -4154,8 +5119,14 @@ export function HangoutCanvas({
       : 99;
   const socialInRange = socialDist <= 3.4;
   const socialInPool = Boolean(
-    (selfPlayerState && isInPoolWater(selfPlayerState.x, selfPlayerState.y)) ||
-      (socialTargetPlayer && isInPoolWater(socialTargetPlayer.x, socialTargetPlayer.y))
+    (selfPlayerState &&
+      ((selfZoneId === 'apartment' && isInPoolWater(selfPlayerState.x, selfPlayerState.y)) ||
+        (selfZoneId === 'beach' && isInBeachShallowWater(selfPlayerState.x, selfPlayerState.y)))) ||
+      (socialTargetPlayer &&
+        ((selfZoneId === 'apartment' &&
+          isInPoolWater(socialTargetPlayer.x, socialTargetPlayer.y)) ||
+          (selfZoneId === 'beach' &&
+            isInBeachShallowWater(socialTargetPlayer.x, socialTargetPlayer.y))))
   );
   const hasAnyItemToGive = inventory.length > 0;
   const hasAnyFoodToFeed = inventory.some((i) => {

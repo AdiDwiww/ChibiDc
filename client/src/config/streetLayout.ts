@@ -48,6 +48,22 @@ export const STREET_PROPS = {
     promptAnchor: { gx: 29.8, gy: 5.7, gz: 34 },
     interactRadius: 1.95,
   },
+  forestBusStop: {
+    // Halte Bus & Papan Arah Hutan Pinus di tepi kiri Jalan Kompleks
+    footprint: { minX: 4.5, maxX: 5.7, minY: 17.45, maxY: 18.6 } as GridBox,
+    portalPad: { minX: 5.8, maxX: 6.9, minY: 17.6, maxY: 18.7 } as GridBox,
+    interactSpot: { gx: 6.35, gy: 18.15, direction: 'up_left' as Direction },
+    promptAnchor: { gx: 5.1, gy: 18.0, gz: 34 },
+    interactRadius: 2.0,
+  },
+  beachBusStop: {
+    // Halte Bus & Papan Arah Pantai & Dermaga di tepi kanan Jalan Kompleks
+    footprint: { minX: 30.3, maxX: 31.5, minY: 17.45, maxY: 18.6 } as GridBox,
+    portalPad: { minX: 29.1, maxX: 30.2, minY: 17.6, maxY: 18.7 } as GridBox,
+    interactSpot: { gx: 29.65, gy: 18.15, direction: 'down_right' as Direction },
+    promptAnchor: { gx: 30.9, gy: 18.0, gz: 34 },
+    interactRadius: 2.0,
+  },
   cafeBounds: { minX: 4.5, maxX: 14.8, minY: 4.5, maxY: 11.8 } as GridBox,
   martBounds: { minX: 21.2, maxX: 31.5, minY: 4.5, maxY: 11.8 } as GridBox,
   roadBounds: { minX: 0, maxX: 36, minY: 13.0, maxY: 17.4 } as GridBox,
@@ -71,8 +87,10 @@ export const STREET_OBSTACLES: GridBox[] = [
   STREET_PROPS.clawMachine.footprint,
   { minX: 23.4, maxX: 26.8, minY: 9.1, maxY: 10.0 }, // Rak snack tengah Minimarket
 
-  // Air Mancur Taman Kota + Pohon Dekorasi Pojok
+  // Air Mancur Taman Kota + Halte Bus Kiri/Kanan + Pohon Dekorasi Pojok
   STREET_PROPS.fountainBounds,
+  STREET_PROPS.forestBusStop.footprint,
+  STREET_PROPS.beachBusStop.footprint,
   { minX: 5.2, maxX: 6.1, minY: 22.6, maxY: 23.5 },
   { minX: 29.8, maxX: 30.7, minY: 22.6, maxY: 23.5 },
 ];
@@ -171,6 +189,16 @@ export function isStreetBlockedGrid(gx: number, gy: number): boolean {
 
 export function isInStreetGatePortalPad(gx: number, gy: number): boolean {
   const p = STREET_PROPS.apartmentGate.portalPad;
+  return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
+}
+
+export function isInStreetForestBusPad(gx: number, gy: number): boolean {
+  const p = STREET_PROPS.forestBusStop.portalPad;
+  return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
+}
+
+export function isInStreetBeachBusPad(gx: number, gy: number): boolean {
+  const p = STREET_PROPS.beachBusStop.portalPad;
   return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
 }
 

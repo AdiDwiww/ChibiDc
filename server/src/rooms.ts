@@ -6,7 +6,9 @@ import {
 } from './persistence.js';
 import type {
   AquariumFishEntry,
+  AquariumFishId,
   AvatarConfig,
+  BeachBoatState,
   CatBehavior,
   CatId,
   CatState,
@@ -22,6 +24,8 @@ import type {
   EconomyWorldState,
   FishCatchId,
   FishingRecordEntry,
+  ForageItemId,
+  ForageSpotState,
   GameClockState,
   GroceryIngredientId,
   HairStyle,
@@ -30,6 +34,7 @@ import type {
   InventoryItem,
   ItemId,
   MadingColor,
+  NatureWorldState,
   OccupiedSlotsMap,
   OutfitStyle,
   PersistedRoomData,
@@ -139,15 +144,56 @@ export const RAW_INGREDIENT_SET = new Set<IngredientId>([
   'ikan_nila',
   'ikan_mas',
   'udang',
+  'ikan_tuna',
+  'cumi_cumi',
+  'kepiting_merah',
+  'kerang_mutiara',
+  'jamur_hutan',
+  'madu_liar',
+  'daun_herbal',
+  'buah_beri',
   'bumbu_ramen',
   'daging_sapi',
   'tepung_kue',
   'es_krim',
 ]);
 
-export const RAW_FISH_SET = new Set<ItemId>(['ikan_nila', 'ikan_mas', 'udang']);
+export const RAW_FISH_SET = new Set<ItemId>([
+  'ikan_nila',
+  'ikan_mas',
+  'udang',
+  'ikan_tuna',
+  'cumi_cumi',
+  'kepiting_merah',
+]);
+const AQUARIUM_FISH_SET = new Set<AquariumFishId>([
+  'ikan_nila',
+  'ikan_mas',
+  'udang',
+  'ikan_tuna',
+  'cumi_cumi',
+  'kepiting_merah',
+  'kerang_mutiara',
+]);
+const FORAGE_ITEMS: ForageItemId[] = ['jamur_hutan', 'madu_liar', 'daun_herbal', 'buah_beri'];
+const FOREST_FORAGE_ANCHORS: Array<{ id: string; gx: number; gy: number }> = [
+  { id: 'fg_0', gx: 6.4, gy: 12.2 },
+  { id: 'fg_1', gx: 14.5, gy: 9.2 },
+  { id: 'fg_2', gx: 19.6, gy: 9.4 },
+  { id: 'fg_3', gx: 7.8, gy: 17.2 },
+  { id: 'fg_4', gx: 13.4, gy: 17.6 },
+  { id: 'fg_5', gx: 21.4, gy: 17.2 },
+  { id: 'fg_6', gx: 26.2, gy: 17.4 },
+  { id: 'fg_7', gx: 10.6, gy: 21.6 },
+];
+const BOAT_SEAT_OFFSETS: Array<{ dx: number; dy: number }> = [
+  { dx: -0.58, dy: -0.35 },
+  { dx: 0.58, dy: -0.35 },
+  { dx: -0.58, dy: 0.42 },
+  { dx: 0.58, dy: 0.42 },
+];
 const RARE_PLUSHIE_LIST: RarePlushieId[] = ['plush_bebek', 'plush_dino', 'plush_panda', 'plush_alien'];
-const RARE_PLUSHIE_SET = new Set<ItemId>(RARE_PLUSHIE_LIST);
+const RARE_PLUSHIE_SET = new Set<ItemId>([...RARE_PLUSHIE_LIST, 'toples_kunang']);
 const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'tomat',
   'bayam',
@@ -158,6 +204,14 @@ const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'ikan_nila',
   'ikan_mas',
   'udang',
+  'ikan_tuna',
+  'cumi_cumi',
+  'kepiting_merah',
+  'kerang_mutiara',
+  'jamur_hutan',
+  'madu_liar',
+  'daun_herbal',
+  'buah_beri',
   'sepatu_bot',
 ]);
 const CLAW_COST = 25;
@@ -174,6 +228,15 @@ export const SERVER_SELL_PRICES: Partial<Record<ItemId, number>> = {
   ikan_mas: 28,
   udang: 30,
   sepatu_bot: 1,
+  ikan_tuna: 38,
+  cumi_cumi: 34,
+  kepiting_merah: 42,
+  kerang_mutiara: 65,
+  jamur_hutan: 16,
+  madu_liar: 22,
+  daun_herbal: 14,
+  buah_beri: 18,
+  toples_kunang: 40,
   mie_telur: 28,
   nasi_goreng: 42,
   ikan_bakar: 52,
@@ -184,6 +247,10 @@ export const SERVER_SELL_PRICES: Partial<Record<ItemId, number>> = {
   ramen_spesial: 78,
   steak_panggang: 84,
   kue_ulang_tahun: 92,
+  cumi_bakar: 58,
+  kepiting_padang: 76,
+  sup_jamur: 52,
+  teh_madu: 46,
   plush_bebek: 35,
   plush_dino: 35,
   plush_panda: 35,
@@ -212,6 +279,7 @@ export const SERVER_DECOR_RULES: Record<
   plush_dino: { name: 'Boneka Dino Langka', icon: '🦖', price: 0, anchors: ['corner_a', 'corner_b'] },
   plush_panda: { name: 'Boneka Panda Langka', icon: '🐼', price: 0, anchors: ['corner_a', 'corner_b'] },
   plush_alien: { name: 'Boneka Alien Langka', icon: '👽', price: 0, anchors: ['corner_a', 'corner_b'] },
+  toples_kunang: { name: 'Toples Kunang-Kunang', icon: '✨', price: 0, anchors: ['corner_a', 'corner_b'] },
 };
 
 const VALID_DECOR_ANCHORS = new Set<DecorAnchorId>(['wall', 'corner_a', 'corner_b', 'rug', 'aquarium']);
@@ -240,6 +308,15 @@ export const SERVER_ITEMS: Record<ItemId, ServerItemInfo> = {
   ikan_nila: { id: 'ikan_nila', name: 'Ikan Nila', icon: '🐟', isRawFish: true, hungerRestore: 10, isRawMaterial: true },
   ikan_mas: { id: 'ikan_mas', name: 'Ikan Mas', icon: '🐠', isRawFish: true, hungerRestore: 10, isRawMaterial: true },
   udang: { id: 'udang', name: 'Udang Segar', icon: '🦐', isRawFish: true, hungerRestore: 10, isRawMaterial: true },
+  ikan_tuna: { id: 'ikan_tuna', name: 'Ikan Tuna', icon: '🐟', isRawFish: true, hungerRestore: 14, isRawMaterial: true },
+  cumi_cumi: { id: 'cumi_cumi', name: 'Cumi-Cumi', icon: '🦑', isRawFish: true, hungerRestore: 12, isRawMaterial: true },
+  kepiting_merah: { id: 'kepiting_merah', name: 'Kepiting Merah', icon: '🦀', isRawFish: true, hungerRestore: 12, isRawMaterial: true },
+  kerang_mutiara: { id: 'kerang_mutiara', name: 'Kerang Mutiara', icon: '🐚', isRawMaterial: true },
+  jamur_hutan: { id: 'jamur_hutan', name: 'Jamur Hutan', icon: '🍄', edible: true, hungerRestore: 18, isRawMaterial: true },
+  madu_liar: { id: 'madu_liar', name: 'Madu Liar', icon: '🍯', edible: true, hungerRestore: 22, isRawMaterial: true },
+  daun_herbal: { id: 'daun_herbal', name: 'Daun Herbal', icon: '🌿', isRawMaterial: true },
+  buah_beri: { id: 'buah_beri', name: 'Buah Beri', icon: '🫐', edible: true, hungerRestore: 20, isRawMaterial: true },
+  toples_kunang: { id: 'toples_kunang', name: 'Toples Kunang-Kunang', icon: '✨' },
   bumbu_ramen: { id: 'bumbu_ramen', name: 'Bumbu Ramen', icon: '🍜', isRawMaterial: true },
   daging_sapi: { id: 'daging_sapi', name: 'Daging Sapi', icon: '🥩', isRawMaterial: true },
   tepung_kue: { id: 'tepung_kue', name: 'Tepung Kue', icon: '🌾', isRawMaterial: true },
@@ -255,6 +332,10 @@ export const SERVER_ITEMS: Record<ItemId, ServerItemInfo> = {
   ramen_spesial: { id: 'ramen_spesial', name: 'Ramen Spesial', icon: '🍜', edible: true, hungerRestore: 72, isCookedDish: true },
   steak_panggang: { id: 'steak_panggang', name: 'Steak Panggang', icon: '🥩', edible: true, hungerRestore: 76, isCookedDish: true },
   kue_ulang_tahun: { id: 'kue_ulang_tahun', name: 'Kue Ulang Tahun', icon: '🎂', edible: true, hungerRestore: 68, isCookedDish: true },
+  cumi_bakar: { id: 'cumi_bakar', name: 'Cumi Bakar', icon: '🦑', edible: true, hungerRestore: 62, isCookedDish: true },
+  kepiting_padang: { id: 'kepiting_padang', name: 'Kepiting Saus Padang', icon: '🦀', edible: true, hungerRestore: 74, isCookedDish: true },
+  sup_jamur: { id: 'sup_jamur', name: 'Sup Jamur Hangat', icon: '🍲', edible: true, hungerRestore: 56, isCookedDish: true },
+  teh_madu: { id: 'teh_madu', name: 'Teh Madu Herbal', icon: '🍵', edible: true, hungerRestore: 44, isCookedDish: true },
   plush_bebek: { id: 'plush_bebek', name: 'Boneka Bebek Langka', icon: '🦆' },
   plush_dino: { id: 'plush_dino', name: 'Boneka Dino Langka', icon: '🦖' },
   plush_panda: { id: 'plush_panda', name: 'Boneka Panda Langka', icon: '🐼' },
@@ -354,9 +435,37 @@ export const SERVER_RECIPES: Record<RecipeId, ServerRecipeRule> = {
     minLevel: 5,
     ingredients: { tepung_kue: 1, susu: 1, stroberi: 1 },
   },
+  cumi_bakar: {
+    id: 'cumi_bakar',
+    name: 'Cumi Bakar',
+    icon: '🦑',
+    hungerRestore: 62,
+    ingredients: { cumi_cumi: 1, cabai: 1 },
+  },
+  kepiting_padang: {
+    id: 'kepiting_padang',
+    name: 'Kepiting Saus Padang',
+    icon: '🦀',
+    hungerRestore: 74,
+    ingredients: { kepiting_merah: 1, tomat: 1, cabai: 1 },
+  },
+  sup_jamur: {
+    id: 'sup_jamur',
+    name: 'Sup Jamur Hangat',
+    icon: '🍲',
+    hungerRestore: 56,
+    ingredients: { jamur_hutan: 1, susu: 1 },
+  },
+  teh_madu: {
+    id: 'teh_madu',
+    name: 'Teh Madu Herbal',
+    icon: '🍵',
+    hungerRestore: 44,
+    ingredients: { madu_liar: 1, daun_herbal: 1 },
+  },
 };
 
-const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop', 'street']);
+const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop', 'street', 'beach', 'forest']);
 const WHITEBOARD_W = 64;
 const WHITEBOARD_H = 40;
 const WHITEBOARD_LEN = WHITEBOARD_W * WHITEBOARD_H;
@@ -639,10 +748,46 @@ function cloneEconomyState(e: EconomyWorldState): EconomyWorldState {
   };
 }
 
+function createInitialForageSpots(): ForageSpotState[] {
+  return FOREST_FORAGE_ANCHORS.map((a, idx) => ({
+    id: a.id,
+    itemId: FORAGE_ITEMS[(idx + Math.floor(Math.random() * FORAGE_ITEMS.length)) % FORAGE_ITEMS.length],
+    gx: a.gx,
+    gy: a.gy,
+    picked: false,
+    respawnAt: 0,
+  }));
+}
+
+function createInitialNatureState(): NatureWorldState {
+  return {
+    forageSpots: createInitialForageSpots(),
+    boat: {
+      gx: 20.6,
+      gy: 20.6,
+      direction: 'down_left',
+      seats: [null, null, null, null],
+    },
+  };
+}
+
+function cloneNatureState(n: NatureWorldState): NatureWorldState {
+  return {
+    forageSpots: n.forageSpots.map((f) => ({ ...f })),
+    boat: {
+      gx: n.boat.gx,
+      gy: n.boat.gy,
+      direction: n.boat.direction,
+      seats: [...n.boat.seats],
+    },
+  };
+}
+
 interface RoomWorldRuntime {
   coLiving: CoLivingState;
   social: SocialWorldState;
   economy: EconomyWorldState;
+  nature: NatureWorldState;
   whiteboardHistory: string[];
   lastStapleRestockAt: number;
   gameDay: number;
@@ -756,6 +901,14 @@ function createInitialCoLiving(): CoLivingState {
         ikan_nila: 1,
         ikan_mas: 1,
         udang: 1,
+        ikan_tuna: 0,
+        cumi_cumi: 0,
+        kepiting_merah: 0,
+        kerang_mutiara: 0,
+        jamur_hutan: 0,
+        madu_liar: 0,
+        daun_herbal: 0,
+        buah_beri: 0,
         bumbu_ramen: 0,
         daging_sapi: 0,
         tepung_kue: 0,
@@ -848,6 +1001,7 @@ export class RoomManager {
   private rpsChallenges = new Map<string, PendingRpsChallenge>();
   private rpsMatches = new Map<string, ActiveRpsMatch>();
   private clawSessions = new Map<string, { playerId: string; roomId: string; expiresAt: number }>();
+  private fireflyCooldown = new Map<string, number>();
 
   constructor() {
     const loaded = loadPersistedWorldState();
@@ -925,10 +1079,26 @@ export class RoomManager {
             aquariums: savedEcon.aquariums && typeof savedEcon.aquariums === 'object' ? { ...savedEcon.aquariums } : {},
           }
         : createInitialEconomyState();
+      const savedNature = saved.nature;
+      const mergedNature: NatureWorldState = savedNature
+        ? {
+            forageSpots:
+              Array.isArray(savedNature.forageSpots) && savedNature.forageSpots.length === 8
+                ? savedNature.forageSpots
+                : createInitialForageSpots(),
+            boat: {
+              gx: typeof savedNature.boat?.gx === 'number' ? savedNature.boat.gx : 22.0,
+              gy: typeof savedNature.boat?.gy === 'number' ? savedNature.boat.gy : 20.6,
+              direction: savedNature.boat?.direction ?? 'down_left',
+              seats: [null, null, null, null],
+            },
+          }
+        : createInitialNatureState();
       this.worlds.set(roomId, {
         coLiving: mergedCo,
         social: mergedSocial,
         economy: mergedEcon,
+        nature: mergedNature,
         whiteboardHistory: [],
         lastStapleRestockAt: Date.now(),
         gameDay: typeof saved.gameDay === 'number' && saved.gameDay >= 1 ? saved.gameDay : 1,
@@ -952,6 +1122,7 @@ export class RoomManager {
         coLiving: cloneCoLiving(w.coLiving),
         social: cloneSocialState(w.social),
         economy: cloneEconomyState(w.economy),
+        nature: cloneNatureState(w.nature),
         gameDay: w.gameDay,
         gameMinutes: w.gameMinutes,
         weather: w.weather,
@@ -977,6 +1148,7 @@ export class RoomManager {
         coLiving: createInitialCoLiving(),
         social: createInitialSocialState(),
         economy: createInitialEconomyState(),
+        nature: createInitialNatureState(),
         whiteboardHistory: [],
         lastStapleRestockAt: Date.now(),
         gameDay: 1,
@@ -1048,6 +1220,21 @@ export class RoomManager {
 
   getRoomEconomy(roomId: string): EconomyWorldState {
     return cloneEconomyState(this.ensureWorld(roomId).economy);
+  }
+
+  getRoomNature(roomId: string): NatureWorldState {
+    return cloneNatureState(this.ensureWorld(roomId).nature);
+  }
+
+  private removePlayerFromBoat(w: RoomWorldRuntime, playerId: string): boolean {
+    let changed = false;
+    for (let i = 0; i < w.nature.boat.seats.length; i++) {
+      if (w.nature.boat.seats[i] === playerId) {
+        w.nature.boat.seats[i] = null;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   private canAddToInventory(inv: InventoryItem[], itemId: ItemId): boolean {
@@ -1239,6 +1426,12 @@ export class RoomManager {
       } else if (destZone === 'street') {
         destX = roundCoord(Math.max(4.6, Math.min(31.4, friend.x + 0.75)));
         destY = roundCoord(Math.max(5.2, Math.min(24.0, friend.y + 0.45)));
+      } else if (destZone === 'beach') {
+        destX = roundCoord(Math.max(5.0, Math.min(29.0, friend.x + 0.75)));
+        destY = roundCoord(Math.max(5.6, Math.min(18.0, friend.y + 0.45)));
+      } else if (destZone === 'forest') {
+        destX = roundCoord(Math.max(5.0, Math.min(29.0, friend.x + 0.75)));
+        destY = roundCoord(Math.max(5.6, Math.min(23.0, friend.y + 0.45)));
       } else {
         destX = roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
         destY = roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
@@ -1250,10 +1443,28 @@ export class RoomManager {
         destX = 13.0;
         destY = 6.35;
         destDir = 'down_left';
-      } else if (destZone === 'street') {
-        destX = 18.0;
-        destY = 6.45;
+      } else if (destZone === 'beach') {
+        destX = 17.0;
+        destY = 7.0;
         destDir = 'down_left';
+      } else if (destZone === 'forest') {
+        destX = 17.0;
+        destY = 21.4;
+        destDir = 'up_left';
+      } else if (destZone === 'street') {
+        if (player.zoneId === 'beach') {
+          destX = 28.5;
+          destY = 18.15;
+          destDir = 'down_left';
+        } else if (player.zoneId === 'forest') {
+          destX = 7.5;
+          destY = 18.15;
+          destDir = 'down_right';
+        } else {
+          destX = 18.0;
+          destY = 6.45;
+          destDir = 'down_left';
+        }
       } else if (player.zoneId === 'street') {
         // Kembali ke Apartemen tepat di depan Gerbang Selatan
         destX = 24.3;
@@ -1269,6 +1480,8 @@ export class RoomManager {
 
     const fromZoneId = player.zoneId;
     const wasSleeping = player.state === 'sleep';
+    const w = this.ensureWorld(player.roomId);
+    this.removePlayerFromBoat(w, player.id);
     player.zoneId = destZone;
     player.x = destX;
     player.y = destY;
@@ -1799,6 +2012,7 @@ export class RoomManager {
       if (w.gameMinutes >= 1440) {
         w.gameMinutes = 0;
         w.gameDay += 1;
+        w.nature.forageSpots = createInitialForageSpots();
         this.markDirty();
       } else if (w.gameMinutes % 15 === 0) {
         this.markDirty();
@@ -1848,15 +2062,22 @@ export class RoomManager {
         if (w.coLiving.coop.eggsInNest < 6) {
           w.coLiving.coop.eggsInNest += 1;
         }
+        // Segarkan seluruh 8 titik Foraging Hutan untuk hari baru!
+        w.nature.forageSpots = createInitialForageSpots();
 
-        // Bangunkan seluruh pemain ke samping kasurnya + beri +20 EXP!
+        // Bangunkan seluruh pemain ke samping kasurnya (atau luar tenda jika tidur di Hutan!) + beri +20 EXP!
         const wokenPlayers: Array<{ playerId: string; x: number; y: number }> = [];
         const expAwards: ExpAwardResult[] = [];
         for (const p of room.values()) {
-          const bedId = p.sleepBedId ?? p.avatar.slot;
-          const wake = BED_WAKE_SPOTS[bedId] ?? SLOT_SPAWN_SPOTS[p.avatar.slot];
-          p.x = wake.x;
-          p.y = wake.y;
+          if (p.zoneId === 'forest') {
+            p.x = p.seatId === 'forest_tent_2' ? 12.2 : 9.0;
+            p.y = 10.1;
+          } else {
+            const bedId = p.sleepBedId ?? p.avatar.slot;
+            const wake = BED_WAKE_SPOTS[bedId] ?? SLOT_SPAWN_SPOTS[p.avatar.slot];
+            p.x = wake.x;
+            p.y = wake.y;
+          }
           p.state = 'idle';
           p.sleepBedId = null;
           p.seatId = null;
@@ -1950,8 +2171,8 @@ export class RoomManager {
     return updates;
   }
 
-  tickAllRoomCoLiving(): Array<{ roomId: string; coLiving: CoLivingState }> {
-    const updates: Array<{ roomId: string; coLiving: CoLivingState }> = [];
+  tickAllRoomCoLiving(): Array<{ roomId: string; coLiving: CoLivingState; nature?: NatureWorldState }> {
+    const updates: Array<{ roomId: string; coLiving: CoLivingState; nature?: NatureWorldState }> = [];
     const now = Date.now();
 
     for (const [roomId, room] of this.rooms.entries()) {
@@ -2000,7 +2221,23 @@ export class RoomManager {
         if (restocked) this.markDirty();
       }
 
-      updates.push({ roomId, coLiving: cloneCoLiving(co) });
+      // Respawn bertahap titik Foraging Hutan (tiap 2-3 menit)
+      let natureRespawned = false;
+      for (const sp of w.nature.forageSpots) {
+        if (sp.picked && sp.respawnAt > 0 && now >= sp.respawnAt) {
+          sp.picked = false;
+          sp.respawnAt = 0;
+          sp.itemId = FORAGE_ITEMS[Math.floor(Math.random() * FORAGE_ITEMS.length)];
+          natureRespawned = true;
+        }
+      }
+      if (natureRespawned) this.markDirty();
+
+      updates.push({
+        roomId,
+        coLiving: cloneCoLiving(co),
+        nature: natureRespawned ? cloneNatureState(w.nature) : undefined,
+      });
     }
     return updates;
   }
@@ -2281,7 +2518,30 @@ export class RoomManager {
     let isBoot = false;
     let weightKg = 1.5;
 
-    if (r < 0.38) {
+    if (player.zoneId === 'beach') {
+      // Mancing Laut eksklusif dari Dermaga Pantai!
+      if (r < 0.32) {
+        catchId = 'ikan_tuna';
+        label = 'Ikan Tuna';
+        icon = '🐟';
+        weightKg = Math.round((4.5 + Math.random() * 10.0) * 10) / 10;
+      } else if (r < 0.62) {
+        catchId = 'cumi_cumi';
+        label = 'Cumi-Cumi';
+        icon = '🦑';
+        weightKg = Math.round((0.9 + Math.random() * 2.5) * 10) / 10;
+      } else if (r < 0.86) {
+        catchId = 'kepiting_merah';
+        label = 'Kepiting Merah';
+        icon = '🦀';
+        weightKg = Math.round((0.8 + Math.random() * 1.8) * 10) / 10;
+      } else {
+        catchId = 'kerang_mutiara';
+        label = 'Kerang Mutiara';
+        icon = '🐚';
+        weightKg = Math.round((0.3 + Math.random() * 0.8) * 10) / 10;
+      }
+    } else if (r < 0.38) {
       catchId = 'ikan_nila';
       label = 'Ikan Nila';
       icon = '🐟';
@@ -2320,7 +2580,7 @@ export class RoomManager {
       const prevTop = w.coLiving.fishingRecords[0]?.weightKg ?? 0;
       if (weightKg > prevTop) brokeRecord = true;
       const rec: FishingRecordEntry = {
-        catchId: catchId as 'ikan_nila' | 'ikan_mas' | 'udang',
+        catchId: catchId as AquariumFishId,
         label,
         weightKg,
         caughtBy: player.nickname,
@@ -3160,6 +3420,9 @@ export class RoomManager {
     this.giveExpCooldown.delete(socketId);
     this.interactExpCooldown.delete(socketId);
     this.telescopeExpCooldown.delete(socketId);
+    this.fireflyCooldown.delete(socketId);
+    const wLeft = this.worlds.get(roomId);
+    if (wLeft) this.removePlayerFromBoat(wLeft, socketId);
 
     const room = this.rooms.get(roomId);
     const slotMap = this.roomSlots.get(roomId);
@@ -3211,13 +3474,17 @@ export class RoomManager {
     const wasSleeping = player.state === 'sleep';
     const isRooftop = player.zoneId === 'rooftop';
     const isStreet = player.zoneId === 'street';
+    const isBeach = player.zoneId === 'beach';
+    const isForest = player.zoneId === 'forest';
     if (Number.isFinite(x)) {
       player.x = roundCoord(
         isRooftop
           ? Math.max(1.5, Math.min(24.5, x))
           : isStreet
             ? Math.max(4.2, Math.min(31.8, x))
-            : Math.max(3.6, Math.min(44.8, x))
+            : isBeach || isForest
+              ? Math.max(4.2, Math.min(29.8, x))
+              : Math.max(3.6, Math.min(44.8, x))
       );
     }
     if (Number.isFinite(y)) {
@@ -3226,7 +3493,9 @@ export class RoomManager {
           ? Math.max(3.2, Math.min(20.5, y))
           : isStreet
             ? Math.max(4.5, Math.min(24.6, y))
-            : Math.max(3.6, Math.min(43.8, y))
+            : isBeach || isForest
+              ? Math.max(4.4, Math.min(24.6, y))
+              : Math.max(3.6, Math.min(43.8, y))
       );
     }
     if (VALID_DIRECTIONS.has(direction)) {
@@ -3561,7 +3830,7 @@ export class RoomManager {
 
   addAquariumFish(
     socketId: string,
-    fishItemId: 'ikan_nila' | 'ikan_mas' | 'udang'
+    fishItemId: AquariumFishId
   ):
     | { ok: false; message: string }
     | {
@@ -3575,7 +3844,7 @@ export class RoomManager {
       }
     | null {
     const player = this.getPlayer(socketId);
-    if (!player || (fishItemId !== 'ikan_nila' && fishItemId !== 'ikan_mas' && fishItemId !== 'udang')) {
+    if (!player || !AQUARIUM_FISH_SET.has(fishItemId)) {
       return null;
     }
     const w = this.ensureWorld(player.roomId);
@@ -3601,11 +3870,19 @@ export class RoomManager {
     const info = SERVER_ITEMS[fishItemId];
     const rec = w.coLiving.fishingRecords.find((r) => r.catchId === fishItemId);
     const baseWeight =
-      fishItemId === 'ikan_nila'
-        ? Math.round((1.3 + Math.random() * 2.8) * 10) / 10
-        : fishItemId === 'ikan_mas'
-          ? Math.round((1.1 + Math.random() * 3.4) * 10) / 10
-          : Math.round((0.3 + Math.random() * 0.8) * 10) / 10;
+      fishItemId === 'ikan_tuna'
+        ? Math.round((5.0 + Math.random() * 8.5) * 10) / 10
+        : fishItemId === 'cumi_cumi'
+          ? Math.round((1.0 + Math.random() * 2.2) * 10) / 10
+          : fishItemId === 'kepiting_merah'
+            ? Math.round((0.9 + Math.random() * 1.6) * 10) / 10
+            : fishItemId === 'kerang_mutiara'
+              ? Math.round((0.4 + Math.random() * 0.6) * 10) / 10
+              : fishItemId === 'ikan_nila'
+                ? Math.round((1.3 + Math.random() * 2.8) * 10) / 10
+                : fishItemId === 'ikan_mas'
+                  ? Math.round((1.1 + Math.random() * 3.4) * 10) / 10
+                  : Math.round((0.3 + Math.random() * 0.8) * 10) / 10;
     const fish: AquariumFishEntry = {
       id: `fish_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       catchId: fishItemId,
@@ -3824,6 +4101,217 @@ export class RoomManager {
       economy: cloneEconomyState(w.economy),
       expAward,
       notice: `🧸 JACKPOT! ${player.nickname} dapat ${info.icon} ${info.name} dari Mesin Capit!`,
+    };
+  }
+
+  // =========================================================================
+  // PANTAI (RAKIT 4 PENUMPANG) & HUTAN PINUS (FORAGING + KUNANG-KUNANG)
+  // =========================================================================
+  forageForestSpot(
+    socketId: string,
+    spotId: string
+  ):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        player: PlayerState;
+        item: ServerItemInfo;
+        inventory: InventoryItem[];
+        nature: NatureWorldState;
+        floatText: string;
+        notice: string;
+        expAward: ExpAwardResult;
+      }
+    | null {
+    const player = this.getPlayer(socketId);
+    if (!player || player.zoneId !== 'forest') return null;
+    const w = this.ensureWorld(player.roomId);
+    const spot = w.nature.forageSpots.find((s) => s.id === spotId && !s.picked);
+    if (!spot) return null;
+
+    const bag = this.ensureSlotInventory(w, player.avatar.slot);
+    if (!this.canAddToInventory(bag, spot.itemId)) {
+      return { ok: false, message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' };
+    }
+
+    spot.picked = true;
+    spot.respawnAt = Date.now() + 120_000 + Math.floor(Math.random() * 60_000);
+    this.addToInventory(bag, spot.itemId, 1);
+    const item = SERVER_ITEMS[spot.itemId];
+    const expAward = this.awardExp(player.roomId, player, 10);
+    this.markDirty();
+
+    return {
+      ok: true,
+      roomId: player.roomId,
+      player,
+      item,
+      inventory: bag.map((i) => ({ ...i })),
+      nature: cloneNatureState(w.nature),
+      floatText: `+1 ${item.icon} ${item.name}`,
+      notice: `${item.icon} ${player.nickname} memetik ${item.name} di Hutan Pinus!`,
+      expAward,
+    };
+  }
+
+  catchForestFirefly(socketId: string):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        player: PlayerState;
+        inventory: InventoryItem[];
+        economy: EconomyWorldState;
+        floatText: string;
+        notice: string;
+        expAward: ExpAwardResult;
+      }
+    | null {
+    const player = this.getPlayer(socketId);
+    if (!player || player.zoneId !== 'forest') return null;
+    const now = Date.now();
+    const last = this.fireflyCooldown.get(player.id) ?? 0;
+    if (now - last < 8_000) {
+      return { ok: false, message: 'Tunggu sebentar sebelum menangkap kunang-kunang lagi ✨' };
+    }
+    const w = this.ensureWorld(player.roomId);
+    const bag = this.ensureSlotInventory(w, player.avatar.slot);
+    if (!this.canAddToInventory(bag, 'toples_kunang')) {
+      return { ok: false, message: 'Tas penuh! Kosongkan 1 slot dulu.' };
+    }
+
+    this.fireflyCooldown.set(player.id, now);
+    this.addToInventory(bag, 'toples_kunang', 1);
+    const owned = this.ensureSlotOwnedDecor(w, player.avatar.slot);
+    if (!owned.includes('toples_kunang')) owned.push('toples_kunang');
+    const expAward = this.awardExp(player.roomId, player, 10);
+    this.markDirty();
+
+    return {
+      ok: true,
+      roomId: player.roomId,
+      player,
+      inventory: bag.map((i) => ({ ...i })),
+      economy: cloneEconomyState(w.economy),
+      floatText: '+1 ✨ Toples Kunang-Kunang',
+      notice: `✨ ${player.nickname} menangkap Toples Kunang-Kunang Bercahaya! (Bisa dipasang di kamar!)`,
+      expAward,
+    };
+  }
+
+  boardBeachBoat(socketId: string): {
+    roomId: string;
+    player: PlayerState;
+    seatIdx: number;
+    nature: NatureWorldState;
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player || player.zoneId !== 'beach') return null;
+    const w = this.ensureWorld(player.roomId);
+    const seats = w.nature.boat.seats;
+
+    let seatIdx = seats.indexOf(player.id);
+    if (seatIdx === -1) {
+      seatIdx = seats.findIndex((s) => s === null);
+      if (seatIdx === -1) return null; // 4 kursi penuh
+      seats[seatIdx] = player.id;
+    }
+
+    const off = BOAT_SEAT_OFFSETS[seatIdx];
+    player.x = roundCoord(w.nature.boat.gx + off.dx);
+    player.y = roundCoord(w.nature.boat.gy + off.dy);
+    player.seatId = `beach_boat_${seatIdx}`;
+    player.state = 'mode_relax';
+    player.onScooter = false;
+    player.lastUpdated = Date.now();
+
+    return {
+      roomId: player.roomId,
+      player,
+      seatIdx,
+      nature: cloneNatureState(w.nature),
+    };
+  }
+
+  leaveBeachBoat(socketId: string): {
+    roomId: string;
+    player: PlayerState;
+    nature: NatureWorldState;
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const w = this.ensureWorld(player.roomId);
+    if (!this.removePlayerFromBoat(w, player.id)) return null;
+
+    const bx = w.nature.boat.gx;
+    // Jika dekat dermaga, mendarat di dermaga; jika tidak, ke air laut dangkal terdekat!
+    if (bx >= 13.5 && bx <= 20.5) {
+      player.x = bx >= 17 ? 17.8 : 16.2;
+      player.y = 20.4;
+    } else {
+      player.x = roundCoord(Math.max(5.5, Math.min(28.5, bx)));
+      player.y = 17.8;
+    }
+    player.seatId = null;
+    player.state = 'idle';
+    player.lastUpdated = Date.now();
+
+    return {
+      roomId: player.roomId,
+      player,
+      nature: cloneNatureState(w.nature),
+    };
+  }
+
+  moveBeachBoat(
+    socketId: string,
+    gx: number,
+    gy: number,
+    direction: Direction
+  ): {
+    roomId: string;
+    nature: NatureWorldState;
+    passengers: PlayerState[];
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player || player.zoneId !== 'beach') return null;
+    const w = this.ensureWorld(player.roomId);
+    if (w.nature.boat.seats[0] !== player.id) return null;
+    if (!Number.isFinite(gx) || !Number.isFinite(gy)) return null;
+
+    const clampedX = roundCoord(Math.max(6.6, Math.min(27.4, gx)));
+    const clampedY = roundCoord(Math.max(19.1, Math.min(23.9, gy)));
+    // Jangan menabrak badan dermaga kayu
+    if (clampedX >= 14.2 && clampedX <= 19.8 && clampedY <= 22.75) return null;
+
+    w.nature.boat.gx = clampedX;
+    w.nature.boat.gy = clampedY;
+    if (VALID_DIRECTIONS.has(direction)) w.nature.boat.direction = direction;
+
+    const passengers: PlayerState[] = [];
+    const room = this.rooms.get(player.roomId);
+    if (room) {
+      w.nature.boat.seats.forEach((pid, idx) => {
+        if (!pid) return;
+        const pp = room.get(pid);
+        if (!pp) {
+          w.nature.boat.seats[idx] = null;
+          return;
+        }
+        const off = BOAT_SEAT_OFFSETS[idx];
+        pp.x = roundCoord(clampedX + off.dx);
+        pp.y = roundCoord(clampedY + off.dy);
+        pp.direction = w.nature.boat.direction;
+        pp.lastUpdated = Date.now();
+        passengers.push(pp);
+      });
+    }
+
+    return {
+      roomId: player.roomId,
+      nature: cloneNatureState(w.nature),
+      passengers,
     };
   }
 

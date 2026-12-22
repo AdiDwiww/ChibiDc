@@ -76,6 +76,8 @@ interface HudOverlayProps {
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot: (gx: number, gy: number) => void;
   onNavigateStreetSpot: (gx: number, gy: number) => void;
+  onNavigateBeachSpot: (gx: number, gy: number) => void;
+  onNavigateForestSpot: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onRespondRps: (challengeId: string, accept: boolean) => void;
@@ -139,6 +141,8 @@ export function HudOverlay({
   onNavigateZone,
   onNavigateRooftopSpot,
   onNavigateStreetSpot,
+  onNavigateBeachSpot,
+  onNavigateForestSpot,
   onTravelZone,
   onSamperinPlayer,
   onRespondRps,
@@ -280,7 +284,15 @@ export function HudOverlay({
             aria-label={`Hari ${atmosphere.gameDay}, jam ${atmosphere.timeText}`}
           >
             <span className="time-day">
-              {selfZoneId === 'rooftop' ? '🌃 ' : selfZoneId === 'street' ? '🛣️ ' : ''}
+              {selfZoneId === 'rooftop'
+                ? '🌃 '
+                : selfZoneId === 'street'
+                  ? '🛣️ '
+                  : selfZoneId === 'beach'
+                    ? '🏖️ '
+                    : selfZoneId === 'forest'
+                      ? '🌲 '
+                      : ''}
               {isNarrowPortrait ? `H${atmosphere.gameDay}` : `Hari ${atmosphere.gameDay}`}
             </span>
             <span className="time-sep">•</span>
@@ -356,6 +368,8 @@ export function HudOverlay({
                 onNavigateZone={onNavigateZone}
                 onNavigateRooftopSpot={onNavigateRooftopSpot}
                 onNavigateStreetSpot={onNavigateStreetSpot}
+                onNavigateBeachSpot={onNavigateBeachSpot}
+                onNavigateForestSpot={onNavigateForestSpot}
                 onTravelZone={onTravelZone}
                 onSamperinPlayer={onSamperinPlayer}
                 onClose={onToggleDesktopMinimap}

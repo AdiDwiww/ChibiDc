@@ -1239,6 +1239,8 @@ interface MinimapModalProps {
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
   onNavigateStreetSpot?: (gx: number, gy: number) => void;
+  onNavigateBeachSpot?: (gx: number, gy: number) => void;
+  onNavigateForestSpot?: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onClose: () => void;
@@ -1252,6 +1254,8 @@ export function MinimapModal({
   onNavigateZone,
   onNavigateRooftopSpot,
   onNavigateStreetSpot,
+  onNavigateBeachSpot,
+  onNavigateForestSpot,
   onTravelZone,
   onSamperinPlayer,
   onClose,
@@ -1284,6 +1288,14 @@ export function MinimapModal({
         }}
         onNavigateStreetSpot={(gx, gy) => {
           onNavigateStreetSpot?.(gx, gy);
+          onClose();
+        }}
+        onNavigateBeachSpot={(gx, gy) => {
+          onNavigateBeachSpot?.(gx, gy);
+          onClose();
+        }}
+        onNavigateForestSpot={(gx, gy) => {
+          onNavigateForestSpot?.(gx, gy);
           onClose();
         }}
         onTravelZone={(z) => {

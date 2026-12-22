@@ -12,6 +12,7 @@ import {
 import { soundManager } from '../engine/soundManager';
 import type {
   AquariumFishEntry,
+  AquariumFishId,
   DecorAnchorId,
   DecorItemId,
   EconomyWorldState,
@@ -35,6 +36,14 @@ const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'ikan_nila',
   'ikan_mas',
   'udang',
+  'ikan_tuna',
+  'cumi_cumi',
+  'kepiting_merah',
+  'kerang_mutiara',
+  'jamur_hutan',
+  'madu_liar',
+  'daun_herbal',
+  'buah_beri',
   'sepatu_bot',
 ]);
 
@@ -274,11 +283,14 @@ export function RoomDecorModal({
   const ownedList = economy.ownedDecor[slotId] ?? [];
   const equippedMap = economy.roomDecor[slotId] ?? {};
 
-  // Gabungkan dekorasi yang sudah dibeli + boneka langka yang ada di Tas Pribadi
+  // Gabungkan dekorasi yang sudah dibeli + boneka langka Mesin Capit + Toples Kunang-Kunang Hutan!
   const availableDecorSet = useMemo(() => {
     const s = new Set<DecorItemId>(ownedList);
     for (const it of inventory) {
-      if ((RARE_PLUSHIE_IDS as ItemId[]).includes(it.itemId) && it.qty > 0) {
+      if (
+        ((RARE_PLUSHIE_IDS as ItemId[]).includes(it.itemId) || it.itemId === 'toples_kunang') &&
+        it.qty > 0
+      ) {
         s.add(it.itemId as DecorItemId);
       }
     }
@@ -337,7 +349,7 @@ export function RoomDecorModal({
                 <div className="decor-empty-hint">
                   Belum punya item untuk slot ini. Beli di <strong>Kafe Cozy Corner</strong>
                   {anchorId === 'corner_a' || anchorId === 'corner_b'
-                    ? ' atau main Mesin Capit di Minimarket!'
+                    ? ', main Mesin Capit di Minimarket, atau tangkap Kunang-Kunang di Hutan malam!'
                     : '!'}
                 </div>
               ) : (
@@ -389,15 +401,19 @@ interface AquariumModalProps {
   isOwner: boolean;
   fishes: AquariumFishEntry[];
   inventory: InventoryItem[];
-  onAddFish: (fishItemId: 'ikan_nila' | 'ikan_mas' | 'udang') => void;
+  onAddFish: (fishItemId: AquariumFishId) => void;
   onRemoveFish: (fishUid: string) => void;
   onClose: () => void;
 }
 
-const AQUARIUM_FISH_IDS: Array<'ikan_nila' | 'ikan_mas' | 'udang'> = [
+const AQUARIUM_FISH_IDS: AquariumFishId[] = [
   'ikan_nila',
   'ikan_mas',
   'udang',
+  'ikan_tuna',
+  'cumi_cumi',
+  'kepiting_merah',
+  'kerang_mutiara',
 ];
 
 export function AquariumModal({
@@ -462,7 +478,7 @@ export function AquariumModal({
         {fishes.length === 0 ? (
           <div className="coliving-empty-note">
             {isOwner
-              ? 'Masukkan Ikan Nila, Ikan Mas, atau Udang dari Tas Pribadi di bawah!'
+              ? 'Masukkan Ikan Kolam atau tangkapan Laut (Tuna, Cumi, Kepiting, Kerang) dari Tas di bawah!'
               : 'Akuarium masih kosong.'}
           </div>
         ) : (

@@ -17,6 +17,8 @@ interface MinimapRadarProps {
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
   onNavigateStreetSpot?: (gx: number, gy: number) => void;
+  onNavigateBeachSpot?: (gx: number, gy: number) => void;
+  onNavigateForestSpot?: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onClose?: () => void;
@@ -72,11 +74,51 @@ const STREET_MINI_SPOTS: Array<{
   gy: number;
 }> = [
   { id: 'gate', label: '🚪 APARTEMEN', color: '#f59e0b', left: 38, top: 6, width: 24, height: 15, gx: 18.0, gy: 6.45 },
-  { id: 'cafe', label: '☕ KAFE', color: '#fb923c', left: 6, top: 24, width: 28, height: 22, gx: 9.8, gy: 7.2 },
-  { id: 'bin', label: '📦 JUAL', color: '#eab308', left: 36, top: 28, width: 16, height: 16, gx: 15.45, gy: 10.8 },
-  { id: 'market', label: '🏪 24H', color: '#38bdf8', left: 56, top: 24, width: 25, height: 22, gx: 25.0, gy: 7.2 },
-  { id: 'claw', label: '🕹️ CAPIT', color: '#f472b6', left: 82, top: 24, width: 15, height: 22, gx: 29.8, gy: 7.3 },
-  { id: 'park', label: '⛲ TAMAN KOTA', color: '#4ade80', left: 16, top: 60, width: 68, height: 30, gx: 18.0, gy: 19.2 },
+  { id: 'cafe', label: '☕ KAFE', color: '#fb923c', left: 6, top: 24, width: 28, height: 20, gx: 9.8, gy: 7.2 },
+  { id: 'bin', label: '📦 JUAL', color: '#eab308', left: 36, top: 26, width: 16, height: 15, gx: 15.45, gy: 10.8 },
+  { id: 'market', label: '🏪 24H', color: '#38bdf8', left: 56, top: 24, width: 25, height: 20, gx: 25.0, gy: 7.2 },
+  { id: 'claw', label: '🕹️ CAPIT', color: '#f472b6', left: 82, top: 24, width: 15, height: 20, gx: 29.8, gy: 7.3 },
+  { id: 'bus_forest', label: '🚌 HUTAN', color: '#22c55e', left: 3, top: 60, width: 21, height: 22, gx: 6.35, gy: 18.15 },
+  { id: 'park', label: '⛲ TAMAN', color: '#4ade80', left: 26, top: 60, width: 48, height: 28, gx: 18.0, gy: 19.2 },
+  { id: 'bus_beach', label: '🚌 PANTAI', color: '#06b6d4', left: 76, top: 60, width: 21, height: 22, gx: 29.65, gy: 18.15 },
+];
+
+const BEACH_MINI_SPOTS: Array<{
+  id: string;
+  label: string;
+  color: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  gx: number;
+  gy: number;
+}> = [
+  { id: 'bus', label: '🚌 KOTA', color: '#fb923c', left: 37, top: 5, width: 24, height: 15, gx: 17.0, gy: 6.6 },
+  { id: 'bin', label: '📦 JUAL', color: '#eab308', left: 63, top: 7, width: 18, height: 14, gx: 20.15, gy: 7.65 },
+  { id: 'fire', label: '🔥 API', color: '#f97316', left: 10, top: 24, width: 26, height: 20, gx: 10.0, gy: 12.6 },
+  { id: 'swing', label: '🌴 AYUNAN', color: '#22c55e', left: 66, top: 24, width: 26, height: 20, gx: 24.75, gy: 11.4 },
+  { id: 'pier', label: '🎣 DERMAGA', color: '#38bdf8', left: 38, top: 46, width: 24, height: 34, gx: 17.0, gy: 19.5 },
+  { id: 'boat', label: '🛶 RAKIT', color: '#fde047', left: 65, top: 64, width: 25, height: 20, gx: 18.2, gy: 19.5 },
+];
+
+const FOREST_MINI_SPOTS: Array<{
+  id: string;
+  label: string;
+  color: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  gx: number;
+  gy: number;
+}> = [
+  { id: 'tent', label: '⛺ TENDA', color: '#fb923c', left: 12, top: 10, width: 32, height: 20, gx: 10.6, gy: 10.1 },
+  { id: 'onsen', label: '♨️ ONSEN', color: '#2dd4bf', left: 60, top: 10, width: 32, height: 24, gx: 25.0, gy: 10.0 },
+  { id: 'fire', label: '🔥 API', color: '#f97316', left: 14, top: 32, width: 28, height: 16, gx: 10.7, gy: 13.0 },
+  { id: 'bridge', label: '🌉 JEMBATAN', color: '#a16207', left: 38, top: 50, width: 24, height: 15, gx: 17.0, gy: 15.0 },
+  { id: 'forage', label: '🍄 HUTAN', color: '#4ade80', left: 10, top: 68, width: 28, height: 18, gx: 10.0, gy: 18.8 },
+  { id: 'bus', label: '🚌 KOTA', color: '#fb923c', left: 40, top: 82, width: 22, height: 14, gx: 17.0, gy: 21.8 },
 ];
 
 export function MinimapRadar({
@@ -88,6 +130,8 @@ export function MinimapRadar({
   onNavigateZone,
   onNavigateRooftopSpot,
   onNavigateStreetSpot,
+  onNavigateBeachSpot,
+  onNavigateForestSpot,
   onTravelZone,
   onSamperinPlayer,
   onClose,
@@ -220,6 +264,90 @@ export function MinimapRadar({
               })}
             </div>
             <div className="minimap-footer">🛣️ Distrik Kafe ({zonePlayers.length} di sini) • Klik spot</div>
+          </>
+        ) : selfZoneId === 'beach' ? (
+          <>
+            <div className="minimap-canvas-box beach-mini">
+              {BEACH_MINI_SPOTS.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="minimap-zone-btn outdoor"
+                  style={{
+                    left: `${sp.left}%`,
+                    top: `${sp.top}%`,
+                    width: `${sp.width}%`,
+                    height: `${sp.height}%`,
+                    ['--z-color' as string]: sp.color,
+                  }}
+                  onClick={() => onNavigateBeachSpot?.(sp.gx, sp.gy)}
+                  title={`Jalan ke ${sp.label}`}
+                >
+                  <span className="minimap-zone-label">{sp.label}</span>
+                </button>
+              ))}
+              {zonePlayers.map((p) => {
+                const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                const isSelf = p.id === selfId;
+                const px = Math.max(4, Math.min(96, ((p.x - 4.0) / 26) * 100));
+                const py = Math.max(4, Math.min(96, ((p.y - 4.0) / 21) * 100));
+                return (
+                  <div
+                    key={p.id}
+                    className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+                    style={{
+                      left: `${px}%`,
+                      top: `${py}%`,
+                      backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
+                    }}
+                    title={`${p.nickname} [${slotMeta.badge}]`}
+                  />
+                );
+              })}
+            </div>
+            <div className="minimap-footer">🏖️ Pantai &amp; Dermaga ({zonePlayers.length} di sini)</div>
+          </>
+        ) : selfZoneId === 'forest' ? (
+          <>
+            <div className="minimap-canvas-box forest-mini">
+              {FOREST_MINI_SPOTS.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="minimap-zone-btn outdoor"
+                  style={{
+                    left: `${sp.left}%`,
+                    top: `${sp.top}%`,
+                    width: `${sp.width}%`,
+                    height: `${sp.height}%`,
+                    ['--z-color' as string]: sp.color,
+                  }}
+                  onClick={() => onNavigateForestSpot?.(sp.gx, sp.gy)}
+                  title={`Jalan ke ${sp.label}`}
+                >
+                  <span className="minimap-zone-label">{sp.label}</span>
+                </button>
+              ))}
+              {zonePlayers.map((p) => {
+                const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                const isSelf = p.id === selfId;
+                const px = Math.max(4, Math.min(96, ((p.x - 4.0) / 26) * 100));
+                const py = Math.max(4, Math.min(96, ((p.y - 4.5) / 20.5) * 100));
+                return (
+                  <div
+                    key={p.id}
+                    className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+                    style={{
+                      left: `${px}%`,
+                      top: `${py}%`,
+                      backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
+                    }}
+                    title={`${p.nickname} [${slotMeta.badge}]`}
+                  />
+                );
+              })}
+            </div>
+            <div className="minimap-footer">🌲 Hutan Pinus ({zonePlayers.length} di sini)</div>
           </>
         ) : (
           <>

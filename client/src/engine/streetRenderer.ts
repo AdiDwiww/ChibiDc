@@ -295,6 +295,29 @@ export function renderStreetWorldFrame(
     `rgba(56, 189, 248, ${pulse.toFixed(2)})`,
     '#7dd3fc'
   );
+  // Portal Pad Halte Bus Hutan (Kiri - hijau pinus) & Pantai (Kanan - biru laut)
+  const fPad = STREET_PROPS.forestBusStop.portalPad;
+  drawDiamond(
+    ctx,
+    fPad.minX,
+    fPad.minY,
+    fPad.maxX - fPad.minX,
+    fPad.maxY - fPad.minY,
+    0.3,
+    `rgba(74, 222, 128, ${pulse.toFixed(2)})`,
+    '#86efac'
+  );
+  const bPad = STREET_PROPS.beachBusStop.portalPad;
+  drawDiamond(
+    ctx,
+    bPad.minX,
+    bPad.minY,
+    bPad.maxX - bPad.minX,
+    bPad.maxY - bPad.minY,
+    0.3,
+    `rgba(56, 189, 248, ${pulse.toFixed(2)})`,
+    '#38bdf8'
+  );
 
   // Petak bunga warna-warni di Sudut Taman Kota
   for (const [fx, fy, col] of [
@@ -565,6 +588,48 @@ export function renderStreetWorldFrame(
       ctx.fillStyle = '#bae6fd';
       ctx.fillRect(Math.round(jet.x) - 4, Math.round(jet.y) + 2, 2, 2);
       ctx.fillRect(Math.round(jet.x) + 3, Math.round(jet.y) + 2, 2, 2);
+    },
+  });
+
+  // 3D2. HALTE BUS & PAPAN ARAH HUTAN (Kiri) & PANTAI (Kanan)
+  drawList.push({
+    depthKey: 5.1 + 18.6,
+    tieBreak: 3,
+    draw: () => {
+      const f = STREET_PROPS.forestBusStop.footprint;
+      // Tiang & atap halte hijau pinus
+      drawBox(ctx, f.minX + 0.08, f.minY + 0.08, 0.2, 0.2, 0, 22, '#64748b', '#475569', '#334155', 0.15);
+      drawBox(ctx, f.minX + 0.08, f.maxY - 0.28, 0.2, 0.2, 0, 22, '#64748b', '#475569', '#334155', 0.15);
+      drawBox(ctx, f.minX, f.minY, 1.15, 1.1, 22, 4, '#22c55e', '#16a34a', '#15803d', 0.1);
+      // Bangku mini halte + papan petunjuk "HUTAN"
+      drawBox(ctx, f.minX + 0.28, f.minY + 0.15, 0.45, 0.8, 0, 5, '#b45309', '#92400e', '#78350f', 0);
+      const signPt = gridToIso(f.minX + 0.6, f.minY + 0.55, 29);
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(Math.round(signPt.x) - 18, Math.round(signPt.y) - 6, 36, 9);
+      ctx.fillStyle = '#86efac';
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('BUS HUTAN', Math.round(signPt.x), Math.round(signPt.y) + 1);
+    },
+  });
+
+  drawList.push({
+    depthKey: 30.9 + 18.6,
+    tieBreak: 3,
+    draw: () => {
+      const f = STREET_PROPS.beachBusStop.footprint;
+      // Tiang & atap halte biru pantai
+      drawBox(ctx, f.maxX - 0.28, f.minY + 0.08, 0.2, 0.2, 0, 22, '#64748b', '#475569', '#334155', 0.15);
+      drawBox(ctx, f.maxX - 0.28, f.maxY - 0.28, 0.2, 0.2, 0, 22, '#64748b', '#475569', '#334155', 0.15);
+      drawBox(ctx, f.minX, f.minY, 1.15, 1.1, 22, 4, '#38bdf8', '#0284c7', '#0369a1', 0.1);
+      drawBox(ctx, f.minX + 0.35, f.minY + 0.15, 0.45, 0.8, 0, 5, '#b45309', '#92400e', '#78350f', 0);
+      const signPt = gridToIso(f.minX + 0.6, f.minY + 0.55, 29);
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillRect(Math.round(signPt.x) - 19, Math.round(signPt.y) - 6, 38, 9);
+      ctx.fillStyle = '#bae6fd';
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('BUS PANTAI', Math.round(signPt.x), Math.round(signPt.y) + 1);
     },
   });
 

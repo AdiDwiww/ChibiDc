@@ -107,19 +107,19 @@ export const WORLD_ZONES: WorldZoneInfo[] = [
   },
   {
     id: 'beach',
-    name: 'Pantai Senja',
+    name: 'Pantai & Dermaga Malam',
     icon: '🏖️',
-    desc: 'Pasir hangat, dermaga laut & api unggun pantai (Segera Hadir)',
-    color: '#94a3b8',
-    playable: false,
+    desc: 'Dermaga mancing laut, berenang, rakit 4 penumpang, ayunan & api unggun',
+    color: '#38bdf8',
+    playable: true,
   },
   {
     id: 'forest',
-    name: 'Hutan Camping',
+    name: 'Hutan Pinus & Camping',
     icon: '🌲',
-    desc: 'Tenda perkemahan, sungai & kunang-kunang (Segera Hadir)',
-    color: '#94a3b8',
-    playable: false,
+    desc: 'Foraging bahan liar, kunang-kunang malam, tenda camping & Onsen hangat',
+    color: '#4ade80',
+    playable: true,
   },
 ];
 
@@ -176,6 +176,17 @@ export const ITEM_SELL_PRICES: Partial<Record<ItemId, number>> = {
   ikan_mas: 28,
   udang: 30,
   sepatu_bot: 1, // 1 koin lucu!
+  // Hasil Mancing Laut (Pantai)
+  ikan_tuna: 38,
+  cumi_cumi: 34,
+  kepiting_merah: 42,
+  kerang_mutiara: 65, // Langka & mahal!
+  // Hasil Foraging Hutan & Kunang-Kunang
+  jamur_hutan: 16,
+  madu_liar: 22,
+  daun_herbal: 14,
+  buah_beri: 18,
+  toples_kunang: 40,
   // Masakan Matang (nilai jual lebih tinggi!)
   mie_telur: 28,
   nasi_goreng: 42,
@@ -187,6 +198,10 @@ export const ITEM_SELL_PRICES: Partial<Record<ItemId, number>> = {
   ramen_spesial: 78,
   steak_panggang: 84,
   kue_ulang_tahun: 92,
+  cumi_bakar: 58,
+  kepiting_padang: 76,
+  sup_jamur: 52,
+  teh_madu: 46,
   // Boneka Mesin Capit
   plush_bebek: 35,
   plush_dino: 35,
@@ -309,6 +324,14 @@ export const DECOR_CATALOG: Record<DecorItemId, DecorCatalogEntry> = {
     allowedAnchors: ['corner_a', 'corner_b'],
     desc: 'Hadiah super langka dari Mesin Capit Minimarket 24 Jam!',
     fromClaw: true,
+  },
+  toples_kunang: {
+    id: 'toples_kunang',
+    name: 'Toples Kunang-Kunang',
+    icon: '✨',
+    price: 0,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Lampu hias malam alami bercahaya hijau-kuning dari Hutan Pinus!',
   },
 };
 
@@ -649,6 +672,22 @@ export const ITEM_CATALOG: Record<ItemId, ItemMeta> = {
   ramen_spesial: { id: 'ramen_spesial', name: 'Ramen Spesial', icon: '🍜', category: 'masakan', edible: true, hungerRestore: 72, isCookedDish: true },
   steak_panggang: { id: 'steak_panggang', name: 'Steak Panggang', icon: '🥩', category: 'masakan', edible: true, hungerRestore: 76, isCookedDish: true },
   kue_ulang_tahun: { id: 'kue_ulang_tahun', name: 'Kue Ulang Tahun', icon: '🎂', category: 'masakan', edible: true, hungerRestore: 68, isCookedDish: true },
+  // 4 Tangkapan Laut Eksklusif (Pantai & Dermaga Malam)
+  ikan_tuna: { id: 'ikan_tuna', name: 'Ikan Tuna', icon: '🐟', category: 'laut', isRawFish: true, hungerRestore: 14, isRawMaterial: true },
+  cumi_cumi: { id: 'cumi_cumi', name: 'Cumi-Cumi', icon: '🦑', category: 'laut', isRawFish: true, hungerRestore: 12, isRawMaterial: true },
+  kepiting_merah: { id: 'kepiting_merah', name: 'Kepiting Merah', icon: '🦀', category: 'laut', isRawFish: true, hungerRestore: 12, isRawMaterial: true },
+  kerang_mutiara: { id: 'kerang_mutiara', name: 'Kerang Mutiara', icon: '🐚', category: 'laut', isRawMaterial: true },
+  // 4 Bahan Foraging Hutan + Toples Kunang-Kunang
+  jamur_hutan: { id: 'jamur_hutan', name: 'Jamur Hutan', icon: '🍄', category: 'hutan', edible: true, hungerRestore: 18, isRawMaterial: true },
+  madu_liar: { id: 'madu_liar', name: 'Madu Liar', icon: '🍯', category: 'hutan', edible: true, hungerRestore: 22, isRawMaterial: true },
+  daun_herbal: { id: 'daun_herbal', name: 'Daun Herbal', icon: '🌿', category: 'hutan', isRawMaterial: true },
+  buah_beri: { id: 'buah_beri', name: 'Buah Beri', icon: '🫐', category: 'hutan', edible: true, hungerRestore: 20, isRawMaterial: true },
+  toples_kunang: { id: 'toples_kunang', name: 'Toples Kunang-Kunang', icon: '✨', category: 'boneka' },
+  // 4 Masakan Baru Pantai & Hutan
+  cumi_bakar: { id: 'cumi_bakar', name: 'Cumi Bakar', icon: '🦑', category: 'masakan', edible: true, hungerRestore: 62, isCookedDish: true },
+  kepiting_padang: { id: 'kepiting_padang', name: 'Kepiting Saus Padang', icon: '🦀', category: 'masakan', edible: true, hungerRestore: 74, isCookedDish: true },
+  sup_jamur: { id: 'sup_jamur', name: 'Sup Jamur Hangat', icon: '🍲', category: 'masakan', edible: true, hungerRestore: 56, isCookedDish: true },
+  teh_madu: { id: 'teh_madu', name: 'Teh Madu Herbal', icon: '🍵', category: 'masakan', edible: true, hungerRestore: 44, isCookedDish: true },
   // 4 Boneka Langka Mesin Capit (bisa dipasang di kamar atau diberikan ke teman!)
   plush_bebek: { id: 'plush_bebek', name: 'Boneka Bebek', icon: '🦆', category: 'boneka' },
   plush_dino: { id: 'plush_dino', name: 'Boneka Dino', icon: '🦖', category: 'boneka' },
@@ -711,6 +750,14 @@ export const INGREDIENT_DEFS: Record<IngredientId, IngredientMeta> = {
   daging_sapi: { id: 'daging_sapi', name: 'Daging Sapi', icon: '🥩', category: 'pokok' },
   tepung_kue: { id: 'tepung_kue', name: 'Tepung Kue', icon: '🌾', category: 'pokok' },
   es_krim: { id: 'es_krim', name: 'Es Krim', icon: '🍦', category: 'pokok' },
+  ikan_tuna: { id: 'ikan_tuna', name: 'Ikan Tuna', icon: '🐟', category: 'kolam' },
+  cumi_cumi: { id: 'cumi_cumi', name: 'Cumi-Cumi', icon: '🦑', category: 'kolam' },
+  kepiting_merah: { id: 'kepiting_merah', name: 'Kepiting Merah', icon: '🦀', category: 'kolam' },
+  kerang_mutiara: { id: 'kerang_mutiara', name: 'Kerang Mutiara', icon: '🐚', category: 'kolam' },
+  jamur_hutan: { id: 'jamur_hutan', name: 'Jamur Hutan', icon: '🍄', category: 'kebun' },
+  madu_liar: { id: 'madu_liar', name: 'Madu Liar', icon: '🍯', category: 'kebun' },
+  daun_herbal: { id: 'daun_herbal', name: 'Daun Herbal', icon: '🌿', category: 'kebun' },
+  buah_beri: { id: 'buah_beri', name: 'Buah Beri', icon: '🫐', category: 'kebun' },
 };
 export const INGREDIENT_LIST: IngredientMeta[] = Object.values(INGREDIENT_DEFS);
 
@@ -809,6 +856,38 @@ export const COOKING_RECIPES: RecipeDef[] = [
     minLevel: 5,
     desc: 'Tepung Kue + Susu + Stroberi (Buka di Lv. 5 • Lilin Menyala!)',
     ingredients: { tepung_kue: 1, susu: 1, stroberi: 1 },
+  },
+  {
+    id: 'cumi_bakar',
+    name: 'Cumi Bakar',
+    icon: '🦑',
+    hungerRestore: 62,
+    desc: 'Cumi-Cumi + Cabai (Khas Pantai & Dermaga)',
+    ingredients: { cumi_cumi: 1, cabai: 1 },
+  },
+  {
+    id: 'kepiting_padang',
+    name: 'Kepiting Saus Padang',
+    icon: '🦀',
+    hungerRestore: 74,
+    desc: 'Kepiting Merah + Tomat + Cabai',
+    ingredients: { kepiting_merah: 1, tomat: 1, cabai: 1 },
+  },
+  {
+    id: 'sup_jamur',
+    name: 'Sup Jamur Hangat',
+    icon: '🍲',
+    hungerRestore: 56,
+    desc: 'Jamur Hutan + Susu (Memberi Aura Hangat ✨)',
+    ingredients: { jamur_hutan: 1, susu: 1 },
+  },
+  {
+    id: 'teh_madu',
+    name: 'Teh Madu Herbal',
+    icon: '🍵',
+    hungerRestore: 44,
+    desc: 'Madu Liar + Daun Herbal (Memberi Aura Hangat ✨)',
+    ingredients: { madu_liar: 1, daun_herbal: 1 },
   },
 ];
 

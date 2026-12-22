@@ -143,6 +143,39 @@ export function getMobileActionMeta(
   if (prompt.kind === 'room_aquarium') {
     return { icon: '🐠', label: 'Akuarium', color: '#38bdf8' };
   }
+  if (prompt.kind === 'street_forest_bus') {
+    return { icon: '🌲', label: 'Hutan', color: '#22c55e' };
+  }
+  if (prompt.kind === 'street_beach_bus') {
+    return { icon: '🏖️', label: 'Pantai', color: '#06b6d4' };
+  }
+  if (prompt.kind === 'beach_street_bus' || prompt.kind === 'forest_street_bus') {
+    return { icon: '🚌', label: 'Kota', color: '#fb923c' };
+  }
+  if (prompt.kind === 'beach_shipping_bin') {
+    return { icon: '📦', label: 'Jual', color: '#facc15' };
+  }
+  if (prompt.kind === 'beach_pier_fish') {
+    return {
+      icon: prompt.phase === 'bite' ? '🐟' : '🎣',
+      label: prompt.phase === 'bite' ? 'Tarik!' : prompt.phase === 'casting' ? 'Tunggu' : 'Mancing',
+      color: prompt.phase === 'bite' ? '#facc15' : '#38bdf8',
+    };
+  }
+  if (prompt.kind === 'beach_boat') {
+    return { icon: '🛶', label: 'Rakit', color: '#fde047' };
+  }
+  if (prompt.kind === 'forest_tent') {
+    return prompt.isWake
+      ? { icon: '🚶', label: 'Bangun', color: '#fde68a' }
+      : { icon: '⛺', label: 'Tidur', color: '#fb923c' };
+  }
+  if (prompt.kind === 'forest_forage') {
+    return { icon: prompt.icon, label: 'Petik', color: '#4ade80' };
+  }
+  if (prompt.kind === 'forest_firefly') {
+    return { icon: '✨', label: 'Tangkap', color: '#bef264' };
+  }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
     icon: short?.icon ?? prompt.icon,

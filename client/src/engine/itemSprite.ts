@@ -486,6 +486,147 @@ function drawItemPixels(ctx: CanvasRenderingContext2D, id: SpriteItemKey): void 
       break;
     }
 
+    // ================= 4 TANGKAPAN LAUT EKSKLUSIF (PANTAI) =================
+    case 'ikan_tuna': {
+      // Ikan Tuna biru-silver ramping dengan sirip ekor bulan sabit
+      px(ctx, 2, 5, 2, 2, '#1d4ed8'); // ekor atas
+      px(ctx, 2, 9, 2, 2, '#1d4ed8'); // ekor bawah
+      px(ctx, 3, 7, 2, 2, '#2563eb'); // pangkal ekor
+      px(ctx, 5, 5, 7, 3, '#1e40af'); // punggung biru gelap
+      px(ctx, 5, 8, 7, 3, '#cbd5e1'); // perut perak terang
+      px(ctx, 6, 7, 5, 1, '#60a5fa'); // garis biru metalik
+      px(ctx, 12, 6, 2, 4, '#3b82f6'); // moncong lancip
+      px(ctx, 7, 4, 3, 1, '#fde047'); // sirip punggung kuning tuna
+      px(ctx, 11, 7, 1, 1, '#0f172a'); // mata
+      px(ctx, 11, 6, 1, 1, '#ffffff');
+      break;
+    }
+    case 'cumi_cumi': {
+      // Cumi-Cumi putih-pink dengan sirip kepala & tentakel lentik
+      px(ctx, 6, 2, 4, 2, '#f9a8d4'); // sirip ujung
+      px(ctx, 5, 3, 6, 6, '#fce7f3'); // mantel putih-pink
+      px(ctx, 6, 4, 2, 4, '#ffffff'); // kilau
+      px(ctx, 6, 8, 1, 1, '#1e1b2e'); // mata kiri
+      px(ctx, 9, 8, 1, 1, '#1e1b2e'); // mata kanan
+      px(ctx, 4, 10, 2, 4, '#f472b6'); // tentakel 1
+      px(ctx, 7, 10, 2, 4, '#fbcfe8'); // tentakel tengah
+      px(ctx, 10, 10, 2, 4, '#f472b6'); // tentakel kanan
+      break;
+    }
+    case 'kepiting_merah': {
+      // Kepiting Merah bulat dengan 2 capit besar terangkat
+      px(ctx, 2, 3, 3, 3, '#dc2626'); // capit kiri
+      px(ctx, 3, 3, 1, 2, '#fca5a5');
+      px(ctx, 11, 3, 3, 3, '#dc2626'); // capit kanan
+      px(ctx, 12, 3, 1, 2, '#fca5a5');
+      px(ctx, 4, 6, 8, 5, '#ef4444'); // cangkang utama
+      px(ctx, 5, 7, 6, 2, '#f87171'); // highlight
+      px(ctx, 6, 5, 1, 1, '#1e1b2e'); // mata tangkai kiri
+      px(ctx, 9, 5, 1, 1, '#1e1b2e'); // mata tangkai kanan
+      px(ctx, 3, 10, 2, 3, '#b91c1c'); // kaki kiri
+      px(ctx, 11, 10, 2, 3, '#b91c1c'); // kaki kanan
+      px(ctx, 5, 11, 2, 2, '#991b1b');
+      px(ctx, 9, 11, 2, 2, '#991b1b');
+      break;
+    }
+    case 'kerang_mutiara': {
+      // Kerang ungu-pink terbuka memamerkan mutiara berkilau
+      px(ctx, 3, 4, 10, 4, '#c084fc'); // cangkang atas
+      px(ctx, 5, 3, 6, 2, '#e9d5ff');
+      px(ctx, 3, 9, 10, 4, '#9333ea'); // cangkang bawah
+      px(ctx, 4, 8, 8, 2, '#4c1d95'); // rongga
+      px(ctx, 6, 6, 4, 4, '#fef9c3'); // mutiara besar
+      px(ctx, 7, 7, 2, 1, '#ffffff'); // kilau mutiara
+      break;
+    }
+
+    // ================= 4 BAHAN FORAGING HUTAN + TOPLES KUNANG-KUNANG =================
+    case 'jamur_hutan': {
+      px(ctx, 4, 4, 8, 5, '#dc2626'); // tudung jamur merah
+      px(ctx, 5, 3, 6, 2, '#ef4444');
+      px(ctx, 5, 5, 2, 2, '#fef9c3'); // bintik putih
+      px(ctx, 9, 4, 2, 2, '#fef9c3');
+      px(ctx, 6, 9, 4, 4, '#f5deb3'); // batang
+      px(ctx, 7, 9, 2, 3, '#fef3c7');
+      break;
+    }
+    case 'madu_liar': {
+      px(ctx, 5, 2, 6, 2, '#b45309'); // tutup kayu toples
+      px(ctx, 4, 4, 8, 9, '#f59e0b'); // madu keemasan
+      px(ctx, 5, 5, 6, 7, '#fbbf24');
+      px(ctx, 5, 5, 2, 4, '#fef08a'); // kilau kaca
+      px(ctx, 5, 4, 6, 1, '#fde68a'); // tetes atas
+      break;
+    }
+    case 'daun_herbal': {
+      px(ctx, 4, 4, 5, 5, '#16a34a'); // daun kiri
+      px(ctx, 5, 5, 2, 2, '#4ade80');
+      px(ctx, 8, 3, 5, 5, '#15803d'); // daun kanan
+      px(ctx, 9, 4, 2, 2, '#86efac');
+      px(ctx, 7, 8, 2, 5, '#166534'); // batang herbal
+      px(ctx, 6, 10, 4, 1, '#22c55e');
+      break;
+    }
+    case 'buah_beri': {
+      px(ctx, 6, 3, 4, 2, '#22c55e'); // daun atas
+      px(ctx, 4, 6, 4, 4, '#3b82f6'); // beri 1
+      px(ctx, 8, 6, 4, 4, '#2563eb'); // beri 2
+      px(ctx, 6, 9, 4, 4, '#1d4ed8'); // beri 3
+      px(ctx, 5, 7, 1, 1, '#bfdbfe'); // kilau
+      px(ctx, 9, 7, 1, 1, '#bfdbfe');
+      px(ctx, 7, 10, 1, 1, '#bfdbfe');
+      break;
+    }
+    case 'toples_kunang': {
+      // Toples kaca berisi kunang-kunang kuning-hijau bercahaya
+      px(ctx, 5, 2, 6, 2, '#92400e'); // tutup gabus
+      px(ctx, 4, 4, 8, 9, '#0f2933'); // kaca gelap bercahaya
+      px(ctx, 5, 5, 6, 7, '#164e63');
+      px(ctx, 6, 6, 2, 2, '#d9f99d'); // kunang-kunang 1
+      px(ctx, 9, 8, 2, 2, '#bef264'); // kunang-kunang 2
+      px(ctx, 6, 10, 1, 1, '#fef08a'); // kunang-kunang 3
+      px(ctx, 5, 5, 1, 6, 'rgba(224,242,254,0.65)'); // refleksi kaca
+      break;
+    }
+
+    // ================= 4 MASAKAN BARU PANTAI & HUTAN =================
+    case 'cumi_bakar': {
+      px(ctx, 2, 9, 12, 4, '#f8fafc'); // piring
+      px(ctx, 3, 7, 9, 4, '#b45309'); // cumi bakar kecap
+      px(ctx, 5, 7, 1, 4, '#78350f'); // garis panggang
+      px(ctx, 8, 7, 1, 4, '#78350f');
+      px(ctx, 11, 8, 2, 2, '#fb923c'); // tentakel
+      px(ctx, 4, 5, 2, 1, '#22c55e'); // garnis
+      break;
+    }
+    case 'kepiting_padang': {
+      px(ctx, 2, 9, 12, 4, '#f8fafc'); // piring
+      px(ctx, 3, 8, 10, 3, '#ea580c'); // saus padang pedas
+      px(ctx, 4, 5, 8, 4, '#dc2626'); // kepiting merah
+      px(ctx, 3, 4, 2, 2, '#ef4444'); // capit
+      px(ctx, 11, 4, 2, 2, '#ef4444');
+      px(ctx, 6, 6, 4, 1, '#fde047'); // taburan daun/jagung
+      break;
+    }
+    case 'sup_jamur': {
+      px(ctx, 3, 8, 10, 5, '#78350f'); // mangkuk kayu hangat
+      px(ctx, 4, 7, 8, 3, '#fef3c7'); // kuah krim jamur
+      px(ctx, 5, 7, 2, 2, '#b45309'); // potongan jamur
+      px(ctx, 9, 7, 2, 2, '#dc2626');
+      px(ctx, 6, 4, 1, 2, 'rgba(255,255,255,0.85)'); // uap
+      px(ctx, 9, 3, 1, 2, 'rgba(255,255,255,0.85)');
+      break;
+    }
+    case 'teh_madu': {
+      px(ctx, 4, 6, 7, 7, '#f59e0b'); // cangkir hangat
+      px(ctx, 11, 7, 2, 4, '#d97706'); // pegangan
+      px(ctx, 5, 7, 5, 2, '#fbbf24'); // teh madu keemasan
+      px(ctx, 8, 6, 2, 2, '#22c55e'); // daun herbal di tepi
+      px(ctx, 6, 3, 1, 2, 'rgba(255,255,255,0.85)'); // uap
+      px(ctx, 9, 2, 1, 2, 'rgba(255,255,255,0.85)');
+      break;
+    }
+
     case 'empty_plate': {
       // Piring kosong menunggu dibersihkan di Wastafel
       px(ctx, 2, 8, 12, 5, '#e2e8f0');

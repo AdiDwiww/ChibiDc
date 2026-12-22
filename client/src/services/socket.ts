@@ -11,6 +11,7 @@ import type {
   GameClockState,
   InventoryItem,
   ItemId,
+  NatureWorldState,
   OccupiedSlotsMap,
   PlayerState,
   RarePlushieId,
@@ -34,6 +35,7 @@ export interface RoomStateEvent {
   coLiving?: CoLivingState;
   social?: SocialWorldState;
   economy?: EconomyWorldState;
+  nature?: NatureWorldState;
   inventory?: InventoryItem[];
   clock?: GameClockState;
   sleepVote?: SleepVoteState;
@@ -258,6 +260,7 @@ export interface MorningSkipEvent {
   gameMinutes: number;
   weather: WeatherMode;
   coLiving: CoLivingState;
+  nature?: NatureWorldState;
   wokenPlayers: Array<{ playerId: string; x: number; y: number }>;
   clock: GameClockState;
 }
@@ -325,6 +328,11 @@ export interface ClawResultEvent {
   prizeName?: string;
   icon?: string;
   coins: number;
+}
+
+export interface NatureUpdatedEvent {
+  nature: NatureWorldState;
+  notice?: string;
 }
 
 export async function fetchRoomSlots(

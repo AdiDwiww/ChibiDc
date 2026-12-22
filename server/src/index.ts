@@ -13,11 +13,13 @@ import type {
   AquariumRemoveFishPayload,
   AvatarUpdatePayload,
   BbqGrillPayload,
+  BeachBoatMovePayload,
   CatPetPayload,
   CharacterState,
   ChatPayload,
   ClawGrabPayload,
   EmotePayload,
+  ForestForagePayload,
   FridgeEatPayload,
   FridgeTransferPayload,
   GardenPlantPayload,
@@ -225,6 +227,7 @@ io.on('connection', (socket) => {
       coLiving: roomManager.getRoomCoLiving(player.roomId),
       social: roomManager.getRoomSocial(player.roomId),
       economy: roomManager.getRoomEconomy(player.roomId),
+      nature: roomManager.getRoomNature(player.roomId),
       inventory,
       clock,
       sleepVote,
@@ -913,6 +916,9 @@ io.on('connection', (socket) => {
       y: res.player.y,
       direction: res.player.direction,
     });
+    if (res.fromZoneId === 'beach') {
+      io.to(res.roomId).emit('nature:updated', { nature: roomManager.getRoomNature(res.roomId) });
+    }
     if (res.sleepChanged) {
       io.to(res.roomId).emit('sleep:vote_status', res.sleepVote);
     }
@@ -1204,6 +1210,88 @@ io.on('connection', (socket) => {
     io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
   });
 
+  // =========================================================================
+  // PANTAI (RAKIT 4 PENUMPANG) & HUTAN PINUS (FORAGING + KUNANG-KUNANG)
+  // =========================================================================
+  socket.on('forest:forage', (payload: ForestForagePayload) => {
+    if (!payload || typeof payload.spotId !== 'string') return;
+    const res = roomManager.forageForestSpot(socket.id, payload.spotId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    io.to(res.roomId).emit('nature:updated', { nature: res.nature, notice: res.notice });
+  });
+
+  socket.on('forest:catch_firefly', () => {
+    const res = roomManager.catchForestFirefly(socket.id);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('beach:boat_board', () => {
+    const res = roomManager.boardBeachBoat(socket.id);
+    if (!res) return;
+    io.to(res.roomId).emit('nature:updated', { nature: res.nature });
+    emitToSameZone(res.roomId, 'beach', 'player:updated', {
+      playerId: res.player.id,
+      x: res.player.x,
+      y: res.player.y,
+      direction: res.player.direction,
+      state: res.player.state,
+      seatId: res.player.seatId,
+      onScooter: false,
+    });
+  });
+
+  socket.on('beach:boat_leave', () => {
+    const res = roomManager.leaveBeachBoat(socket.id);
+    if (!res) return;
+    io.to(res.roomId).emit('nature:updated', { nature: res.nature });
+    emitToSameZone(res.roomId, 'beach', 'player:updated', {
+      playerId: res.player.id,
+      x: res.player.x,
+      y: res.player.y,
+      direction: res.player.direction,
+      state: res.player.state,
+      seatId: null,
+      teleported: true,
+    });
+  });
+
+  socket.on('beach:boat_move', (payload: BeachBoatMovePayload) => {
+    if (!payload) return;
+    const res = roomManager.moveBeachBoat(socket.id, payload.gx, payload.gy, payload.direction);
+    if (!res) return;
+    io.to(res.roomId).emit('nature:updated', { nature: res.nature });
+    for (const p of res.passengers) {
+      emitToSameZone(
+        res.roomId,
+        'beach',
+        'player:updated',
+        {
+          playerId: p.id,
+          x: p.x,
+          y: p.y,
+          direction: p.direction,
+          state: p.state,
+          seatId: p.seatId,
+          onScooter: false,
+        },
+        socket.id
+      );
+    }
+  });
+
   socket.on('disconnect', () => {
     const left = roomManager.leaveRoom(socket.id);
     if (left) {
@@ -1229,6 +1317,7 @@ setInterval(() => {
         wokenPlayers: t.morningSkip.wokenPlayers,
         clock: t.clock,
       });
+      io.to(t.roomId).emit('nature:updated', { nature: roomManager.getRoomNature(t.roomId) });
       for (const aw of t.morningSkip.expAwards) {
         io.to(t.roomId).emit('player:exp_gained', aw);
       }
@@ -1254,6 +1343,9 @@ setInterval(() => {
   const coUpdates = roomManager.tickAllRoomCoLiving();
   for (const cu of coUpdates) {
     io.to(cu.roomId).emit('coliving:updated', { coLiving: cu.coLiving });
+    if (cu.nature) {
+      io.to(cu.roomId).emit('nature:updated', { nature: cu.nature });
+    }
   }
 }, 4500);
 

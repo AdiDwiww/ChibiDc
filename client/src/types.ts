@@ -118,6 +118,10 @@ export type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
 
 export type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' | 'es_krim';
 
+export type OceanCatchId = 'ikan_tuna' | 'cumi_cumi' | 'kepiting_merah' | 'kerang_mutiara';
+
+export type ForageItemId = 'jamur_hutan' | 'madu_liar' | 'daun_herbal' | 'buah_beri';
+
 export type IngredientId =
   | 'mie'
   | 'beras'
@@ -127,9 +131,22 @@ export type IngredientId =
   | 'ikan_nila'
   | 'ikan_mas'
   | 'udang'
+  | OceanCatchId
+  | ForageItemId
   | GroceryIngredientId;
 
-export type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot';
+export type FishCatchId =
+  | 'ikan_nila'
+  | 'ikan_mas'
+  | 'udang'
+  | 'sepatu_bot'
+  | OceanCatchId;
+
+export type AquariumFishId =
+  | 'ikan_nila'
+  | 'ikan_mas'
+  | 'udang'
+  | OceanCatchId;
 
 export type RecipeId =
   | 'mie_telur'
@@ -141,7 +158,11 @@ export type RecipeId =
   | 'jagung_bakar'
   | 'ramen_spesial'
   | 'steak_panggang'
-  | 'kue_ulang_tahun';
+  | 'kue_ulang_tahun'
+  | 'cumi_bakar'
+  | 'kepiting_padang'
+  | 'sup_jamur'
+  | 'teh_madu';
 
 export type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
 
@@ -154,7 +175,7 @@ export type ShopDecorId =
   | 'gramofon'
   | 'akuarium';
 
-export type DecorItemId = ShopDecorId | RarePlushieId;
+export type DecorItemId = ShopDecorId | RarePlushieId | 'toples_kunang';
 
 export type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 
@@ -168,12 +189,20 @@ export type MajorItemId =
   | 'major_geografi'
   | 'major_bahasa_inggris';
 
-export type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId | RarePlushieId;
+export type ItemId =
+  | IngredientId
+  | 'sepatu_bot'
+  | RecipeId
+  | MajorItemId
+  | RarePlushieId
+  | 'toples_kunang';
 
 export type ItemCategory =
   | 'pokok'
   | 'kebun'
   | 'kolam'
+  | 'laut'
+  | 'hutan'
   | 'ternak'
   | 'masakan'
   | 'jurusan'
@@ -195,7 +224,7 @@ export interface DiningTableSlot {
 }
 
 export interface FishingRecordEntry {
-  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  catchId: AquariumFishId;
   label: string;
   weightKg: number;
   caughtBy: string;
@@ -539,7 +568,7 @@ export interface RpsResultData {
 
 export interface AquariumFishEntry {
   id: string;
-  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  catchId: AquariumFishId;
   label: string;
   weightKg: number;
   addedAt: number;
@@ -552,4 +581,25 @@ export interface EconomyWorldState {
   ownedDecor: Partial<Record<SlotId, DecorItemId[]>>;
   roomDecor: Partial<Record<SlotId, RoomDecorSlots>>;
   aquariums: Partial<Record<SlotId, AquariumFishEntry[]>>;
+}
+
+export interface ForageSpotState {
+  id: string;
+  itemId: ForageItemId;
+  gx: number;
+  gy: number;
+  picked: boolean;
+  respawnAt: number;
+}
+
+export interface BeachBoatState {
+  gx: number;
+  gy: number;
+  direction: Direction;
+  seats: Array<string | null>; // 4 kursi penumpang (slot 0 = pengemudi)
+}
+
+export interface NatureWorldState {
+  forageSpots: ForageSpotState[];
+  boat: BeachBoatState;
 }

@@ -1,4 +1,4 @@
-import type { AudioSettings, CatId, SlotId, WeatherMode } from '../types';
+import type { AudioSettings, CatId, SlotId, WeatherMode, WorldZoneId } from '../types';
 
 export type FloorSurface = 'wood' | 'grass' | 'water';
 
@@ -9,6 +9,8 @@ export interface SpatialAudioInput {
   campfireDistance: number;
   poolDistance: number;
   inPool: boolean;
+  zoneId?: WorldZoneId;
+  isNight?: boolean;
   dt: number;
 }
 
@@ -34,7 +36,12 @@ class SoundManager {
   private rainFilter: BiquadFilterNode | null = null;
   private fireGain: GainNode | null = null;
   private poolGain: GainNode | null = null;
+  private oceanGain: GainNode | null = null;
+  private oceanFilter: BiquadFilterNode | null = null;
+  private forestWindGain: GainNode | null = null;
+  private oceanWavePhase = 0;
   private crackleCooldown = 0;
+  private cricketCooldown = 2.4;
 
   // Lo-Fi BGM scheduler
   private bgmTimer: number | null = null;
@@ -164,6 +171,35 @@ class SoundManager {
     poolFilter.connect(this.poolGain);
     this.poolGain.connect(this.bgmBus);
     poolSrc.start();
+
+    // 4. Deburan Ombak Laut Pantai (Beach ambience — modulated in updateSpatialAmbience)
+    const oceanSrc = ctx.createBufferSource();
+    oceanSrc.buffer = this.pinkNoiseBuffer;
+    oceanSrc.loop = true;
+    this.oceanFilter = ctx.createBiquadFilter();
+    this.oceanFilter.type = 'lowpass';
+    this.oceanFilter.frequency.value = 460;
+    this.oceanGain = ctx.createGain();
+    this.oceanGain.gain.value = 0;
+    oceanSrc.connect(this.oceanFilter);
+    this.oceanFilter.connect(this.oceanGain);
+    this.oceanGain.connect(this.bgmBus);
+    oceanSrc.start();
+
+    // 5. Angin Daun Hutan Pinus (Forest ambience)
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = this.pinkNoiseBuffer;
+    windSrc.loop = true;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'bandpass';
+    windFilter.frequency.value = 520;
+    windFilter.Q.value = 1.2;
+    this.forestWindGain = ctx.createGain();
+    this.forestWindGain.gain.value = 0;
+    windSrc.connect(windFilter);
+    windFilter.connect(this.forestWindGain);
+    this.forestWindGain.connect(this.bgmBus);
+    windSrc.start();
   }
 
   private createWhiteNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
@@ -340,6 +376,56 @@ class SoundManager {
     if (this.poolGain) {
       const poolProx = input.inPool ? 1 : Math.max(0, 1 - input.poolDistance / 6.5);
       this.poolGain.gain.setTargetAtTime(poolProx * 0.14, now, 0.18);
+    }
+
+    // 4. Deburan Ombak Laut lembut naik-turun khusus zona Pantai ('beach')
+    if (this.oceanGain && this.oceanFilter) {
+      if (input.zoneId === 'beach') {
+        this.oceanWavePhase += input.dt * 0.85;
+        const swell = (Math.sin(this.oceanWavePhase) + 1) * 0.5; // 0..1 naik-turun perlahan ~7 dtk
+        this.oceanGain.gain.setTargetAtTime(0.11 + swell * 0.16, now, 0.25);
+        this.oceanFilter.frequency.setTargetAtTime(340 + swell * 480, now, 0.25);
+      } else {
+        this.oceanGain.gain.setTargetAtTime(0, now, 0.3);
+      }
+    }
+
+    // 5. Angin Daun & Jangkrik Malam halus khusus zona Hutan Pinus ('forest')
+    if (this.forestWindGain) {
+      if (input.zoneId === 'forest') {
+        const breeze = 0.08 + (Math.sin(now * 0.45) + 1) * 0.035;
+        this.forestWindGain.gain.setTargetAtTime(breeze, now, 0.3);
+        if (input.isNight) {
+          this.cricketCooldown -= input.dt;
+          if (this.cricketCooldown <= 0) {
+            this.cricketCooldown = 1.9 + Math.random() * 2.8;
+            this.triggerForestCricket();
+          }
+        }
+      } else {
+        this.forestWindGain.gain.setTargetAtTime(0, now, 0.3);
+      }
+    }
+  }
+
+  private triggerForestCricket(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmBus) return;
+    const now = ctx.currentTime;
+    const pulses = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < pulses; i++) {
+      const t = now + i * 0.085;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(4180 + Math.random() * 140, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.018, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0002, t + 0.055);
+      osc.connect(gain);
+      gain.connect(this.bgmBus);
+      osc.start(t);
+      osc.stop(t + 0.06);
     }
   }
 
@@ -920,6 +1006,34 @@ class SoundManager {
   public playClawMiss(): void {
     this.playTone(340, 240, 0.16, 'triangle', 0.14, 0);
     this.playTone(240, 170, 0.2, 'triangle', 0.13, 0.13);
+  }
+
+  public playForagePick(): void {
+    // Petikan daun/buah hutan ceria
+    this.playNoiseBurst('bandpass', 1900, 1100, 1.4, 0.06, 0.12, 0);
+    this.playTone(540, 820, 0.09, 'sine', 0.14, 0.02);
+    this.playTone(820, 1046.5, 0.11, 'triangle', 0.12, 0.08);
+  }
+
+  public playFireflyCatch(): void {
+    // Kilau magis saat menangkap Kunang-Kunang ke dalam toples
+    const notes = [880, 1174.66, 1396.91, 1760];
+    notes.forEach((n, i) => {
+      this.playTone(n, n * 1.02, 0.22, 'sine', 0.12, i * 0.055);
+    });
+  }
+
+  public playOnsenRelax(): void {
+    // Bunyi air hangat tenang + chime rileks saat selesai berendam di Onsen
+    this.playNoiseBurst('lowpass', 920, 420, 1.0, 0.32, 0.11, 0);
+    this.playTone(523.25, 659.25, 0.26, 'sine', 0.14, 0.06);
+    this.playTone(783.99, 1046.5, 0.34, 'sine', 0.13, 0.16);
+  }
+
+  public playBoatPaddle(): void {
+    // Kayuhan rakit kayu lembut di atas air laut
+    this.playNoiseBurst('bandpass', 620, 320, 1.3, 0.16, 0.11, 0);
+    this.playTone(190, 140, 0.09, 'triangle', 0.08, 0.01);
   }
 }
 

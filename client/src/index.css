@@ -935,6 +935,14 @@ a,
   overflow: hidden;
 }
 
+.minimap-canvas-box.beach-mini {
+  background: linear-gradient(180deg, #b88b4a 0%, #c89d5c 48%, #0284c7 52%, #075985 100%);
+}
+
+.minimap-canvas-box.forest-mini {
+  background: linear-gradient(180deg, #1b4332 0%, #2d6a4f 48%, #0284c7 52%, #1b4332 58%, #143627 100%);
+}
+
 .minimap-zone-btn {
   position: absolute;
   padding: 0;
