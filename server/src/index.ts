@@ -9,11 +9,14 @@ import { Server } from 'socket.io';
 import { isValidSlot, RoomManager, sanitizeRoomId, VALID_SOCIAL_KINDS } from './rooms.js';
 import type {
   AdminKickPayload,
+  AquariumAddFishPayload,
+  AquariumRemoveFishPayload,
   AvatarUpdatePayload,
   BbqGrillPayload,
   CatPetPayload,
   CharacterState,
   ChatPayload,
+  ClawGrabPayload,
   EmotePayload,
   FridgeEatPayload,
   FridgeTransferPayload,
@@ -32,9 +35,13 @@ import type {
   PlayerGiftItemPayload,
   PlayerStatsPayload,
   PomodoroActionPayload,
+  RoomSetDecorPayload,
   RpsChallengePayload,
   RpsPickPayload,
   RpsRespondPayload,
+  ShopBuyDecorPayload,
+  ShopBuyGroceryPayload,
+  ShopSellPayload,
   SocialPayload,
   SpeakingPayload,
   TableEatPayload,
@@ -217,6 +224,7 @@ io.on('connection', (socket) => {
       cats: roomManager.getRoomCats(player.roomId),
       coLiving: roomManager.getRoomCoLiving(player.roomId),
       social: roomManager.getRoomSocial(player.roomId),
+      economy: roomManager.getRoomEconomy(player.roomId),
       inventory,
       clock,
       sleepVote,
@@ -237,7 +245,9 @@ io.on('connection', (socket) => {
       payload.state,
       payload.sleepBedId,
       payload.seatId,
-      payload.fishingBobber
+      payload.fishingBobber,
+      payload.onScooter,
+      payload.sparkleTrail
     );
     if (!res) return;
     const { player: updated, sleepChanged, sleepVote } = res;
@@ -255,6 +265,8 @@ io.on('connection', (socket) => {
         sleepBedId: updated.sleepBedId ?? null,
         seatId: updated.seatId ?? null,
         fishingBobber: updated.fishingBobber ?? null,
+        onScooter: Boolean(updated.onScooter),
+        sparkleTrail: Boolean(updated.sparkleTrail),
       },
       socket.id
     );
@@ -285,6 +297,7 @@ io.on('connection', (socket) => {
       avatar: player.avatar,
       level: player.level,
       exp: player.exp,
+      coins: player.coins,
     });
 
     if (slotChanged) {
@@ -1067,6 +1080,128 @@ io.on('connection', (socket) => {
     if (!done) return;
     io.to(done.roomId).emit('rps:result', done.result);
     if (done.expAward) io.to(done.roomId).emit('player:exp_gained', done.expAward);
+  });
+
+  // =========================================================================
+  // EKONOMI KOIN, SHIPPING BIN, DEKORASI KAMAR, AKUARIUM, MINIMARKET, & CLAW MACHINE
+  // =========================================================================
+  socket.on('shop:sell', (payload: ShopSellPayload) => {
+    if (!payload) return;
+    const res = roomManager.sellItem(socket.id, payload.itemId, payload.qty ?? 1, Boolean(payload.all));
+    if (!res) return;
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('shop:sell_all_produce', () => {
+    const res = roomManager.sellAllProduce(socket.id);
+    if (!res) return;
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('shop:buy_decor', (payload: ShopBuyDecorPayload) => {
+    if (!payload) return;
+    const res = roomManager.buyDecor(socket.id, payload.decorId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('room:set_decor', (payload: RoomSetDecorPayload) => {
+    if (!payload) return;
+    const res = roomManager.setRoomDecor(socket.id, payload.anchorId, payload.decorId ?? null);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('aquarium:add_fish', (payload: AquariumAddFishPayload) => {
+    if (!payload) return;
+    const res = roomManager.addAquariumFish(socket.id, payload.fishItemId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('aquarium:remove_fish', (payload: AquariumRemoveFishPayload) => {
+    if (!payload) return;
+    const res = roomManager.removeAquariumFish(socket.id, payload.fishUid);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy });
+  });
+
+  socket.on('shop:buy_grocery', (payload: ShopBuyGroceryPayload) => {
+    if (!payload) return;
+    const res = roomManager.buyGrocery(socket.id, payload.itemId, payload.qty ?? 1);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('claw:start', () => {
+    const res = roomManager.startClawMachine(socket.id);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('claw:started', { sessionId: res.sessionId, coins: res.coins });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy });
+  });
+
+  socket.on('claw:grab', (payload: ClawGrabPayload) => {
+    if (!payload || typeof payload.sessionId !== 'string') return;
+    const res = roomManager.resolveClawGrab(socket.id, payload.sessionId, Boolean(payload.success), payload.prizeId);
+    if (!res) return;
+    socket.emit('claw:result', {
+      success: res.success,
+      prizeId: res.prizeId,
+      prizeName: res.prizeName,
+      icon: res.icon,
+      coins: res.coins,
+    });
+    if (res.inventory) {
+      socket.emit('inventory:updated', {
+        inventory: res.inventory,
+        floatText: res.success && res.icon && res.prizeName ? `+1 ${res.icon} ${res.prizeName}` : undefined,
+      });
+    }
+    if (res.expAward) {
+      io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    }
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
   });
 
   socket.on('disconnect', () => {

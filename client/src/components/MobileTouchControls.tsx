@@ -119,6 +119,30 @@ export function getMobileActionMeta(
   if (prompt.kind === 'bbq') {
     return { icon: '🔥', label: 'BBQ', color: '#fb923c' };
   }
+  if (prompt.kind === 'street_gate') {
+    return { icon: '🛣️', label: 'Jalan', color: '#fbbf24' };
+  }
+  if (prompt.kind === 'apartment_gate') {
+    return { icon: '🏠', label: 'Pulang', color: '#f59e0b' };
+  }
+  if (prompt.kind === 'shipping_bin' || prompt.kind === 'street_shipping_bin') {
+    return { icon: '📦', label: 'Jual', color: '#facc15' };
+  }
+  if (prompt.kind === 'cafe_shop') {
+    return { icon: '☕', label: 'Dekor', color: '#fb923c' };
+  }
+  if (prompt.kind === 'minimarket_shop') {
+    return { icon: '🏪', label: 'Belanja', color: '#38bdf8' };
+  }
+  if (prompt.kind === 'claw_machine') {
+    return { icon: '🕹️', label: 'Capit', color: '#f472b6' };
+  }
+  if (prompt.kind === 'room_decor') {
+    return { icon: '🛋️', label: 'Hias', color: '#f5b971' };
+  }
+  if (prompt.kind === 'room_aquarium') {
+    return { icon: '🐠', label: 'Akuarium', color: '#38bdf8' };
+  }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
     icon: short?.icon ?? prompt.icon,

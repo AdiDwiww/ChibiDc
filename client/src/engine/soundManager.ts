@@ -873,6 +873,54 @@ class SoundManager {
       this.playTone(293.66, 220, 0.22, 'triangle', 0.13, 0.14);
     }
   }
+
+  public playCoinClink(): void {
+    // Gemerincing koin crisp 2-nada berkilau
+    this.playTone(1318.5, 1396.9, 0.08, 'sine', 0.18, 0);
+    this.playTone(1760, 1760, 0.18, 'triangle', 0.17, 0.065);
+    this.playTone(2637, 2637, 0.14, 'sine', 0.09, 0.09);
+  }
+
+  public playDecorPlace(): void {
+    // Pop kayu hangat saat memasang dekorasi kamar
+    this.playTone(260, 420, 0.08, 'triangle', 0.16, 0);
+    this.playTone(520, 660, 0.12, 'sine', 0.13, 0.06);
+  }
+
+  public playAquariumSplash(): void {
+    // Plop air halus saat menaruh ikan ke Akuarium Mini
+    this.playTone(380, 740, 0.09, 'sine', 0.15, 0);
+    this.playNoiseBurst('bandpass', 1500, 700, 1.3, 0.14, 0.14, 0.03);
+  }
+
+  public playScooterToggle(on: boolean): void {
+    if (on) {
+      this.playTone(220, 440, 0.1, 'triangle', 0.15, 0);
+      this.playTone(440, 660, 0.12, 'sine', 0.13, 0.07);
+    } else {
+      this.playTone(480, 260, 0.1, 'triangle', 0.14, 0);
+    }
+  }
+
+  public playScooterRoll(): void {
+    // Bunyi roda skuter halus lembut
+    this.playNoiseBurst('bandpass', 720, 480, 1.4, 0.045, 0.06, 0);
+    this.playTone(150, 180, 0.035, 'triangle', 0.04, 0);
+  }
+
+  public playClawDrop(): void {
+    this.playTone(520, 220, 0.24, 'square', 0.06, 0);
+  }
+
+  public playClawWin(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, i) => this.playTone(n, n, 0.2, 'triangle', 0.16, i * 0.065));
+  }
+
+  public playClawMiss(): void {
+    this.playTone(340, 240, 0.16, 'triangle', 0.14, 0);
+    this.playTone(240, 170, 0.2, 'triangle', 0.13, 0.13);
+  }
 }
 
 export const soundManager = new SoundManager();

@@ -6,12 +6,14 @@ import type {
   CharacterState,
   CoLivingState,
   Direction,
+  EconomyWorldState,
   FishCatchId,
   GameClockState,
   InventoryItem,
   ItemId,
   OccupiedSlotsMap,
   PlayerState,
+  RarePlushieId,
   RecipeId,
   RpsChoice,
   SleepVoteState,
@@ -31,6 +33,7 @@ export interface RoomStateEvent {
   cats?: CatState[];
   coLiving?: CoLivingState;
   social?: SocialWorldState;
+  economy?: EconomyWorldState;
   inventory?: InventoryItem[];
   clock?: GameClockState;
   sleepVote?: SleepVoteState;
@@ -62,6 +65,8 @@ export interface PlayerUpdatedEvent {
   sleepBedId?: SlotId | null;
   seatId?: string | null;
   fishingBobber?: { gx: number; gy: number } | null;
+  onScooter?: boolean;
+  sparkleTrail?: boolean;
   teleported?: boolean;
 }
 
@@ -70,6 +75,7 @@ export interface PlayerAvatarUpdatedEvent {
   avatar: AvatarConfig;
   level?: number;
   exp?: number;
+  coins?: number;
 }
 
 export interface PlayerSpeakingUpdatedEvent {
@@ -301,6 +307,24 @@ export interface RpsResultEvent {
   winnerId: string | null;
   winnerNickname: string | null;
   timestamp: number;
+}
+
+export interface EconomyUpdatedEvent {
+  economy: EconomyWorldState;
+  notice?: string;
+}
+
+export interface ClawStartedEvent {
+  sessionId: string;
+  coins: number;
+}
+
+export interface ClawResultEvent {
+  success: boolean;
+  prizeId?: RarePlushieId;
+  prizeName?: string;
+  icon?: string;
+  coins: number;
 }
 
 export async function fetchRoomSlots(

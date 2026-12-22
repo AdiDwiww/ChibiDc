@@ -16,7 +16,10 @@ import {
   MAP_ZONES,
   POOL_WATER_BOUNDS,
   RADIO_PROP,
+  ROOM_DECOR_ANCHORS,
+  SHIPPING_BIN_PROP,
   SHOWER_BOOTHS,
+  SLOT_LIST,
   SLOTS,
   SPRITE_HEIGHT,
   SPRITE_WIDTH,
@@ -33,6 +36,9 @@ import type {
   CatState,
   ChickenState,
   CoLivingState,
+  DecorAnchorId,
+  DecorItemId,
+  EconomyWorldState,
   GardenPlotState,
   GridBox,
   MapZoneId,
@@ -59,6 +65,7 @@ import {
 } from './isoPrimitives';
 import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
+import { drawPixelScooter, drawSwimFloatie } from './streetRenderer';
 
 export interface RenderablePlayer extends PlayerState {
   renderGx: number;
@@ -943,6 +950,7 @@ function buildLayer3StandingObjects(
   bgmPlaying: boolean,
   coLiving: CoLivingState | null,
   social: SocialWorldState | null,
+  economy: EconomyWorldState | null,
   stoveActive: boolean,
   activeShowerIds: Set<'shower_1' | 'shower_2'>,
   nowMs: number
@@ -2256,6 +2264,17 @@ function buildLayer3StandingObjects(
         const sprite = getItemSpriteCanvas(spriteKey);
         ctx.drawImage(sprite, Math.round(platePos.x - 8), Math.round(platePos.y - 11));
 
+        // Animasi lilin menyala berkedip di atas Kue Ulang Tahun pada Meja Makan 8 Kursi!
+        if (slotData.dishId === 'kue_ulang_tahun' && slotData.portionsLeft > 0) {
+          const flick = Math.floor(timeSec * 12) % 2;
+          const fx = Math.round(platePos.x);
+          const fy = Math.round(platePos.y - 12);
+          ctx.fillStyle = flick ? '#fef08a' : '#f97316';
+          ctx.fillRect(fx - 3, fy - flick, 2, 2);
+          ctx.fillRect(fx, fy - 1 - (1 - flick), 2, 2);
+          ctx.fillRect(fx + 2, fy - flick, 2, 2);
+        }
+
         // Titik indikator porsi tersisa (1..3 titik emas mungil di tepi piring)
         if (slotData.portionsLeft > 0) {
           for (let p = 0; p < slotData.portionsLeft; p++) {
@@ -2267,6 +2286,199 @@ function buildLayer3StandingObjects(
         }
       }
     });
+  }
+
+  // --- 7B. KOTAK JUAL KAYU (SHIPPING BIN), GERBANG DEPAN KE JALAN KOMPLEKS, & DEKORASI 8 KAMAR ---
+  push('apt_shipping_bin', SHIPPING_BIN_PROP.footprint, (ctx) => {
+    const f = SHIPPING_BIN_PROP.footprint;
+    drawIsoBox(ctx, {
+      gx: f.minX,
+      gy: f.minY,
+      gz: 0,
+      dw: f.maxX - f.minX,
+      dd: f.maxY - f.minY,
+      dh: 11,
+      topColor: '#b45309',
+      leftColor: '#92400e',
+      rightColor: '#78350f',
+      shadowAlpha: 0.22,
+    });
+    drawIsoBox(ctx, {
+      gx: f.minX - 0.04,
+      gy: f.minY - 0.04,
+      gz: 10,
+      dw: f.maxX - f.minX + 0.08,
+      dd: f.maxY - f.minY + 0.08,
+      dh: 2.5,
+      topColor: '#d97706',
+      leftColor: '#b45309',
+      rightColor: '#78350f',
+    });
+    const coinPt = gridToIso((f.minX + f.maxX) / 2, f.maxY + 0.02, 6);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(Math.round(coinPt.x) - 2, Math.round(coinPt.y) - 2, 4, 4);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(Math.round(coinPt.x) - 1, Math.round(coinPt.y) - 1, 2, 2);
+  });
+
+  // Gerbang Depan Apartemen di tepi selatan halaman (menghubungkan ke Jalan Kompleks & Kafe!)
+  push('apt_street_gate', APARTMENT_PORTALS.streetGate.footprint, (ctx) => {
+    const f = APARTMENT_PORTALS.streetGate.footprint;
+    drawIsoBox(ctx, {
+      gx: f.minX,
+      gy: f.minY,
+      gz: 0,
+      dw: 0.62,
+      dd: 0.8,
+      dh: 30,
+      topColor: '#cbd5e1',
+      leftColor: '#94a3b8',
+      rightColor: '#64748b',
+      shadowAlpha: 0.22,
+    });
+    drawIsoBox(ctx, {
+      gx: f.maxX - 0.62,
+      gy: f.minY,
+      gz: 0,
+      dw: 0.62,
+      dd: 0.8,
+      dh: 30,
+      topColor: '#cbd5e1',
+      leftColor: '#94a3b8',
+      rightColor: '#64748b',
+      shadowAlpha: 0.22,
+    });
+    drawIsoBox(ctx, {
+      gx: f.minX - 0.1,
+      gy: f.minY,
+      gz: 25,
+      dw: f.maxX - f.minX + 0.2,
+      dd: 0.82,
+      dh: 7,
+      topColor: '#334155',
+      leftColor: '#1e293b',
+      rightColor: '#0f172a',
+    });
+    const sp = gridToIso((f.minX + f.maxX) / 2, f.maxY, 29);
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('JALAN KAFE ▼', Math.round(sp.x), Math.round(sp.y + 1));
+  });
+
+  // Dekorasi Custom & Akuarium Mini (live swimming pixel fish!) di ke-8 Kamar Pribadi!
+  if (economy?.roomDecor) {
+    for (const slotMeta of SLOT_LIST) {
+      const sid = slotMeta.id;
+      const placed = economy.roomDecor[sid];
+      if (!placed) continue;
+      const anchors = ROOM_DECOR_ANCHORS[sid];
+
+      for (const anchorKey of ['wall', 'corner_a', 'corner_b', 'aquarium'] as DecorAnchorId[]) {
+        const decorId = placed[anchorKey] as DecorItemId | undefined;
+        if (!decorId) continue;
+        const pos = anchors[anchorKey];
+
+        if (anchorKey === 'wall') {
+          push(`dec_${sid}_${anchorKey}`, { minX: pos.gx - 0.6, maxX: pos.gx + 0.6, minY: pos.gy, maxY: pos.gy + 0.14 }, (ctx) => {
+            if (decorId === 'lampu_neon') {
+              drawIsoWallPanel(ctx, 'right', pos.gx - 0.55, pos.gx + 0.55, 25, 31, pos.gy, '#0f172a', '#38bdf8');
+              const pA = gridToIso(pos.gx - 0.42, pos.gy + 0.02, 28);
+              const pB = gridToIso(pos.gx + 0.42, pos.gy + 0.02, 28);
+              drawPixelLine(ctx, pA.x, pA.y, pB.x, pB.y, '#f472b6');
+              drawPixelLine(ctx, pA.x, pA.y + 2, pB.x, pB.y + 2, '#38bdf8');
+            } else {
+              // Poster Retro Synthwave
+              drawIsoWallPanel(ctx, 'right', pos.gx - 0.48, pos.gx + 0.48, 22, 34, pos.gy, '#1e1b4b', '#f472b6');
+              drawIsoWallPanel(ctx, 'right', pos.gx - 0.36, pos.gx + 0.36, 27, 32, pos.gy + 0.02, '#fb923c', null);
+              drawIsoWallPanel(ctx, 'right', pos.gx - 0.36, pos.gx + 0.36, 23, 27, pos.gy + 0.02, '#6366f1', null);
+            }
+          });
+          continue;
+        }
+
+        if (anchorKey === 'aquarium' && decorId === 'akuarium') {
+          const fishList = economy.aquariums?.[sid] ?? [];
+          push(`aq_${sid}`, { minX: pos.gx - 0.48, maxX: pos.gx + 0.48, minY: pos.gy - 0.38, maxY: pos.gy + 0.38 }, (ctx) => {
+            // Meja kayu pendek + tangki kaca biru bercahaya + ikan hidup berenang!
+            drawIsoBox(ctx, {
+              gx: pos.gx - 0.46,
+              gy: pos.gy - 0.35,
+              gz: 0,
+              dw: 0.92,
+              dd: 0.7,
+              dh: 9,
+              topColor: '#8d5b3c',
+              leftColor: '#6b432b',
+              rightColor: '#4f301e',
+              shadowAlpha: 0.2,
+            });
+            drawIsoBox(ctx, {
+              gx: pos.gx - 0.42,
+              gy: pos.gy - 0.32,
+              gz: 9,
+              dw: 0.84,
+              dd: 0.64,
+              dh: 11,
+              topColor: 'rgba(186, 230, 253, 0.55)',
+              leftColor: 'rgba(56, 189, 248, 0.45)',
+              rightColor: 'rgba(14, 165, 233, 0.4)',
+              outlineColor: '#7dd3fc',
+            });
+            // Ikan pixel berenang pelan di dalam kaca akuarium (maks 3 ikan!)
+            fishList.slice(0, 3).forEach((f, idx) => {
+              const phase = timeSec * (1.2 + idx * 0.35) + idx * 2.1;
+              const fx = pos.gx + Math.sin(phase) * 0.24;
+              const fy = pos.gy + Math.cos(phase * 0.7) * 0.14;
+              const fz = 12.5 + idx * 2.3 + Math.sin(phase * 2) * 0.8;
+              const pt = gridToIso(fx, fy, fz);
+              ctx.fillStyle = f.catchId === 'ikan_mas' ? '#facc15' : f.catchId === 'udang' ? '#fb7185' : '#e2e8f0';
+              ctx.fillRect(Math.round(pt.x) - 2, Math.round(pt.y) - 1, 4, 2);
+              ctx.fillStyle = '#0f172a';
+              ctx.fillRect(Math.round(pt.x) + (Math.cos(phase) >= 0 ? 1 : -2), Math.round(pt.y) - 1, 1, 1);
+            });
+            // Gelembung udara tipis naik di sudut akuarium
+            const bubZ = 10 + ((timeSec * 6) % 9);
+            const bp = gridToIso(pos.gx - 0.22, pos.gy - 0.15, bubZ);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.fillRect(Math.round(bp.x), Math.round(bp.y), 1, 1);
+          });
+          continue;
+        }
+
+        // Dekorasi Sudut (monstera, gramofon, plush_kucing, & 4 boneka langka Mesin Capit!)
+        push(`dec_${sid}_${anchorKey}`, { minX: pos.gx - 0.34, maxX: pos.gx + 0.34, minY: pos.gy - 0.34, maxY: pos.gy + 0.34 }, (ctx) => {
+          if (decorId === 'monstera') {
+            drawIsoBox(ctx, { gx: pos.gx - 0.24, gy: pos.gy - 0.24, gz: 0, dw: 0.48, dd: 0.48, dh: 6, topColor: '#d97706', leftColor: '#b45309', rightColor: '#78350f', shadowAlpha: 0.18 });
+            drawIsoPrism(ctx, { baseGrid: makeGridOctagon(pos.gx, pos.gy, 0.34), topGrid: makeGridOctagon(pos.gx, pos.gy, 0.18), gz: 6, dh: 10, topColor: '#4ade80', leftColor: '#22c55e', rightColor: '#15803d' });
+          } else if (decorId === 'gramofon') {
+            drawIsoBox(ctx, { gx: pos.gx - 0.28, gy: pos.gy - 0.28, gz: 0, dw: 0.56, dd: 0.56, dh: 9, topColor: '#92400e', leftColor: '#78350f', rightColor: '#451a03', shadowAlpha: 0.18 });
+            drawIsoPrism(ctx, { baseGrid: makeGridOctagon(pos.gx, pos.gy, 0.22), topGrid: makeGridOctagon(pos.gx + 0.08, pos.gy - 0.08, 0.3), gz: 9, dh: 7, topColor: '#fef08a', leftColor: '#f59e0b', rightColor: '#b45309' });
+          } else if (decorId === 'plush_kucing') {
+            const pt = gridToIso(pos.gx, pos.gy, 0);
+            const x = Math.round(pt.x);
+            const y = Math.round(pt.y);
+            ctx.fillStyle = ISO_OUTLINE;
+            ctx.fillRect(x - 6, y - 11, 12, 11);
+            ctx.fillStyle = '#fb923c';
+            ctx.fillRect(x - 5, y - 10, 10, 9);
+            ctx.fillRect(x - 5, y - 12, 3, 2);
+            ctx.fillRect(x + 2, y - 12, 3, 2);
+            ctx.fillStyle = '#fffbeb';
+            ctx.fillRect(x - 3, y - 5, 6, 4);
+            ctx.fillStyle = '#1e1b2e';
+            ctx.fillRect(x - 3, y - 8, 1, 2);
+            ctx.fillRect(x + 2, y - 8, 1, 2);
+          } else {
+            // Boneka langka Mesin Capit (plush_bebek / plush_dino / plush_panda / plush_alien) di atas alas kayu!
+            drawIsoBox(ctx, { gx: pos.gx - 0.26, gy: pos.gy - 0.26, gz: 0, dw: 0.52, dd: 0.52, dh: 4, topColor: '#d4a373', leftColor: '#a66e46', rightColor: '#7a4d2f', shadowAlpha: 0.16 });
+            const pt = gridToIso(pos.gx, pos.gy, 5);
+            const sprite = getItemSpriteCanvas(decorId as 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien');
+            ctx.drawImage(sprite, Math.round(pt.x - 7), Math.round(pt.y - 13), 14, 14);
+          }
+        });
+      }
+    }
   }
 
   // --- 7. OUTDOOR KIRI: KEBUN BERSAMA, KANDANG AYAM, & PAPAN REKOR MANCING ---
@@ -2765,7 +2977,8 @@ export function renderApartmentWorldFrame(
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
   nowMs: number,
-  social: SocialWorldState | null = null
+  social: SocialWorldState | null = null,
+  economy: EconomyWorldState | null = null
 ): void {
   const atlas = getTileAtlas();
   const timeSec = nowMs / 1000;
@@ -3020,6 +3233,38 @@ export function renderApartmentWorldFrame(
     strokeCrispPolygon(ctx, padPoly, '#38bdf8');
   }
 
+  // Karpet Bintang Custom (Layer 1) di 8 Kamar Pribadi!
+  if (economy?.roomDecor) {
+    for (const slotMeta of SLOT_LIST) {
+      if (economy.roomDecor[slotMeta.id]?.rug !== 'karpet_bintang') continue;
+      const rPos = ROOM_DECOR_ANCHORS[slotMeta.id].rug;
+      const rPoly = [
+        gridToIso(rPos.gx - 0.95, rPos.gy - 0.7),
+        gridToIso(rPos.gx + 0.95, rPos.gy - 0.7),
+        gridToIso(rPos.gx + 0.95, rPos.gy + 0.7),
+        gridToIso(rPos.gx - 0.95, rPos.gy + 0.7),
+      ];
+      fillCrispPolygon(ctx, rPoly, '#312e81');
+      strokeCrispPolygon(ctx, rPoly, '#fde047');
+      const sp = gridToIso(rPos.gx, rPos.gy, 0.3);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(Math.round(sp.x) - 1, Math.round(sp.y) - 3, 3, 7);
+      ctx.fillRect(Math.round(sp.x) - 3, Math.round(sp.y) - 1, 7, 3);
+    }
+  }
+
+  // Glowing Portal Pad Gerbang Depan Selatan -> Jalan Kompleks & Kafe
+  const sPad = APARTMENT_PORTALS.streetGate.portalPad;
+  const sPulse = 0.22 + (Math.sin(timeSec * 3.2) + 1) * 0.1;
+  const sPadPoly = [
+    gridToIso(sPad.minX, sPad.minY, 0.2),
+    gridToIso(sPad.maxX, sPad.minY, 0.2),
+    gridToIso(sPad.maxX, sPad.maxY, 0.2),
+    gridToIso(sPad.minX, sPad.maxY, 0.2),
+  ];
+  fillCrispPolygon(ctx, sPadPoly, `rgba(251, 146, 60, ${sPulse.toFixed(2)})`);
+  strokeCrispPolygon(ctx, sPadPoly, '#fb923c');
+
   if (highlightBox) {
     const b = highlightBox.box;
     const poly = [
@@ -3110,6 +3355,7 @@ export function renderApartmentWorldFrame(
     bgmPlaying,
     coLiving,
     social,
+    economy,
     stoveActive,
     activeShowerIds,
     nowMs
@@ -3244,14 +3490,29 @@ export function renderApartmentWorldFrame(
           c.restore();
         }
 
-        const renderState = sleeping ? 'sleep' : swimming ? 'swim' : p.state;
+        const onScoot = Boolean(p.onScooter && !sleeping && !swimming && !isSeated);
+        const renderState = sleeping ? 'sleep' : swimming ? 'swim' : onScoot ? 'idle' : p.state;
         const frameSpeed =
           renderState === 'walk' ? 8 : renderState === 'sleep' ? 1.5 : renderState === 'idle' ? 2.5 : 3.2;
         const animFrame = Math.floor(p.animTime * frameSpeed);
         const sprite = spriteProvider.getFrame(p.avatar, renderState, p.direction, animFrame);
 
+        if (onScoot) {
+          const sMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+          drawPixelScooter(
+            c,
+            sx + pokeShakeX,
+            sy - jumpZ,
+            p.direction,
+            sMeta.color,
+            p.state === 'walk',
+            timeSec
+          );
+        }
+
         const drawX = sx - SPRITE_WIDTH / 2 + pokeShakeX;
-        const drawY = sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : 3) + speakBounce - jumpZ;
+        const drawY =
+          sy - SPRITE_HEIGHT + (swimming ? 6 : sleeping ? 9 : onScoot ? -1 : 3) + speakBounce - jumpZ;
         c.drawImage(sprite, drawX, drawY);
 
         // Gambar wujud sprite pixel 16x16 asli item yang dipegang di tangan karakter!
@@ -3302,6 +3563,12 @@ export function renderApartmentWorldFrame(
     ctx.ellipse(sx, sy + 2, r2, r2 * 0.45, 0, 0, Math.PI);
     ctx.stroke();
     ctx.restore();
+
+    // Reward Lv. 3+: Pelampung Bebek / Donat otomatis muncul saat berenang!
+    if ((p.level ?? 1) >= 3) {
+      const isDonut = p.avatar.slot === 'ilkom_3' || p.avatar.slot === 'farmasi' || p.avatar.slot === 'bahasa_inggris';
+      drawSwimFloatie(ctx, sx, sy, isDonut ? 'donut' : 'duck');
+    }
   }
 
   // Joran Pancing 4-Sisi Dinamis -> Pelampung selalu mendarat tepat di air kolam ikan di depan pemain!
@@ -3490,10 +3757,27 @@ export function renderApartmentWorldFrame(
     { gx: 5.8, gy: 16.4, gz: 18, cutoutRadius: 40, cutoutStrength: 0.72, glowRadius: 36, glowRgb: [45, 212, 191], glowAlpha: 0.19 * boost },
     { gx: 5.76, gy: 10.64, gz: 16, cutoutRadius: 34, cutoutStrength: 0.62, glowRadius: 32, glowRgb: [134, 239, 172], glowAlpha: 0.14 * boost },
     { gx: 40.12, gy: 15.55, gz: 26, cutoutRadius: 56, cutoutStrength: 0.85, glowRadius: 50, glowRgb: [255, 210, 138], glowAlpha: 0.18 * boost },
-    // Cahaya lembut Lift Rooftop & Bingkai Foto Ruang Tengah
+    // Cahaya lembut Lift Rooftop, Bingkai Foto Ruang Tengah, & Gerbang Depan Jalan Kafe
     { gx: 23.0, gy: 10.6, gz: 22, cutoutRadius: 52, cutoutStrength: 0.72, glowRadius: 46, glowRgb: [56, 189, 248], glowAlpha: 0.16 * boost },
-    { gx: 34.4, gy: 15.0, gz: 18, cutoutRadius: 44, cutoutStrength: 0.65, glowRadius: 38, glowRgb: [255, 224, 168], glowAlpha: 0.14 * boost }
+    { gx: 34.4, gy: 15.0, gz: 18, cutoutRadius: 44, cutoutStrength: 0.65, glowRadius: 38, glowRgb: [255, 224, 168], glowAlpha: 0.14 * boost },
+    { gx: 24.3, gy: 42.2, gz: 22, cutoutRadius: 72, cutoutStrength: 0.78, glowRadius: 62, glowRgb: [251, 146, 60], glowAlpha: 0.16 * boost }
   );
+
+  // Cahaya Akuarium Mini (biru) & Lampu Neon Estetik (pink-cyan) yang dipasang di 8 kamar
+  if (economy?.roomDecor) {
+    for (const sm of SLOT_LIST) {
+      const dec = economy.roomDecor[sm.id];
+      if (!dec) continue;
+      if (dec.aquarium === 'akuarium') {
+        const ap = ROOM_DECOR_ANCHORS[sm.id].aquarium;
+        lights.push({ gx: ap.gx, gy: ap.gy, gz: 14, cutoutRadius: 46, cutoutStrength: 0.72, glowRadius: 40, glowRgb: [56, 189, 248], glowAlpha: 0.18 * boost });
+      }
+      if (dec.wall === 'lampu_neon') {
+        const wp = ROOM_DECOR_ANCHORS[sm.id].wall;
+        lights.push({ gx: wp.gx, gy: wp.gy, gz: 26, cutoutRadius: 50, cutoutStrength: 0.74, glowRadius: 44, glowRgb: [244, 114, 182], glowAlpha: 0.18 * boost });
+      }
+    }
+  }
 
   if (stoveActive) {
     lights.push({ gx: 18.0, gy: 20.6, gz: 14, cutoutRadius: 56, cutoutStrength: 0.85, glowRadius: 50, glowRgb: [255, 160, 68], glowAlpha: 0.2 });

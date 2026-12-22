@@ -12,6 +12,24 @@ const AVATAR_KEY = 'chibi_tongkrongan_avatar_v3';
 const PROFILE_KEY = 'chibi_tongkrongan_local_profile_v1';
 const TOUCH_MODE_KEY = 'chibi_tongkrongan_touch_mode_v1';
 const AUDIO_SETTINGS_KEY = 'chibi_tongkrongan_audio_v1';
+const SPARKLE_TRAIL_KEY = 'chibi_tongkrongan_sparkle_trail_v1';
+
+export function loadSparkleTrailEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(SPARKLE_TRAIL_KEY);
+    return raw === '0' ? false : true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveSparkleTrailEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(SPARKLE_TRAIL_KEY, enabled ? '1' : '0');
+  } catch {
+    // Abaikan
+  }
+}
 
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   muted: false,

@@ -19,8 +19,10 @@ interface AvatarCustomizerProps {
   avatar: AvatarConfig;
   occupiedSlots: OccupiedSlotsMap;
   selfId: string | null;
+  selfLevel?: number;
   slotError?: string | null;
   onChange: (next: AvatarConfig) => void;
+  onOpenLevelRewards?: () => void;
   onClose: () => void;
 }
 
@@ -35,8 +37,10 @@ export function AvatarCustomizer({
   avatar,
   occupiedSlots,
   selfId,
+  selfLevel,
   slotError,
   onChange,
+  onOpenLevelRewards,
   onClose,
 }: AvatarCustomizerProps) {
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -97,9 +101,20 @@ export function AvatarCustomizer({
       maxWidth={680}
       onClose={onClose}
       footer={
-        <button type="button" className="ui-btn ui-btn-primary full-width" onClick={onClose}>
-          ✓ Selesai &amp; Simpan
-        </button>
+        <>
+          {onOpenLevelRewards && (
+            <button
+              type="button"
+              className="ui-btn ui-btn-secondary compact"
+              onClick={onOpenLevelRewards}
+            >
+              🏆 Reward Level{typeof selfLevel === 'number' ? ` (Lv.${selfLevel})` : ''}
+            </button>
+          )}
+          <button type="button" className="ui-btn ui-btn-primary" onClick={onClose}>
+            ✓ Selesai &amp; Simpan
+          </button>
+        </>
       }
     >
       <div className="split-two-col">

@@ -22,6 +22,15 @@ import { LocalLoginScreen } from './components/LocalLoginScreen';
 import type { JoystickVector } from './components/MobileTouchControls';
 import { ModalShell } from './components/ModalShell';
 import {
+  AquariumModal,
+  ClawMachineModal,
+  DecorShopModal,
+  LevelRewardsModal,
+  MinimarketModal,
+  RoomDecorModal,
+  ShippingBinModal,
+} from './components/StreetEconomyModals';
+import {
   BbqModal,
   FramedPhotoModal,
   MadingModal,
@@ -52,8 +61,11 @@ import {
   type AdminKickedEvent,
   type CatPettedEvent,
   type CatsUpdatedEvent,
+  type ClawResultEvent,
+  type ClawStartedEvent,
   type CoLivingUpdatedEvent,
   type CoopFedEvent,
+  type EconomyUpdatedEvent,
   type FishCaughtEvent,
   type HangoutSocket,
   type InventoryFullEvent,
@@ -91,10 +103,12 @@ import {
   loadAudioSettings,
   loadLocalProfile,
   loadSavedAvatar,
+  loadSparkleTrailEnabled,
   loadTouchControlsMode,
   saveAudioSettings,
   saveAvatar,
   saveLocalProfile,
+  saveSparkleTrailEnabled,
   saveTouchControlsMode,
 } from './services/storage';
 import type {
@@ -110,11 +124,15 @@ import type {
   ChatBubble,
   CoLivingState,
   CropId,
+  DecorAnchorId,
+  DecorItemId,
   Direction,
+  EconomyWorldState,
   FloatingEmote,
   FloatingWorldText,
   GameClockState,
   GiftedStatus,
+  GroceryIngredientId,
   HudToast,
   InventoryItem,
   ItemId,
@@ -123,10 +141,12 @@ import type {
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
+  RarePlushieId,
   RecipeId,
   RpsActiveMatch,
   RpsChallengeInvite,
   RpsChoice,
+  ShopDecorId,
   SleepVoteState,
   SlotId,
   SocialActionKind,
@@ -233,6 +253,19 @@ export default function App() {
   const [cats, setCats] = useState<CatState[]>([]);
   const [coLiving, setCoLiving] = useState<CoLivingState | null>(null);
   const [socialWorld, setSocialWorld] = useState<SocialWorldState | null>(null);
+  const [economy, setEconomy] = useState<EconomyWorldState | null>(null);
+  const [onScooter, setOnScooter] = useState<boolean>(false);
+  const [sparkleTrailEnabled, setSparkleTrailEnabled] = useState<boolean>(() =>
+    loadSparkleTrailEnabled()
+  );
+  const [aquariumOwnerSlot, setAquariumOwnerSlot] = useState<SlotId>('ilkom_1');
+  const [clawSessionId, setClawSessionId] = useState<string | null>(null);
+  const [clawResult, setClawResult] = useState<{
+    success: boolean;
+    prizeId?: RarePlushieId;
+    prizeName?: string;
+    icon?: string;
+  } | null>(null);
   const [zoneTransitioning, setZoneTransitioning] = useState(false);
   const [photoTaking, setPhotoTaking] = useState(false);
   const [photoFlash, setPhotoFlash] = useState(false);
@@ -301,6 +334,11 @@ export default function App() {
     gx: number;
     gy: number;
   } | null>(null);
+  const [navigateStreetCommand, setNavigateStreetCommand] = useState<{
+    id: number;
+    gx: number;
+    gy: number;
+  } | null>(null);
 
   const joystickVectorRef = useRef<JoystickVector>({ sx: 0, sy: 0 });
   const capturePhotoRef = useRef<(() => { fullPng: string; thumbJpeg: string } | null) | null>(null);
@@ -321,7 +359,17 @@ export default function App() {
     [players, selfId]
   );
   const selfZoneId: WorldZoneId = selfPlayer?.zoneId ?? 'apartment';
+  const selfSlot: SlotId = selfPlayer?.avatar.slot ?? avatar.slot;
+  const selfCoins: number = economy?.coins?.[selfSlot] ?? selfPlayer?.coins ?? 100;
   const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
+  const canUseScooter =
+    selfLevel >= 2 &&
+    (selfZoneId === 'street' ||
+      (selfZoneId === 'apartment' &&
+        (!currentZoneId || !MAP_ZONES[currentZoneId]?.isIndoor) &&
+        currentState !== 'swim' &&
+        currentState !== 'sleep' &&
+        !selfPlayer?.seatId));
   const nearDiningTable =
     selfPlayer && selfZoneId === 'apartment'
       ? isNearDiningTable(selfPlayer.x, selfPlayer.y)
@@ -581,6 +629,7 @@ export default function App() {
       if (Array.isArray(data.cats)) setCats(data.cats);
       if (data.coLiving) setCoLiving(data.coLiving);
       if (data.social) setSocialWorld(data.social);
+      if (data.economy) setEconomy(data.economy);
       if (Array.isArray(data.inventory)) setInventory(data.inventory);
       if (data.clock) setGameClock(data.clock);
       if (data.sleepVote) setSleepVote(data.sleepVote);
@@ -739,6 +788,8 @@ export default function App() {
                 sleepBedId: data.sleepBedId ?? null,
                 seatId: data.seatId ?? null,
                 fishingBobber: data.fishingBobber ?? null,
+                onScooter: Boolean(data.onScooter),
+                sparkleTrail: Boolean(data.sparkleTrail),
               }
             : p
         )
@@ -760,6 +811,7 @@ export default function App() {
                 avatar: data.avatar,
                 level: data.level ?? p.level,
                 exp: data.exp ?? p.exp,
+                coins: data.coins ?? p.coins,
               }
             : p
         )
@@ -938,11 +990,13 @@ export default function App() {
                 sleepBedId: null,
                 seatId: null,
                 fishingBobber: null,
+                onScooter: false,
               }
             : p
         )
       );
       if (data.playerId === socket.id) {
+        setOnScooter(false);
         const nextNonce = Date.now() + Math.random();
         setTeleportTarget({ nonce: nextNonce, x: data.x, y: data.y, direction: data.direction });
         setTeleportNonce(nextNonce);
@@ -958,6 +1012,28 @@ export default function App() {
     socket.on('social:updated', (data: SocialUpdatedEvent) => {
       if (data.social) setSocialWorld(data.social);
       if (data.notice) pushToast(data.notice);
+    });
+
+    socket.on('economy:updated', (data: EconomyUpdatedEvent) => {
+      if (data.economy) setEconomy(data.economy);
+      if (data.notice) pushToast(data.notice);
+    });
+
+    socket.on('claw:started', (data: ClawStartedEvent) => {
+      if (data?.sessionId) {
+        setClawResult(null);
+        setClawSessionId(data.sessionId);
+      }
+    });
+
+    socket.on('claw:result', (data: ClawResultEvent) => {
+      setClawSessionId(null);
+      setClawResult({
+        success: Boolean(data.success),
+        prizeId: data.prizeId,
+        prizeName: data.prizeName,
+        icon: data.icon,
+      });
     });
 
     socket.on('whiteboard:updated', (data: WhiteboardUpdatedEvent) => {
@@ -1218,7 +1294,9 @@ export default function App() {
       state: CharacterState,
       sleepBedId?: SlotId | null,
       seatId?: string | null,
-      fishingBobber?: { gx: number; gy: number } | null
+      fishingBobber?: { gx: number; gy: number } | null,
+      scooterFlag?: boolean,
+      sparkleFlag?: boolean
     ) => {
       const myId = socketRef.current?.id;
       if (socketRef.current?.connected) {
@@ -1230,13 +1308,26 @@ export default function App() {
           sleepBedId,
           seatId,
           fishingBobber,
+          onScooter: scooterFlag,
+          sparkleTrail: sparkleFlag,
         });
       }
       if (myId) {
         setPlayers((prev) =>
           prev.map((p) =>
             p.id === myId
-              ? { ...p, x: gx, y: gy, direction, state, sleepBedId, seatId, fishingBobber }
+              ? {
+                  ...p,
+                  x: gx,
+                  y: gy,
+                  direction,
+                  state,
+                  sleepBedId,
+                  seatId,
+                  fishingBobber,
+                  onScooter: scooterFlag,
+                  sparkleTrail: sparkleFlag,
+                }
               : p
           )
         );
@@ -1357,6 +1448,104 @@ export default function App() {
   const handleNavigateRooftopSpot = useCallback((gx: number, gy: number) => {
     setNavigateRooftopCommand({ id: Date.now(), gx, gy });
   }, []);
+
+  const handleNavigateStreetSpot = useCallback((gx: number, gy: number) => {
+    setNavigateStreetCommand({ id: Date.now(), gx, gy });
+  }, []);
+
+  const handleToggleScooter = useCallback(() => {
+    if (!canUseScooter) {
+      if (selfLevel < 2) {
+        pushToast('🛵 Skuter Pixel terbuka otomatis di Level 2!');
+      } else {
+        pushToast('🛵 Skuter hanya bisa dipakai di area outdoor (Halaman / Jalan Kompleks)!');
+      }
+      return;
+    }
+    setOnScooter((prev) => {
+      const next = !prev;
+      soundManager.playScooterToggle(next);
+      return next;
+    });
+  }, [canUseScooter, selfLevel, pushToast]);
+
+  const handleAutoDismountScooter = useCallback(() => {
+    setOnScooter(false);
+  }, []);
+
+  const handleToggleSparkleTrail = useCallback(() => {
+    setSparkleTrailEnabled((prev) => {
+      const next = !prev;
+      saveSparkleTrailEnabled(next);
+      return next;
+    });
+  }, []);
+
+  // Handlers Ekonomi Koin, Shipping Bin, Toko Dekor, Hias Kamar, Akuarium, Minimarket, & Claw Machine
+  const handleOpenShippingBin = useCallback(() => openOverlay('shippingBin'), [openOverlay]);
+  const handleOpenDecorShop = useCallback(() => openOverlay('decorShop'), [openOverlay]);
+  const handleOpenRoomDecor = useCallback(() => openOverlay('roomDecor'), [openOverlay]);
+  const handleOpenAquarium = useCallback(
+    (ownerSlot: SlotId) => {
+      setAquariumOwnerSlot(ownerSlot);
+      openOverlay('aquarium');
+    },
+    [openOverlay]
+  );
+  const handleOpenMinimarket = useCallback(() => openOverlay('minimarket'), [openOverlay]);
+  const handleOpenClawMachine = useCallback(() => {
+    setClawResult(null);
+    openOverlay('clawMachine');
+  }, [openOverlay]);
+  const handleOpenLevelRewards = useCallback(() => openOverlay('levelRewards'), [openOverlay]);
+
+  const handleSellItem = useCallback((itemId: ItemId, qty: number, all = false) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('shop:sell', { itemId, qty, all });
+  }, []);
+
+  const handleSellAllProduce = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('shop:sell_all_produce', {});
+  }, []);
+
+  const handleBuyDecor = useCallback((decorId: ShopDecorId) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('shop:buy_decor', { decorId });
+  }, []);
+
+  const handleSetRoomDecor = useCallback((anchorId: DecorAnchorId, decorId: DecorItemId | null) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('room:set_decor', { anchorId, decorId });
+  }, []);
+
+  const handleAddAquariumFish = useCallback((fishItemId: 'ikan_nila' | 'ikan_mas' | 'udang') => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('aquarium:add_fish', { fishItemId });
+  }, []);
+
+  const handleRemoveAquariumFish = useCallback((fishUid: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('aquarium:remove_fish', { fishUid });
+  }, []);
+
+  const handleBuyGrocery = useCallback((itemId: GroceryIngredientId, qty = 1) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('shop:buy_grocery', { itemId, qty });
+  }, []);
+
+  const handleStartClaw = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('claw:start', {});
+  }, []);
+
+  const handleGrabClaw = useCallback(
+    (sessionId: string, success: boolean, prizeId?: RarePlushieId) => {
+      if (!socketRef.current?.connected) return;
+      socketRef.current.emit('claw:grab', { sessionId, success, prizeId });
+    },
+    []
+  );
 
   // Multi-Zona Fast Travel & "⚡ Samperin" dengan transisi fade halus 250ms + SFX pintu/lift
   const runZoneFadeTravel = useCallback(
@@ -1750,7 +1939,10 @@ export default function App() {
         cats={cats}
         coLiving={coLiving}
         social={socialWorld}
+        economy={economy}
         selfZoneId={selfZoneId}
+        onScooter={onScooter}
+        sparkleTrailEnabled={sparkleTrailEnabled}
         inventory={inventory}
         selfId={selfId}
         isAdmin={isAdmin}
@@ -1775,6 +1967,7 @@ export default function App() {
         quickModeCommand={quickModeCommand}
         navigateZoneCommand={navigateZoneCommand}
         navigateRooftopCommand={navigateRooftopCommand}
+        navigateStreetCommand={navigateStreetCommand}
         cookingAnimTrigger={cookingAnimTrigger}
         lastJumpEvent={lastJumpEvent}
         lastSocialEvent={lastSocialEvent}
@@ -1790,6 +1983,8 @@ export default function App() {
         onOpenOverlay={openOverlay}
         onCloseOverlay={closeOverlay}
         onLocalMove={handleLocalMove}
+        onAutoDismountScooter={handleAutoDismountScooter}
+        onToggleScooterHotkey={handleToggleScooter}
         onLocalStateChange={handleLocalStateChange}
         onLocalJump={handleLocalJump}
         onTriggerInteract={handleTriggerInteract}
@@ -1819,6 +2014,12 @@ export default function App() {
         onOpenMading={handleOpenMading}
         onOpenWheel={handleOpenWheel}
         onOpenPhotoFrame={handleOpenPhotoFrame}
+        onOpenShippingBin={handleOpenShippingBin}
+        onOpenDecorShop={handleOpenDecorShop}
+        onOpenRoomDecor={handleOpenRoomDecor}
+        onOpenAquarium={handleOpenAquarium}
+        onOpenMinimarket={handleOpenMinimarket}
+        onOpenClawMachine={handleOpenClawMachine}
       />
 
       {/* ARSITEKTUR HUD 6 ZONA (Full-Viewport Flex/Grid, Zero Overlap!) */}
@@ -1828,11 +2029,14 @@ export default function App() {
         players={players}
         selfId={selfId}
         selfZoneId={selfZoneId}
-        selfSlot={selfPlayer?.avatar.slot ?? avatar.slot}
+        selfSlot={selfSlot}
         selfLevel={selfLevel}
         selfExp={selfExp}
+        selfCoins={selfCoins}
         selfHunger={selfHunger}
         selfHygiene={selfHygiene}
+        onScooter={onScooter}
+        canUseScooter={canUseScooter}
         currentState={currentState}
         isSeated={Boolean(selfPlayer?.seatId)}
         canJump={currentState !== 'sleep'}
@@ -1872,10 +2076,12 @@ export default function App() {
         onToggleDesktopMinimap={() => setDesktopMinimapOpen((p) => !p)}
         onNavigateZone={handleNavigateZone}
         onNavigateRooftopSpot={handleNavigateRooftopSpot}
+        onNavigateStreetSpot={handleNavigateStreetSpot}
         onTravelZone={handleTravelZone}
         onSamperinPlayer={handleSamperinPlayer}
         onRespondRps={handleRespondRps}
         onTakePhoto={handleTakePhoto}
+        onToggleScooter={handleToggleScooter}
         onToggleMute={() => handleChangeAudioSettings({ muted: !audioSettings.muted })}
         onToggleZoom={handleToggleZoom}
         onToggleSimMic={handleToggleSimMic}
@@ -1918,6 +2124,7 @@ export default function App() {
         <CookingModal
           inventory={inventory}
           fridge={coLiving.fridge}
+          selfLevel={selfLevel}
           onStartCookingAnim={() => setCookingAnimTrigger({ nonce: Date.now(), active: true })}
           onCancelCookingAnim={() => setCookingAnimTrigger({ nonce: Date.now(), active: false })}
           onFinishCook={handleFinishCook}
@@ -1970,8 +2177,10 @@ export default function App() {
           avatar={avatar}
           occupiedSlots={occupiedSlots}
           selfId={selfId}
+          selfLevel={selfLevel}
           slotError={slotError}
           onChange={handleAvatarChange}
+          onOpenLevelRewards={handleOpenLevelRewards}
           onClose={closeOverlay}
         />
       )}
@@ -1989,11 +2198,15 @@ export default function App() {
           timeOverride={timeOverride}
           weather={weather}
           zoomMode={zoomMode}
+          selfLevel={selfLevel}
+          sparkleTrailEnabled={sparkleTrailEnabled}
           onChangeTouchControlsMode={handleChangeTouchControlsMode}
           onChangeAudioSettings={handleChangeAudioSettings}
           onChangeTimeOverride={setTimeOverride}
           onToggleWeather={handleToggleWeather}
           onToggleZoom={handleToggleZoom}
+          onToggleSparkleTrail={handleToggleSparkleTrail}
+          onOpenLevelRewards={handleOpenLevelRewards}
           onLeaveRoom={session.runMode === 'local' ? () => setSession(null) : undefined}
           onClose={closeOverlay}
         />
@@ -2016,6 +2229,7 @@ export default function App() {
           currentZoneId={currentZoneId}
           onNavigateZone={handleNavigateZone}
           onNavigateRooftopSpot={handleNavigateRooftopSpot}
+          onNavigateStreetSpot={handleNavigateStreetSpot}
           onTravelZone={handleTravelZone}
           onSamperinPlayer={handleSamperinPlayer}
           onClose={closeOverlay}
@@ -2102,6 +2316,83 @@ export default function App() {
             setRpsMatch(null);
             closeOverlay();
           }}
+        />
+      )}
+
+      {/* MODAL EKONOMI KOIN, JALAN KOMPLEKS, HIAS KAMAR, AKUARIUM, MESIN CAPIT, & REWARD LEVEL */}
+      {activeOverlay === 'shippingBin' && (
+        <ShippingBinModal
+          inventory={inventory}
+          coins={selfCoins}
+          onSellItem={handleSellItem}
+          onSellAllProduce={handleSellAllProduce}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'decorShop' && (
+        <DecorShopModal
+          coins={selfCoins}
+          ownedDecor={economy?.ownedDecor?.[selfSlot] ?? []}
+          onBuyDecor={handleBuyDecor}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'roomDecor' && economy && (
+        <RoomDecorModal
+          slotId={selfSlot}
+          economy={economy}
+          inventory={inventory}
+          onSetDecor={handleSetRoomDecor}
+          onOpenAquarium={() => handleOpenAquarium(selfSlot)}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'aquarium' && (
+        <AquariumModal
+          ownerSlot={aquariumOwnerSlot}
+          isOwner={aquariumOwnerSlot === selfSlot}
+          fishes={economy?.aquariums?.[aquariumOwnerSlot] ?? []}
+          inventory={inventory}
+          onAddFish={handleAddAquariumFish}
+          onRemoveFish={handleRemoveAquariumFish}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'minimarket' && (
+        <MinimarketModal
+          coins={selfCoins}
+          inventory={inventory}
+          onBuyGrocery={handleBuyGrocery}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'clawMachine' && (
+        <ClawMachineModal
+          coins={selfCoins}
+          sessionId={clawSessionId}
+          lastResult={clawResult}
+          onStartClaw={handleStartClaw}
+          onGrabClaw={handleGrabClaw}
+          onClose={() => {
+            setClawSessionId(null);
+            closeOverlay();
+          }}
+        />
+      )}
+
+      {activeOverlay === 'levelRewards' && (
+        <LevelRewardsModal
+          level={selfLevel}
+          exp={selfExp}
+          coins={selfCoins}
+          sparkleTrailEnabled={sparkleTrailEnabled}
+          onToggleSparkleTrail={handleToggleSparkleTrail}
+          onClose={closeOverlay}
         />
       )}
 

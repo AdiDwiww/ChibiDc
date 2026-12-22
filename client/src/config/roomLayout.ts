@@ -3,8 +3,11 @@ import type {
   BedSpot,
   ClickableSpot,
   CropId,
+  DecorAnchorId,
+  DecorItemId,
   Direction,
   GridBox,
+  GroceryIngredientId,
   HairStyle,
   HeadAccessory,
   IngredientId,
@@ -19,6 +22,7 @@ import type {
   QuickMode,
   RecipeId,
   RoomStation,
+  ShopDecorId,
   SlotId,
   SlotMeta,
   WallSegment,
@@ -95,11 +99,11 @@ export const WORLD_ZONES: WorldZoneInfo[] = [
   },
   {
     id: 'street',
-    name: 'Jalanan Kompleks',
+    name: 'Jalan Kompleks & Kafe',
     icon: '🛣️',
-    desc: 'Kafe malam, minimarket & tempat nongkrong (Segera Hadir)',
-    color: '#94a3b8',
-    playable: false,
+    desc: 'Kafe Toko Dekorasi, Minimarket 24 Jam, Mesin Capit & Taman Kota',
+    color: '#fb923c',
+    playable: true,
   },
   {
     id: 'beach',
@@ -132,7 +136,288 @@ export const APARTMENT_PORTALS = {
     promptAnchor: { gx: 23.0, gy: 10.35, gz: 32 },
     interactRadius: 1.75,
   },
+  streetGate: {
+    // Gerbang Depan Apartemen di tepi selatan halaman outdoor -> Jalan Kompleks & Kafe!
+    footprint: { minX: 22.8, maxX: 25.8, minY: 42.4, maxY: 43.3 } as GridBox,
+    portalPad: { minX: 23.1, maxX: 25.5, minY: 41.35, maxY: 42.25 } as GridBox,
+    interactSpot: { gx: 24.3, gy: 41.0, direction: 'down_right' as Direction },
+    spawnAfterReturn: { gx: 24.3, gy: 40.4, direction: 'up_left' as Direction },
+    promptAnchor: { gx: 24.3, gy: 42.6, gz: 34 },
+    interactRadius: 2.0,
+  },
 };
+
+export const SHIPPING_BIN_PROP = {
+  // Kotak Jual Kayu tepat di samping pagar Kebun & Kandang Ayam
+  footprint: { minX: 15.1, maxX: 16.1, minY: 32.85, maxY: 33.75 } as GridBox,
+  interactSpot: { gx: 15.6, gy: 34.4, direction: 'up_right' as Direction },
+  promptAnchor: { gx: 15.6, gy: 33.3, gz: 22 },
+  interactRadius: 1.95,
+};
+
+export function isInApartmentStreetGatePad(gx: number, gy: number): boolean {
+  const p = APARTMENT_PORTALS.streetGate.portalPad;
+  return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
+}
+
+// =========================================================================
+// EKONOMI KOIN, HARGA JUAL, MINIMARKET 24 JAM, DEKORASI KAMAR, & REWARD LEVEL
+// =========================================================================
+export const ITEM_SELL_PRICES: Partial<Record<ItemId, number>> = {
+  // Hasil Kebun & Ternak
+  tomat: 10,
+  bayam: 9,
+  jagung: 12,
+  stroberi: 15,
+  cabai: 11,
+  telur: 12,
+  // Hasil Kolam Ikan
+  ikan_nila: 24,
+  ikan_mas: 28,
+  udang: 30,
+  sepatu_bot: 1, // 1 koin lucu!
+  // Masakan Matang (nilai jual lebih tinggi!)
+  mie_telur: 28,
+  nasi_goreng: 42,
+  ikan_bakar: 52,
+  sup_ikan: 60,
+  udang_mentega: 56,
+  smoothie_stroberi: 36,
+  jagung_bakar: 26,
+  ramen_spesial: 78,
+  steak_panggang: 84,
+  kue_ulang_tahun: 92,
+  // Boneka Mesin Capit
+  plush_bebek: 35,
+  plush_dino: 35,
+  plush_panda: 35,
+  plush_alien: 45,
+};
+
+export const MINIMARKET_CATALOG: Array<{
+  id: GroceryIngredientId;
+  name: string;
+  icon: string;
+  price: number;
+  desc: string;
+}> = [
+  { id: 'bumbu_ramen', name: 'Bumbu Ramen', icon: '🍜', price: 20, desc: 'Kaldu gurih khas untuk Ramen Spesial (Lv.5)' },
+  { id: 'daging_sapi', name: 'Daging Sapi', icon: '🥩', price: 30, desc: 'Potongan sirloin segar untuk Steak Panggang' },
+  { id: 'tepung_kue', name: 'Tepung Kue', icon: '🌾', price: 22, desc: 'Tepung lembut untuk Kue Ulang Tahun (Lv.5)' },
+  { id: 'es_krim', name: 'Es Krim', icon: '🍦', price: 18, desc: 'Langsung dimakan (+28 Lapar) atau pelengkap kue!' },
+];
+
+export interface DecorCatalogEntry {
+  id: DecorItemId;
+  name: string;
+  icon: string;
+  price: number; // 0 = dari Mesin Capit (Claw Machine)
+  allowedAnchors: DecorAnchorId[];
+  desc: string;
+  fromClaw?: boolean;
+}
+
+export const DECOR_CATALOG: Record<DecorItemId, DecorCatalogEntry> = {
+  plush_kucing: {
+    id: 'plush_kucing',
+    name: 'Plushie Kucing',
+    icon: '🐱',
+    price: 45,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Boneka kucing oranye super empuk untuk sudut kamar',
+  },
+  lampu_neon: {
+    id: 'lampu_neon',
+    name: 'Lampu Neon Estetik',
+    icon: '💡',
+    price: 70,
+    allowedAnchors: ['wall'],
+    desc: 'Lampu neon cyan-ungu menyala terang hangat di dinding kamar',
+  },
+  monstera: {
+    id: 'monstera',
+    name: 'Tanaman Monstera',
+    icon: '🪴',
+    price: 55,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Pot tanaman monstera rimbun bikin kamar makin segar',
+  },
+  karpet_bintang: {
+    id: 'karpet_bintang',
+    name: 'Karpet Bintang',
+    icon: '🌟',
+    price: 65,
+    allowedAnchors: ['rug'],
+    desc: 'Karpet lembut bermotif bintang emas di tengah lantai kamar',
+  },
+  poster_retro: {
+    id: 'poster_retro',
+    name: 'Poster Retro',
+    icon: '🖼️',
+    price: 40,
+    allowedAnchors: ['wall'],
+    desc: 'Poster pixel synthwave klasik untuk dinding belakang kamar',
+  },
+  gramofon: {
+    id: 'gramofon',
+    name: 'Gramofon Mini',
+    icon: '📻',
+    price: 85,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Pemutar piringan hitam kuningan bernuansa klasik hangat',
+  },
+  akuarium: {
+    id: 'akuarium',
+    name: 'Akuarium Mini',
+    icon: '🐠',
+    price: 120,
+    allowedAnchors: ['aquarium'],
+    desc: 'Pelihara maks 3 ikan tangkapanmu yang berenang live + pendaran biru!',
+  },
+  plush_bebek: {
+    id: 'plush_bebek',
+    name: 'Boneka Bebek Langka',
+    icon: '🦆',
+    price: 0,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Hadiah langka dari Mesin Capit Minimarket 24 Jam!',
+    fromClaw: true,
+  },
+  plush_dino: {
+    id: 'plush_dino',
+    name: 'Boneka Dino Langka',
+    icon: '🦖',
+    price: 0,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Hadiah langka dari Mesin Capit Minimarket 24 Jam!',
+    fromClaw: true,
+  },
+  plush_panda: {
+    id: 'plush_panda',
+    name: 'Boneka Panda Langka',
+    icon: '🐼',
+    price: 0,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Hadiah langka dari Mesin Capit Minimarket 24 Jam!',
+    fromClaw: true,
+  },
+  plush_alien: {
+    id: 'plush_alien',
+    name: 'Boneka Alien Langka',
+    icon: '👽',
+    price: 0,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Hadiah super langka dari Mesin Capit Minimarket 24 Jam!',
+    fromClaw: true,
+  },
+};
+
+export const SHOP_DECOR_LIST: DecorCatalogEntry[] = (
+  ['plush_kucing', 'poster_retro', 'monstera', 'karpet_bintang', 'lampu_neon', 'gramofon', 'akuarium'] as ShopDecorId[]
+).map((id) => DECOR_CATALOG[id]);
+
+export const DECOR_ANCHOR_LABELS: Record<DecorAnchorId, { label: string; icon: string }> = {
+  wall: { label: 'Dinding Belakang', icon: '🖼️' },
+  corner_a: { label: 'Sudut Kamar A', icon: '🪴' },
+  corner_b: { label: 'Sudut Kamar B', icon: '🧸' },
+  rug: { label: 'Karpet Tengah', icon: '🌟' },
+  aquarium: { label: 'Slot Akuarium Mini', icon: '🐠' },
+};
+
+// 5 Titik Anchor Dekorasi Tetap di setiap 8 kamar (100% aman dari jalan, pintu, meja, & kasur!)
+export const ROOM_DECOR_ANCHORS: Record<
+  SlotId,
+  Record<DecorAnchorId, { gx: number; gy: number; wallSide?: 'left' | 'right' }>
+> = {
+  ilkom_1: {
+    wall: { gx: 14.55, gy: 5.15, wallSide: 'right' },
+    corner_a: { gx: 11.75, gy: 8.95 },
+    corner_b: { gx: 16.05, gy: 8.95 },
+    rug: { gx: 13.85, gy: 8.15 },
+    aquarium: { gx: 11.75, gy: 7.4 },
+  },
+  ilkom_2: {
+    wall: { gx: 20.55, gy: 5.15, wallSide: 'right' },
+    corner_a: { gx: 17.75, gy: 8.95 },
+    corner_b: { gx: 22.05, gy: 8.95 },
+    rug: { gx: 19.85, gy: 8.15 },
+    aquarium: { gx: 17.75, gy: 7.4 },
+  },
+  ilkom_3: {
+    wall: { gx: 26.55, gy: 5.15, wallSide: 'right' },
+    corner_a: { gx: 23.75, gy: 8.95 },
+    corner_b: { gx: 28.05, gy: 8.95 },
+    rug: { gx: 25.85, gy: 8.15 },
+    aquarium: { gx: 23.75, gy: 7.4 },
+  },
+  kedokteran: {
+    wall: { gx: 32.55, gy: 5.15, wallSide: 'right' },
+    corner_a: { gx: 29.75, gy: 8.95 },
+    corner_b: { gx: 34.05, gy: 8.95 },
+    rug: { gx: 31.85, gy: 8.15 },
+    aquarium: { gx: 29.75, gy: 7.4 },
+  },
+  biologi: {
+    wall: { gx: 8.85, gy: 10.15, wallSide: 'right' },
+    corner_a: { gx: 9.85, gy: 10.8 },
+    corner_b: { gx: 9.85, gy: 14.15 },
+    rug: { gx: 8.65, gy: 12.25 },
+    aquarium: { gx: 7.45, gy: 10.75 },
+  },
+  farmasi: {
+    wall: { gx: 8.85, gy: 15.15, wallSide: 'right' },
+    corner_a: { gx: 9.85, gy: 15.8 },
+    corner_b: { gx: 9.85, gy: 19.15 },
+    rug: { gx: 8.65, gy: 17.25 },
+    aquarium: { gx: 7.45, gy: 15.75 },
+  },
+  geografi: {
+    wall: { gx: 36.15, gy: 10.15, wallSide: 'right' },
+    corner_a: { gx: 35.85, gy: 10.85 },
+    corner_b: { gx: 35.85, gy: 14.15 },
+    rug: { gx: 37.05, gy: 12.55 },
+    aquarium: { gx: 39.75, gy: 12.15 },
+  },
+  bahasa_inggris: {
+    wall: { gx: 35.65, gy: 15.15, wallSide: 'right' },
+    corner_a: { gx: 35.8, gy: 15.9 },
+    corner_b: { gx: 35.85, gy: 19.15 },
+    rug: { gx: 36.9, gy: 18.2 },
+    aquarium: { gx: 39.75, gy: 17.0 },
+  },
+};
+
+export const LEVEL_REWARDS_LIST: Array<{
+  level: number;
+  icon: string;
+  title: string;
+  desc: string;
+}> = [
+  {
+    level: 2,
+    icon: '🛵',
+    title: 'Skuter Pixel Jurusan',
+    desc: 'Tekan [V] atau tombol Skuter di area outdoor untuk melaju +45% lebih cepat!',
+  },
+  {
+    level: 3,
+    icon: '🦆',
+    title: 'Pelampung Bebek / Donat',
+    desc: 'Otomatis muncul saat berenang santai di Kolam Renang Apartemen.',
+  },
+  {
+    level: 5,
+    icon: '🎂',
+    title: 'Resep Ramen Spesial & Kue Ulang Tahun',
+    desc: 'Terbuka di Kompor Dapur (Kue bisa ditaruh di Meja Makan dengan lilin menyala!).',
+  },
+  {
+    level: 8,
+    icon: '✨',
+    title: 'Jejak Kilau Bintang (Sparkle Trail)',
+    desc: 'Partikel bintang lembut mengikuti langkahmu (bisa ON/OFF di Pengaturan).',
+  },
+];
 
 export const LOUNGE_SOCIAL_PROPS = {
   whiteboard: {
@@ -355,6 +640,20 @@ export const ITEM_CATALOG: Record<ItemId, ItemMeta> = {
   udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', category: 'masakan', edible: true, hungerRestore: 52, isCookedDish: true },
   smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', category: 'masakan', edible: true, hungerRestore: 38, isCookedDish: true },
   jagung_bakar: { id: 'jagung_bakar', name: 'Jagung Bakar Mentega', icon: '🌽', category: 'masakan', edible: true, hungerRestore: 36, isCookedDish: true },
+  // 4 Bahan Spesial Minimarket 24 Jam
+  bumbu_ramen: { id: 'bumbu_ramen', name: 'Bumbu Ramen', icon: '🍜', category: 'pokok', isRawMaterial: true },
+  daging_sapi: { id: 'daging_sapi', name: 'Daging Sapi', icon: '🥩', category: 'pokok', isRawMaterial: true },
+  tepung_kue: { id: 'tepung_kue', name: 'Tepung Kue', icon: '🌾', category: 'pokok', isRawMaterial: true },
+  es_krim: { id: 'es_krim', name: 'Es Krim', icon: '🍦', category: 'pokok', edible: true, hungerRestore: 28, isRawMaterial: true },
+  // 3 Masakan Baru (Ramen Spesial Lv.5, Steak Panggang, Kue Ulang Tahun Lv.5)
+  ramen_spesial: { id: 'ramen_spesial', name: 'Ramen Spesial', icon: '🍜', category: 'masakan', edible: true, hungerRestore: 72, isCookedDish: true },
+  steak_panggang: { id: 'steak_panggang', name: 'Steak Panggang', icon: '🥩', category: 'masakan', edible: true, hungerRestore: 76, isCookedDish: true },
+  kue_ulang_tahun: { id: 'kue_ulang_tahun', name: 'Kue Ulang Tahun', icon: '🎂', category: 'masakan', edible: true, hungerRestore: 68, isCookedDish: true },
+  // 4 Boneka Langka Mesin Capit (bisa dipasang di kamar atau diberikan ke teman!)
+  plush_bebek: { id: 'plush_bebek', name: 'Boneka Bebek', icon: '🦆', category: 'boneka' },
+  plush_dino: { id: 'plush_dino', name: 'Boneka Dino', icon: '🦖', category: 'boneka' },
+  plush_panda: { id: 'plush_panda', name: 'Boneka Panda', icon: '🐼', category: 'boneka' },
+  plush_alien: { id: 'plush_alien', name: 'Boneka Alien', icon: '👽', category: 'boneka' },
   // 8 Item Jurusan
   major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾', category: 'jurusan', accentColor: '#38bdf8' },
   major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️', category: 'jurusan', accentColor: '#fb923c' },
@@ -408,6 +707,10 @@ export const INGREDIENT_DEFS: Record<IngredientId, IngredientMeta> = {
   ikan_nila: { id: 'ikan_nila', name: 'Ikan Nila', icon: '🐟', category: 'kolam' },
   ikan_mas: { id: 'ikan_mas', name: 'Ikan Mas', icon: '🐠', category: 'kolam' },
   udang: { id: 'udang', name: 'Udang Segar', icon: '🦐', category: 'kolam' },
+  bumbu_ramen: { id: 'bumbu_ramen', name: 'Bumbu Ramen', icon: '🍜', category: 'pokok' },
+  daging_sapi: { id: 'daging_sapi', name: 'Daging Sapi', icon: '🥩', category: 'pokok' },
+  tepung_kue: { id: 'tepung_kue', name: 'Tepung Kue', icon: '🌾', category: 'pokok' },
+  es_krim: { id: 'es_krim', name: 'Es Krim', icon: '🍦', category: 'pokok' },
 };
 export const INGREDIENT_LIST: IngredientMeta[] = Object.values(INGREDIENT_DEFS);
 
@@ -417,6 +720,7 @@ export interface RecipeDef {
   icon: string;
   hungerRestore: number;
   desc: string;
+  minLevel?: number;
   requiresAnyFish?: boolean;
   ingredients: Partial<Record<IngredientId, number>>;
 }
@@ -479,6 +783,32 @@ export const COOKING_RECIPES: RecipeDef[] = [
     hungerRestore: 36,
     desc: 'Jagung (Panggang di BBQ Rooftop / Kompor)',
     ingredients: { jagung: 1 },
+  },
+  {
+    id: 'steak_panggang',
+    name: 'Steak Panggang',
+    icon: '🥩',
+    hungerRestore: 76,
+    desc: 'Daging Sapi + Cabai',
+    ingredients: { daging_sapi: 1, cabai: 1 },
+  },
+  {
+    id: 'ramen_spesial',
+    name: 'Ramen Spesial',
+    icon: '🍜',
+    hungerRestore: 72,
+    minLevel: 5,
+    desc: 'Mie + Bumbu Ramen + Telur (Buka di Lv. 5)',
+    ingredients: { mie: 1, bumbu_ramen: 1, telur: 1 },
+  },
+  {
+    id: 'kue_ulang_tahun',
+    name: 'Kue Ulang Tahun',
+    icon: '🎂',
+    hungerRestore: 68,
+    minLevel: 5,
+    desc: 'Tepung Kue + Susu + Stroberi (Buka di Lv. 5 • Lilin Menyala!)',
+    ingredients: { tepung_kue: 1, susu: 1, stroberi: 1 },
   },
 ];
 
@@ -999,9 +1329,12 @@ export const FURNITURE_OBSTACLES: GridBox[] = [
   { minX: 21.8, maxX: 23.3, minY: 27.8, maxY: 29.0 }, // Kotak sarang jerami
   { minX: 19.0, maxX: 20.7, minY: 30.8, maxY: 31.55 }, // Tempat pakan ayam
 
-  // Outdoor Kiri — Kolam Ikan Alami (4 sisi jalan terbuka min 2+ tile!) + Papan Rekor
+  // Outdoor Kiri — Kolam Ikan Alami (4 sisi jalan terbuka min 2+ tile!) + Papan Rekor + Kotak Jual
   { minX: 10.2, maxX: 18.2, minY: 36.2, maxY: 40.0 },
   { minX: 7.4, maxX: 8.3, minY: 34.4, maxY: 35.1 }, // Papan Rekor Mancing
+  { minX: 15.1, maxX: 16.1, minY: 32.85, maxY: 33.75 }, // Kotak Jual Kayu (Shipping Bin)
+  { minX: 22.8, maxX: 23.4, minY: 42.4, maxY: 43.3 }, // Pilar kiri Gerbang Depan
+  { minX: 25.2, maxX: 25.8, minY: 42.4, maxY: 43.3 }, // Pilar kanan Gerbang Depan
 
   // Outdoor Kanan — Teras, Kolam Renang, & Taman Api Unggun
   { minX: 25.0, maxX: 25.8, minY: 27.7, maxY: 28.5 }, // Meja minum teras kiri

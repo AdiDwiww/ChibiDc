@@ -364,6 +364,24 @@ export class ParticleSystem {
     }
   }
 
+  /** Jejak Kilau Bintang lembut (Reward Lv. 8+) saat karakter berjalan/skuter/melompat */
+  emitSparkleTrail(playerId: string, worldX: number, worldY: number, dt: number): void {
+    if (!this.tickTimer(`sparkle_trail_${playerId}`, dt, 0.085)) return;
+    const cols = ['#fef08a', '#bae6fd', '#f9a8d4', '#fde047'];
+    this.particles.push({
+      x: worldX + (Math.random() - 0.5) * 9,
+      y: worldY - 2 - Math.random() * 4,
+      vx: (Math.random() - 0.5) * 8,
+      vy: -10 - Math.random() * 8,
+      age: 0,
+      maxAge: 0.65 + Math.random() * 0.25,
+      kind: 'star',
+      color: cols[Math.floor(Math.random() * cols.length)],
+      glyph: 'STAR',
+      size: Math.random() > 0.55 ? 2 : 1,
+    });
+  }
+
   /** Partikel Zzz melayang dari karakter atau kucing yang sedang tidur */
   emitSleepZzz(entityId: string, worldX: number, worldY: number, dt: number): void {
     if (!this.tickTimer(`sleep_zzz_${entityId}`, dt, 0.72 + Math.random() * 0.35)) return;

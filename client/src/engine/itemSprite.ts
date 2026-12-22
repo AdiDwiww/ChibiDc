@@ -367,6 +367,125 @@ function drawItemPixels(ctx: CanvasRenderingContext2D, id: SpriteItemKey): void 
       break;
     }
 
+    // ================= BAHAN MINIMARKET 24 JAM =================
+    case 'bumbu_ramen': {
+      // Sachet bumbu ramen merah-emas + ikon mie
+      px(ctx, 4, 3, 8, 10, '#dc2626');
+      px(ctx, 4, 3, 8, 2, '#facc15');
+      px(ctx, 5, 6, 6, 5, '#fef3c7');
+      px(ctx, 6, 7, 4, 1, '#b45309');
+      px(ctx, 6, 9, 4, 1, '#b45309');
+      break;
+    }
+    case 'daging_sapi': {
+      // Potongan steak daging merah marbling putih + tulang kecil
+      px(ctx, 3, 5, 10, 7, '#b91c1c');
+      px(ctx, 4, 6, 8, 5, '#ef4444');
+      px(ctx, 5, 7, 2, 2, '#fecaca'); // marbling
+      px(ctx, 9, 8, 2, 1, '#fecaca');
+      px(ctx, 9, 6, 2, 2, '#f8fafc'); // tulang
+      break;
+    }
+    case 'tepung_kue': {
+      // Kantong kertas tepung krem + pita biru + ikon gandum
+      px(ctx, 4, 4, 8, 9, '#fef3c7');
+      px(ctx, 5, 3, 6, 2, '#fde68a');
+      px(ctx, 4, 5, 8, 2, '#38bdf8');
+      px(ctx, 7, 8, 2, 4, '#d97706');
+      px(ctx, 6, 9, 4, 1, '#f59e0b');
+      break;
+    }
+    case 'es_krim': {
+      // Cone wafel + 2 scoop es krim stroberi-vanila + ceri merah
+      px(ctx, 6, 9, 4, 5, '#d97706');
+      px(ctx, 7, 12, 2, 2, '#b45309');
+      px(ctx, 5, 6, 6, 4, '#fbcfe8');
+      px(ctx, 6, 4, 4, 3, '#fffbeb');
+      px(ctx, 7, 2, 2, 2, '#ef4444');
+      break;
+    }
+
+    // ================= 3 RESEP BARU (RAMEN, STEAK, KUE ULTAH) =================
+    case 'ramen_spesial': {
+      // Mangkuk hitam-merah + kuah kaldu emas + telur rebus + narutomaki + nori
+      px(ctx, 2, 8, 12, 5, '#1e293b');
+      px(ctx, 4, 12, 8, 2, '#dc2626');
+      px(ctx, 3, 6, 10, 3, '#f59e0b');
+      px(ctx, 4, 6, 3, 2, '#fef08a'); // mie
+      px(ctx, 8, 5, 3, 3, '#ffffff'); // telur setengah matang
+      px(ctx, 9, 6, 1, 1, '#ea580c');
+      px(ctx, 3, 4, 2, 3, '#0f172a'); // rumput laut nori
+      px(ctx, 11, 5, 2, 2, '#fbcfe8'); // narutomaki
+      px(ctx, 7, 2, 1, 2, 'rgba(255,255,255,0.8)');
+      break;
+    }
+    case 'steak_panggang': {
+      // Piring putih + steak coklat panggang berjejak grill + mentega & brokoli
+      px(ctx, 2, 9, 12, 4, '#f8fafc');
+      px(ctx, 4, 12, 8, 2, '#cbd5e1');
+      px(ctx, 4, 6, 8, 5, '#7c2d12');
+      px(ctx, 5, 7, 6, 3, '#9a3412');
+      px(ctx, 6, 7, 1, 3, '#431407');
+      px(ctx, 9, 7, 1, 3, '#431407');
+      px(ctx, 7, 7, 2, 2, '#fef08a'); // mentega leleh
+      px(ctx, 3, 9, 2, 2, '#22c55e'); // brokoli
+      break;
+    }
+    case 'kue_ulang_tahun': {
+      // Kue tart stroberi 2 tingkat + krim putih + 3 lilin warna menyala!
+      px(ctx, 3, 9, 10, 4, '#fda4af');
+      px(ctx, 3, 8, 10, 2, '#ffffff');
+      px(ctx, 4, 6, 8, 3, '#fbcfe8');
+      px(ctx, 4, 5, 8, 2, '#fffbeb');
+      // 3 lilin & api emas
+      px(ctx, 5, 3, 1, 3, '#38bdf8');
+      px(ctx, 8, 3, 1, 3, '#f472b6');
+      px(ctx, 10, 3, 1, 3, '#4ade80');
+      px(ctx, 5, 1, 1, 2, '#fde047');
+      px(ctx, 8, 1, 1, 2, '#f97316');
+      px(ctx, 10, 1, 1, 2, '#fde047');
+      break;
+    }
+
+    // ================= 4 BONEKA LANGKA MESIN CAPIT =================
+    case 'plush_bebek': {
+      px(ctx, 4, 7, 8, 6, '#facc15');
+      px(ctx, 5, 3, 6, 5, '#fde047');
+      px(ctx, 10, 5, 3, 2, '#f97316'); // paruh
+      px(ctx, 9, 4, 1, 1, '#1e1b2e'); // mata
+      px(ctx, 5, 9, 4, 2, '#eab308'); // sayap
+      break;
+    }
+    case 'plush_dino': {
+      px(ctx, 5, 3, 6, 5, '#22c55e');
+      px(ctx, 4, 7, 7, 6, '#16a34a');
+      px(ctx, 6, 8, 4, 4, '#bbf7d0'); // perut
+      px(ctx, 4, 4, 1, 2, '#fde047'); // duri punggung
+      px(ctx, 3, 7, 1, 2, '#fde047');
+      px(ctx, 9, 4, 1, 1, '#1e1b2e');
+      break;
+    }
+    case 'plush_panda': {
+      px(ctx, 4, 3, 2, 2, '#1e1b2e'); // telinga kiri
+      px(ctx, 10, 3, 2, 2, '#1e1b2e'); // telinga kanan
+      px(ctx, 4, 4, 8, 5, '#ffffff');
+      px(ctx, 4, 9, 8, 4, '#1e1b2e');
+      px(ctx, 6, 9, 4, 3, '#ffffff');
+      px(ctx, 5, 5, 2, 2, '#1e1b2e'); // mata panda
+      px(ctx, 9, 5, 2, 2, '#1e1b2e');
+      break;
+    }
+    case 'plush_alien': {
+      px(ctx, 7, 1, 2, 2, '#fde047'); // antena
+      px(ctx, 7, 3, 2, 1, '#4ade80');
+      px(ctx, 4, 4, 8, 5, '#4ade80');
+      px(ctx, 5, 9, 6, 4, '#3b82f6'); // baju astronot
+      px(ctx, 5, 5, 2, 2, '#1e1b2e');
+      px(ctx, 9, 5, 2, 2, '#1e1b2e');
+      px(ctx, 7, 6, 2, 1, '#1e1b2e'); // mata ketiga lucu!
+      break;
+    }
+
     case 'empty_plate': {
       // Piring kosong menunggu dibersihkan di Wastafel
       px(ctx, 2, 8, 12, 5, '#e2e8f0');

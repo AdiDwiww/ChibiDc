@@ -34,8 +34,11 @@ interface HudOverlayProps {
   selfSlot: SlotId;
   selfLevel: number;
   selfExp: number;
+  selfCoins: number;
   selfHunger: number;
   selfHygiene: number;
+  onScooter: boolean;
+  canUseScooter: boolean;
   currentState: CharacterState;
   isSeated: boolean;
   canJump: boolean;
@@ -72,10 +75,12 @@ interface HudOverlayProps {
   onToggleDesktopMinimap: () => void;
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot: (gx: number, gy: number) => void;
+  onNavigateStreetSpot: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onRespondRps: (challengeId: string, accept: boolean) => void;
   onTakePhoto: () => void;
+  onToggleScooter: () => void;
   onToggleMute: () => void;
   onToggleZoom: () => void;
   onToggleSimMic: () => void;
@@ -92,8 +97,11 @@ export function HudOverlay({
   selfSlot,
   selfLevel,
   selfExp,
+  selfCoins,
   selfHunger,
   selfHygiene,
+  onScooter,
+  canUseScooter,
   currentState,
   isSeated,
   canJump,
@@ -130,10 +138,12 @@ export function HudOverlay({
   onToggleDesktopMinimap,
   onNavigateZone,
   onNavigateRooftopSpot,
+  onNavigateStreetSpot,
   onTravelZone,
   onSamperinPlayer,
   onRespondRps,
   onTakePhoto,
+  onToggleScooter,
   onToggleMute,
   onToggleZoom,
   onToggleSimMic,
@@ -227,6 +237,9 @@ export function HudOverlay({
                 {slotMeta.badge}
               </span>
               <span className="hud-level-tag">Lv.{selfLevel}</span>
+              <span className="hud-coin-tag" title={`Saldo Koin: ${selfCoins}`}>
+                🪙{selfCoins}
+              </span>
             </div>
 
             <div className="hud-exp-track" aria-hidden="true">
@@ -267,7 +280,7 @@ export function HudOverlay({
             aria-label={`Hari ${atmosphere.gameDay}, jam ${atmosphere.timeText}`}
           >
             <span className="time-day">
-              {selfZoneId === 'rooftop' ? '🌃 ' : ''}
+              {selfZoneId === 'rooftop' ? '🌃 ' : selfZoneId === 'street' ? '🛣️ ' : ''}
               {isNarrowPortrait ? `H${atmosphere.gameDay}` : `Hari ${atmosphere.gameDay}`}
             </span>
             <span className="time-sep">•</span>
@@ -342,6 +355,7 @@ export function HudOverlay({
                 compact
                 onNavigateZone={onNavigateZone}
                 onNavigateRooftopSpot={onNavigateRooftopSpot}
+                onNavigateStreetSpot={onNavigateStreetSpot}
                 onTravelZone={onTravelZone}
                 onSamperinPlayer={onSamperinPlayer}
                 onClose={onToggleDesktopMinimap}
@@ -676,6 +690,19 @@ export function HudOverlay({
               )}
             </button>
 
+            {canUseScooter && (
+              <button
+                type="button"
+                className={`dock-pill-btn icon-priority ${onScooter ? 'active-cyan' : ''}`}
+                onClick={onToggleScooter}
+                title="Skuter Pixel (+45% Kecepatan Outdoor) [V]"
+                aria-label="Toggle Skuter Pixel"
+              >
+                <span className="dock-ico">🛵</span>
+                {!isNarrowDesktop && <span className="dock-txt">Skuter</span>}
+              </button>
+            )}
+
             <button
               type="button"
               className="dock-pill-btn icon-priority"
@@ -830,6 +857,19 @@ export function HudOverlay({
                 >
                   📱
                 </button>
+                {canUseScooter && (
+                  <button
+                    type="button"
+                    className={`mobile-mini-btn ${onScooter ? 'active' : ''}`}
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onToggleScooter();
+                    }}
+                    aria-label="Toggle Skuter Pixel"
+                  >
+                    🛵
+                  </button>
+                )}
                 <button
                   type="button"
                   className="mobile-mini-btn"
@@ -920,6 +960,16 @@ export function HudOverlay({
                   >
                     {currentState === 'mode_chat' ? '📱' : '🛋️'}
                   </button>
+                  {canUseScooter && (
+                    <button
+                      type="button"
+                      className={`mobile-mini-btn ${onScooter ? 'active' : ''}`}
+                      onClick={onToggleScooter}
+                      aria-label="Toggle Skuter Pixel"
+                    >
+                      🛵
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="mobile-mini-btn"

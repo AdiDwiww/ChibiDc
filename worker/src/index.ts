@@ -30,6 +30,7 @@ type MadingColor = 'yellow' | 'pink' | 'blue' | 'green' | 'lavender';
 type RpsChoice = 'rock' | 'paper' | 'scissors';
 
 type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
+type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' | 'es_krim';
 type IngredientId =
   | 'mie'
   | 'beras'
@@ -38,7 +39,8 @@ type IngredientId =
   | CropId
   | 'ikan_nila'
   | 'ikan_mas'
-  | 'udang';
+  | 'udang'
+  | GroceryIngredientId;
 type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot';
 type RecipeId =
   | 'mie_telur'
@@ -47,7 +49,21 @@ type RecipeId =
   | 'sup_ikan'
   | 'udang_mentega'
   | 'smoothie_stroberi'
-  | 'jagung_bakar';
+  | 'jagung_bakar'
+  | 'ramen_spesial'
+  | 'steak_panggang'
+  | 'kue_ulang_tahun';
+type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
+type ShopDecorId =
+  | 'plush_kucing'
+  | 'lampu_neon'
+  | 'monstera'
+  | 'karpet_bintang'
+  | 'poster_retro'
+  | 'gramofon'
+  | 'akuarium';
+type DecorItemId = ShopDecorId | RarePlushieId;
+type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 type MajorItemId =
   | 'major_ilkom_1'
   | 'major_ilkom_2'
@@ -57,7 +73,22 @@ type MajorItemId =
   | 'major_farmasi'
   | 'major_geografi'
   | 'major_bahasa_inggris';
-type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId;
+type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId | RarePlushieId;
+
+interface AquariumFishEntry {
+  id: string;
+  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  label: string;
+  weightKg: number;
+  addedAt: number;
+}
+type RoomDecorSlots = Partial<Record<DecorAnchorId, DecorItemId>>;
+interface EconomyWorldState {
+  coins: Partial<Record<SlotId, number>>;
+  ownedDecor: Partial<Record<SlotId, DecorItemId[]>>;
+  roomDecor: Partial<Record<SlotId, RoomDecorSlots>>;
+  aquariums: Partial<Record<SlotId, AquariumFishEntry[]>>;
+}
 
 interface InventoryItem {
   itemId: ItemId;
@@ -196,6 +227,7 @@ interface SocialWorldState {
 interface WorkerWorldState {
   coLiving: CoLivingState;
   social?: SocialWorldState;
+  economy?: EconomyWorldState;
   lastStapleRestockAt: number;
   gameDay: number;
   gameMinutes: number;
@@ -256,6 +288,9 @@ interface PlayerState {
   hygiene: number;
   level: number;
   exp: number;
+  coins: number;
+  onScooter?: boolean;
+  sparkleTrail?: boolean;
   isSpeaking: boolean;
   avatar: AvatarConfig;
 }
@@ -361,7 +396,49 @@ const RAW_INGREDIENT_SET = new Set<IngredientId>([
   'ikan_nila',
   'ikan_mas',
   'udang',
+  'bumbu_ramen',
+  'daging_sapi',
+  'tepung_kue',
+  'es_krim',
 ]);
+
+const RARE_PLUSHIE_LIST: RarePlushieId[] = ['plush_bebek', 'plush_dino', 'plush_panda', 'plush_alien'];
+const RARE_PLUSHIE_SET = new Set<ItemId>(RARE_PLUSHIE_LIST);
+const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
+  'tomat', 'bayam', 'jagung', 'stroberi', 'cabai', 'telur', 'ikan_nila', 'ikan_mas', 'udang', 'sepatu_bot',
+]);
+const VALID_DECOR_ANCHORS = new Set<DecorAnchorId>(['wall', 'corner_a', 'corner_b', 'rug', 'aquarium']);
+const CLAW_COST = 25;
+const STARTING_COINS = 100;
+
+const WORKER_SELL_PRICES: Partial<Record<ItemId, number>> = {
+  tomat: 10, bayam: 9, jagung: 12, stroberi: 15, cabai: 11, telur: 12,
+  ikan_nila: 24, ikan_mas: 28, udang: 30, sepatu_bot: 1,
+  mie_telur: 28, nasi_goreng: 42, ikan_bakar: 52, sup_ikan: 60, udang_mentega: 56,
+  smoothie_stroberi: 36, jagung_bakar: 26, ramen_spesial: 78, steak_panggang: 84, kue_ulang_tahun: 92,
+  plush_bebek: 35, plush_dino: 35, plush_panda: 35, plush_alien: 45,
+};
+
+const WORKER_GROCERY_PRICES: Record<GroceryIngredientId, number> = {
+  bumbu_ramen: 20, daging_sapi: 30, tepung_kue: 22, es_krim: 18,
+};
+
+const WORKER_DECOR_RULES: Record<
+  DecorItemId,
+  { name: string; icon: string; price: number; anchors: DecorAnchorId[]; shoppable?: boolean }
+> = {
+  plush_kucing: { name: 'Plushie Kucing', icon: '🐱', price: 45, anchors: ['corner_a', 'corner_b'], shoppable: true },
+  lampu_neon: { name: 'Lampu Neon Estetik', icon: '💡', price: 70, anchors: ['wall'], shoppable: true },
+  monstera: { name: 'Tanaman Monstera', icon: '🪴', price: 55, anchors: ['corner_a', 'corner_b'], shoppable: true },
+  karpet_bintang: { name: 'Karpet Bintang', icon: '🌟', price: 65, anchors: ['rug'], shoppable: true },
+  poster_retro: { name: 'Poster Retro', icon: '🖼️', price: 40, anchors: ['wall'], shoppable: true },
+  gramofon: { name: 'Gramofon Mini', icon: '📻', price: 85, anchors: ['corner_a', 'corner_b'], shoppable: true },
+  akuarium: { name: 'Akuarium Mini', icon: '🐠', price: 120, anchors: ['aquarium'], shoppable: true },
+  plush_bebek: { name: 'Boneka Bebek Langka', icon: '🦆', price: 0, anchors: ['corner_a', 'corner_b'] },
+  plush_dino: { name: 'Boneka Dino Langka', icon: '🦖', price: 0, anchors: ['corner_a', 'corner_b'] },
+  plush_panda: { name: 'Boneka Panda Langka', icon: '🐼', price: 0, anchors: ['corner_a', 'corner_b'] },
+  plush_alien: { name: 'Boneka Alien Langka', icon: '👽', price: 0, anchors: ['corner_a', 'corner_b'] },
+};
 
 const CROP_GROW_MS: Record<CropId, number> = {
   tomat: 75_000,
@@ -401,6 +478,10 @@ const WORKER_ITEMS: Record<ItemId, WorkerItemInfo> = {
   ikan_nila: { id: 'ikan_nila', name: 'Ikan Nila', icon: '🐟', isRawFish: true, hungerRestore: 10 },
   ikan_mas: { id: 'ikan_mas', name: 'Ikan Mas', icon: '🐠', isRawFish: true, hungerRestore: 10 },
   udang: { id: 'udang', name: 'Udang Segar', icon: '🦐', isRawFish: true, hungerRestore: 10 },
+  bumbu_ramen: { id: 'bumbu_ramen', name: 'Bumbu Ramen', icon: '🍜' },
+  daging_sapi: { id: 'daging_sapi', name: 'Daging Sapi', icon: '🥩' },
+  tepung_kue: { id: 'tepung_kue', name: 'Tepung Kue', icon: '🌾' },
+  es_krim: { id: 'es_krim', name: 'Es Krim', icon: '🍦', edible: true, hungerRestore: 28 },
   sepatu_bot: { id: 'sepatu_bot', name: 'Sepatu Bot Tua', icon: '👢' },
   mie_telur: { id: 'mie_telur', name: 'Mie Telur Hangat', icon: '🍜', edible: true, hungerRestore: 42, isCookedDish: true },
   nasi_goreng: { id: 'nasi_goreng', name: 'Nasi Goreng Pedas', icon: '🍛', edible: true, hungerRestore: 58, isCookedDish: true },
@@ -409,6 +490,13 @@ const WORKER_ITEMS: Record<ItemId, WorkerItemInfo> = {
   udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', edible: true, hungerRestore: 52, isCookedDish: true },
   smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', edible: true, hungerRestore: 38, isCookedDish: true },
   jagung_bakar: { id: 'jagung_bakar', name: 'Jagung Bakar Mentega', icon: '🌽', edible: true, hungerRestore: 36, isCookedDish: true },
+  ramen_spesial: { id: 'ramen_spesial', name: 'Ramen Spesial', icon: '🍜', edible: true, hungerRestore: 72, isCookedDish: true },
+  steak_panggang: { id: 'steak_panggang', name: 'Steak Panggang', icon: '🥩', edible: true, hungerRestore: 76, isCookedDish: true },
+  kue_ulang_tahun: { id: 'kue_ulang_tahun', name: 'Kue Ulang Tahun', icon: '🎂', edible: true, hungerRestore: 68, isCookedDish: true },
+  plush_bebek: { id: 'plush_bebek', name: 'Boneka Bebek Langka', icon: '🦆' },
+  plush_dino: { id: 'plush_dino', name: 'Boneka Dino Langka', icon: '🦖' },
+  plush_panda: { id: 'plush_panda', name: 'Boneka Panda Langka', icon: '🐼' },
+  plush_alien: { id: 'plush_alien', name: 'Boneka Alien Langka', icon: '👽' },
   major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾' },
   major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️' },
   major_ilkom_3: { id: 'major_ilkom_3', name: 'Boba Lavender', icon: '🧋', edible: true, hungerRestore: 22 },
@@ -424,6 +512,7 @@ interface WorkerRecipeRule {
   name: string;
   icon: string;
   hungerRestore: number;
+  minLevel?: number;
   requiresAnyFish?: boolean;
   ingredients: Partial<Record<IngredientId, number>>;
 }
@@ -436,9 +525,12 @@ const WORKER_RECIPES: Record<RecipeId, WorkerRecipeRule> = {
   udang_mentega: { id: 'udang_mentega', name: 'Udang Goreng Mentega', icon: '🍤', hungerRestore: 52, ingredients: { udang: 1, jagung: 1 } },
   smoothie_stroberi: { id: 'smoothie_stroberi', name: 'Smoothie Stroberi', icon: '🍓', hungerRestore: 38, ingredients: { stroberi: 1, susu: 1 } },
   jagung_bakar: { id: 'jagung_bakar', name: 'Jagung Bakar Mentega', icon: '🌽', hungerRestore: 36, ingredients: { jagung: 1 } },
+  steak_panggang: { id: 'steak_panggang', name: 'Steak Panggang', icon: '🥩', hungerRestore: 76, ingredients: { daging_sapi: 1, cabai: 1 } },
+  ramen_spesial: { id: 'ramen_spesial', name: 'Ramen Spesial', icon: '🍜', hungerRestore: 72, minLevel: 5, ingredients: { mie: 1, bumbu_ramen: 1, telur: 1 } },
+  kue_ulang_tahun: { id: 'kue_ulang_tahun', name: 'Kue Ulang Tahun', icon: '🎂', hungerRestore: 68, minLevel: 5, ingredients: { tepung_kue: 1, susu: 1, stroberi: 1 } },
 };
 
-const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop']);
+const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop', 'street']);
 const WHITEBOARD_W = 64;
 const WHITEBOARD_H = 40;
 const WHITEBOARD_LEN = WHITEBOARD_W * WHITEBOARD_H;
@@ -586,12 +678,18 @@ function sanitizeAvatar(input?: Partial<AvatarConfig>): AvatarConfig {
     accessory: input?.accessory && VALID_ACCESSORIES.has(input.accessory) ? input.accessory : DEFAULT_AVATAR.accessory,
   };
 }
+function createInitialEconomy(): EconomyWorldState {
+  return { coins: {}, ownedDecor: {}, roomDecor: {}, aquariums: {} };
+}
+
 function clampGridX(x: number, zoneId: WorldZoneId = 'apartment'): number {
   if (zoneId === 'rooftop') return Number.isFinite(x) ? roundCoord(Math.max(1.5, Math.min(24.5, x))) : 13;
+  if (zoneId === 'street') return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(31.8, x))) : 18;
   return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(44.5, x))) : 23;
 }
 function clampGridY(y: number, zoneId: WorldZoneId = 'apartment'): number {
   if (zoneId === 'rooftop') return Number.isFinite(y) ? roundCoord(Math.max(3.2, Math.min(20.5, y))) : 10;
+  if (zoneId === 'street') return Number.isFinite(y) ? roundCoord(Math.max(4.5, Math.min(24.6, y))) : 8;
   return Number.isFinite(y) ? roundCoord(Math.max(4.2, Math.min(43.5, y))) : 16;
 }
 function directionFromDelta(dx: number, dy: number, prev: Direction): Direction {
@@ -639,13 +737,17 @@ function createInitialWorld(): WorkerWorldState {
         ],
       },
       fridge: {
-        ingredients: { mie: 4, beras: 4, susu: 4, telur: 4, tomat: 2, bayam: 2, jagung: 2, stroberi: 2, cabai: 2, ikan_nila: 1, ikan_mas: 1, udang: 1 },
+        ingredients: {
+          mie: 4, beras: 4, susu: 4, telur: 4, tomat: 2, bayam: 2, jagung: 2, stroberi: 2, cabai: 2,
+          ikan_nila: 1, ikan_mas: 1, udang: 1, bumbu_ramen: 0, daging_sapi: 0, tepung_kue: 0, es_krim: 0,
+        },
         cookedDishes: [],
       },
       diningTable: createEmptyDiningTable(),
       fishingRecords: [],
     },
     social: createInitialSocial(),
+    economy: createInitialEconomy(),
     lastStapleRestockAt: now,
     gameDay: 1,
     gameMinutes: 540,
@@ -666,6 +768,7 @@ export class HangoutRoom extends DurableObject<Env> {
   private whiteboardHistory: string[] = [];
   private rpsChallenges = new Map<string, { challengeId: string; fromId: string; fromNick: string; toId: string; toNick: string; expiresAt: number }>();
   private rpsMatches = new Map<string, { matchId: string; aId: string; aNick: string; bId: string; bNick: string; picks: Partial<Record<string, RpsChoice>>; endsAt: number; resolved: boolean }>();
+  private clawSessions = new Map<string, { playerId: string; expiresAt: number }>();
 
   private async ensureWorld(): Promise<WorkerWorldState> {
     if (!this.worldCache) {
@@ -680,6 +783,11 @@ export class HangoutRoom extends DurableObject<Env> {
           saved.social.wheel = createInitialSocial().wheel;
         }
         if (!saved.social.pomodoro) saved.social.pomodoro = createInitialSocial().pomodoro;
+        if (!saved.economy) saved.economy = createInitialEconomy();
+        if (!saved.economy.coins) saved.economy.coins = {};
+        if (!saved.economy.ownedDecor) saved.economy.ownedDecor = {};
+        if (!saved.economy.roomDecor) saved.economy.roomDecor = {};
+        if (!saved.economy.aquariums) saved.economy.aquariums = {};
         this.worldCache = saved;
       } else {
         this.worldCache = createInitialWorld();
@@ -734,6 +842,42 @@ export class HangoutRoom extends DurableObject<Env> {
       w.progress[slot] = pr;
     }
     return pr;
+  }
+
+  private getEconomy(w: WorkerWorldState): EconomyWorldState {
+    if (!w.economy) w.economy = createInitialEconomy();
+    return w.economy;
+  }
+
+  private ensureCoins(w: WorkerWorldState, slot: SlotId): number {
+    const ec = this.getEconomy(w);
+    const cur = ec.coins[slot];
+    if (typeof cur !== 'number' || !Number.isFinite(cur) || cur < 0) {
+      ec.coins[slot] = STARTING_COINS;
+      return STARTING_COINS;
+    }
+    return Math.floor(cur);
+  }
+
+  private ensureOwnedDecor(w: WorkerWorldState, slot: SlotId): DecorItemId[] {
+    const ec = this.getEconomy(w);
+    let arr = ec.ownedDecor[slot];
+    if (!Array.isArray(arr)) { arr = []; ec.ownedDecor[slot] = arr; }
+    return arr;
+  }
+
+  private ensureRoomDecor(w: WorkerWorldState, slot: SlotId): RoomDecorSlots {
+    const ec = this.getEconomy(w);
+    let map = ec.roomDecor[slot];
+    if (!map || typeof map !== 'object') { map = {}; ec.roomDecor[slot] = map; }
+    return map;
+  }
+
+  private ensureAquarium(w: WorkerWorldState, slot: SlotId): AquariumFishEntry[] {
+    const ec = this.getEconomy(w);
+    let arr = ec.aquariums[slot];
+    if (!Array.isArray(arr)) { arr = []; ec.aquariums[slot] = arr; }
+    return arr;
   }
 
   private canAdd(inv: InventoryItem[], itemId: ItemId): boolean {
@@ -1060,6 +1204,7 @@ export class HangoutRoom extends DurableObject<Env> {
       const w = await this.ensureWorld();
       const inv = this.ensureInv(w, chosenSlot);
       const prog = this.ensureProg(w, chosenSlot);
+      const coins = this.ensureCoins(w, chosenSlot);
       const spawn = SLOT_SPAWN_SPOTS[chosenSlot];
 
       const player: PlayerState = {
@@ -1081,6 +1226,9 @@ export class HangoutRoom extends DurableObject<Env> {
         hygiene: 85,
         level: prog.level,
         exp: prog.exp,
+        coins,
+        onScooter: false,
+        sparkleTrail: prog.level >= 8,
         isSpeaking: false,
         avatar: { ...avatar, slot: chosenSlot },
       };
@@ -1099,6 +1247,7 @@ export class HangoutRoom extends DurableObject<Env> {
         cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub),
         coLiving: w.coLiving,
         social: this.getSocial(w),
+        economy: this.getEconomy(w),
         inventory: inv,
         clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: Date.now() },
         sleepVote: this.getSleepVote(w),
@@ -1127,6 +1276,12 @@ export class HangoutRoom extends DurableObject<Env> {
         player.state === 'fishing' && fb && Number.isFinite(fb.gx) && Number.isFinite(fb.gy)
           ? { gx: roundCoord(fb.gx!), gy: roundCoord(fb.gy!) }
           : null;
+      if (typeof payload.onScooter === 'boolean') {
+        player.onScooter = payload.onScooter && player.level >= 2 && z !== 'rooftop' && player.state !== 'sleep' && player.state !== 'swim';
+      }
+      if (typeof payload.sparkleTrail === 'boolean') {
+        player.sparkleTrail = player.level >= 8 && payload.sparkleTrail;
+      }
       this.setAttachment(ws, att);
       this.broadcastZone(z, 'player:updated', {
         playerId: player.id,
@@ -1137,6 +1292,8 @@ export class HangoutRoom extends DurableObject<Env> {
         sleepBedId: player.sleepBedId,
         seatId: player.seatId,
         fishingBobber: player.fishingBobber,
+        onScooter: Boolean(player.onScooter),
+        sparkleTrail: Boolean(player.sparkleTrail),
       }, ws);
       if (wasSleeping !== (player.state === 'sleep')) {
         const w = await this.ensureWorld();
@@ -1164,10 +1321,13 @@ export class HangoutRoom extends DurableObject<Env> {
         player.heldItem = null; player.heldItemId = null;
         const prog = this.ensureProg(w, next.slot);
         player.level = prog.level; player.exp = prog.exp;
+        player.coins = this.ensureCoins(w, next.slot);
+        player.onScooter = false;
+        player.sparkleTrail = prog.level >= 8;
       }
       player.avatar = next;
       this.setAttachment(ws, att);
-      this.broadcast('player:avatar_updated', { playerId: player.id, avatar: player.avatar, level: player.level, exp: player.exp });
+      this.broadcast('player:avatar_updated', { playerId: player.id, avatar: player.avatar, level: player.level, exp: player.exp, coins: player.coins });
       if (slotChanged) {
         this.sendTo(ws, 'inventory:updated', { inventory: this.ensureInv(w, next.slot) });
         this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
@@ -1520,6 +1680,10 @@ export class HangoutRoom extends DurableObject<Env> {
       const recipeId = payload.recipeId as RecipeId;
       const recipe = WORKER_RECIPES[recipeId];
       if (!recipe) return;
+      if (recipe.minLevel && player.level < recipe.minLevel) {
+        this.sendTo(ws, 'inventory:full', { message: `Resep ${recipe.name} terbuka di Level ${recipe.minLevel}!` });
+        return;
+      }
       const w = await this.ensureWorld();
       const bag = this.ensureInv(w, player.avatar.slot);
       const fridgeInv = w.coLiving.fridge.ingredients;
@@ -1812,11 +1976,23 @@ export class HangoutRoom extends DurableObject<Env> {
         const friend = this.getActivePlayers().find((p) => p.id === targetPlayerId);
         if (!friend) return;
         destZone = friend.zoneId ?? 'apartment';
-        destX = destZone === 'rooftop' ? roundCoord(Math.max(2.6, Math.min(23.4, friend.x + 0.75))) : roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
-        destY = destZone === 'rooftop' ? roundCoord(Math.max(5.8, Math.min(18.8, friend.y + 0.45))) : roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
+        destX =
+          destZone === 'rooftop'
+            ? roundCoord(Math.max(2.6, Math.min(23.4, friend.x + 0.75)))
+            : destZone === 'street'
+              ? roundCoord(Math.max(4.6, Math.min(31.4, friend.x + 0.75)))
+              : roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
+        destY =
+          destZone === 'rooftop'
+            ? roundCoord(Math.max(5.8, Math.min(18.8, friend.y + 0.45)))
+            : destZone === 'street'
+              ? roundCoord(Math.max(5.2, Math.min(24.0, friend.y + 0.45)))
+              : roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
       } else {
         if (!PLAYABLE_ZONES.has(destZone)) return;
         if (destZone === 'rooftop') { destX = 13.0; destY = 6.35; }
+        else if (destZone === 'street') { destX = 18.0; destY = 6.45; }
+        else if ((player.zoneId ?? 'apartment') === 'street') { destX = 24.3; destY = 40.4; }
         else { destX = 23.0; destY = (player.zoneId ?? 'apartment') === 'rooftop' ? 12.15 : 17.8; }
       }
       const fromZoneId = player.zoneId ?? 'apartment';
@@ -1824,11 +2000,12 @@ export class HangoutRoom extends DurableObject<Env> {
       player.zoneId = destZone;
       player.x = destX;
       player.y = destY;
-      player.direction = 'down_left';
+      player.direction = destZone === 'apartment' && fromZoneId === 'street' ? 'up_left' : 'down_left';
       player.state = 'idle';
       player.sleepBedId = null;
       player.seatId = null;
       player.fishingBobber = null;
+      player.onScooter = false;
       this.setAttachment(ws, att);
       this.broadcast('player:zone_changed', {
         playerId: player.id, nickname: player.nickname, zoneId: destZone, fromZoneId, x: player.x, y: player.y, direction: player.direction,
@@ -2103,6 +2280,248 @@ export class HangoutRoom extends DurableObject<Env> {
           await this.saveWorld(w);
         }
       }
+      return;
+    }
+
+    // === EKONOMI KOIN, SHIPPING BIN, DEKORASI KAMAR, AKUARIUM, MINIMARKET, & CLAW MACHINE ===
+    if (type === 'shop:sell') {
+      const itemId = payload.itemId as ItemId;
+      if (!isValidItemId(itemId)) return;
+      const unitPrice = WORKER_SELL_PRICES[itemId];
+      if (!unitPrice || unitPrice <= 0) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      const entry = bag.find((i) => i.itemId === itemId);
+      if (!entry || entry.qty <= 0) return;
+      const soldQty = payload.all ? entry.qty : Math.max(1, Math.min(entry.qty, Math.floor(Number(payload.qty) || 1)));
+      this.removeInv(bag, itemId, soldQty);
+      if (player.heldItem === itemId && !bag.some((i) => i.itemId === itemId)) {
+        player.heldItem = null; player.heldItemId = null;
+      }
+      const earned = unitPrice * soldQty;
+      const nextCoins = this.ensureCoins(w, player.avatar.slot) + earned;
+      this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      const info = WORKER_ITEMS[itemId];
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+${earned} 🪙` });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🪙 ${player.nickname} menjual ${soldQty}x ${info.icon} ${info.name} (+${earned} koin)!` });
+      return;
+    }
+
+    if (type === 'shop:sell_all_produce') {
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      let earned = 0; let soldCount = 0;
+      for (let i = bag.length - 1; i >= 0; i--) {
+        if (PRODUCE_SELL_ALL_SET.has(bag[i].itemId)) {
+          const u = WORKER_SELL_PRICES[bag[i].itemId] ?? 0;
+          if (u > 0) { earned += u * bag[i].qty; soldCount += bag[i].qty; bag.splice(i, 1); }
+        }
+      }
+      if (soldCount === 0) return;
+      if (player.heldItem && !bag.some((i) => i.itemId === player.heldItem)) {
+        player.heldItem = null; player.heldItemId = null;
+      }
+      const nextCoins = this.ensureCoins(w, player.avatar.slot) + earned;
+      this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+${earned} 🪙` });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🪙 ${player.nickname} menjual ${soldCount} hasil panen & ikan (+${earned} koin)!` });
+      return;
+    }
+
+    if (type === 'shop:buy_decor') {
+      const decorId = payload.decorId as ShopDecorId;
+      const rule = WORKER_DECOR_RULES[decorId];
+      if (!rule || !rule.shoppable) return;
+      const w = await this.ensureWorld();
+      const owned = this.ensureOwnedDecor(w, player.avatar.slot);
+      if (owned.includes(decorId)) {
+        this.sendTo(ws, 'inventory:full', { message: `Kamu sudah memiliki ${rule.icon} ${rule.name}!` });
+        return;
+      }
+      const curCoins = this.ensureCoins(w, player.avatar.slot);
+      if (curCoins < rule.price) {
+        this.sendTo(ws, 'inventory:full', { message: `Koin kurang! Butuh ${rule.price} 🪙 (koinmu ${curCoins} 🪙).` });
+        return;
+      }
+      const nextCoins = curCoins - rule.price;
+      this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      owned.push(decorId);
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🛋️ ${player.nickname} membeli ${rule.icon} ${rule.name} untuk kamarnya!` });
+      return;
+    }
+
+    if (type === 'room:set_decor') {
+      const anchorId = payload.anchorId as DecorAnchorId;
+      const decorId = (payload.decorId as DecorItemId | null) ?? null;
+      if (!VALID_DECOR_ANCHORS.has(anchorId)) return;
+      const w = await this.ensureWorld();
+      const slots = this.ensureRoomDecor(w, player.avatar.slot);
+      if (decorId === null) {
+        delete slots[anchorId];
+        await this.saveWorld(w);
+        this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🛋️ ${player.nickname} melepas dekorasi kamarnya.` });
+        return;
+      }
+      const rule = WORKER_DECOR_RULES[decorId];
+      if (!rule || !rule.anchors.includes(anchorId)) return;
+      const owned = this.ensureOwnedDecor(w, player.avatar.slot);
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!owned.includes(decorId) && !(RARE_PLUSHIE_SET.has(decorId as ItemId) && bag.some((i) => i.itemId === decorId && i.qty > 0))) {
+        this.sendTo(ws, 'inventory:full', { message: `Kamu belum memiliki ${rule.name}!` });
+        return;
+      }
+      for (const [k, v] of Object.entries(slots) as Array<[DecorAnchorId, DecorItemId | undefined]>) {
+        if (v === decorId && k !== anchorId) delete slots[k];
+      }
+      slots[anchorId] = decorId;
+      await this.saveWorld(w);
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `✨ ${player.nickname} memasang ${rule.icon} ${rule.name} di kamarnya!` });
+      return;
+    }
+
+    if (type === 'aquarium:add_fish') {
+      const fishItemId = payload.fishItemId as 'ikan_nila' | 'ikan_mas' | 'udang';
+      if (fishItemId !== 'ikan_nila' && fishItemId !== 'ikan_mas' && fishItemId !== 'udang') return;
+      const w = await this.ensureWorld();
+      if (this.ensureRoomDecor(w, player.avatar.slot).aquarium !== 'akuarium') {
+        this.sendTo(ws, 'inventory:full', { message: 'Pasang Akuarium Mini di kamarmu dulu lewat Hias Kamar!' });
+        return;
+      }
+      const tank = this.ensureAquarium(w, player.avatar.slot);
+      if (tank.length >= 3) {
+        this.sendTo(ws, 'inventory:full', { message: 'Akuarium sudah penuh (maks 3 ikan)! Keluarkan 1 ikan dulu.' });
+        return;
+      }
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.removeInv(bag, fishItemId, 1)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Kamu tidak punya ikan tersebut di Tas Pribadi!' });
+        return;
+      }
+      if (player.heldItem === fishItemId && !bag.some((i) => i.itemId === fishItemId)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+      const info = WORKER_ITEMS[fishItemId];
+      const rec = w.coLiving.fishingRecords.find((r) => r.catchId === fishItemId);
+      const baseW = fishItemId === 'ikan_nila' ? 1.3 + Math.random() * 2.8 : fishItemId === 'ikan_mas' ? 1.1 + Math.random() * 3.4 : 0.3 + Math.random() * 0.8;
+      const fish: AquariumFishEntry = {
+        id: `fish_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        catchId: fishItemId,
+        label: info.name,
+        weightKg: rec ? Math.max(Math.round(baseW * 10) / 10, rec.weightKg) : Math.round(baseW * 10) / 10,
+        addedAt: Date.now(),
+      };
+      tank.push(fish);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🐠 ${player.nickname} memasukkan ${info.icon} ${info.name} (${fish.weightKg} kg) ke Akuarium Mini!` });
+      return;
+    }
+
+    if (type === 'aquarium:remove_fish') {
+      const fishUid = typeof payload.fishUid === 'string' ? payload.fishUid : '';
+      if (!fishUid) return;
+      const w = await this.ensureWorld();
+      const tank = this.ensureAquarium(w, player.avatar.slot);
+      const idx = tank.findIndex((f) => f.id === fishUid);
+      if (idx === -1) return;
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(bag, tank[idx].catchId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Kosongkan 1 slot dulu.' });
+        return;
+      }
+      const [fish] = tank.splice(idx, 1);
+      this.addInv(bag, fish.catchId, 1);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w) });
+      return;
+    }
+
+    if (type === 'shop:buy_grocery') {
+      const itemId = payload.itemId as GroceryIngredientId;
+      const unitPrice = WORKER_GROCERY_PRICES[itemId];
+      if (!unitPrice) return;
+      const safeQty = Math.max(1, Math.min(20, Math.floor(Number(payload.qty) || 1)));
+      const total = unitPrice * safeQty;
+      const w = await this.ensureWorld();
+      const curCoins = this.ensureCoins(w, player.avatar.slot);
+      if (curCoins < total) {
+        this.sendTo(ws, 'inventory:full', { message: `Koin kurang! Butuh ${total} 🪙 (koinmu ${curCoins} 🪙).` });
+        return;
+      }
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(bag, itemId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Simpan barang ke Kulkas Bersama dulu.' });
+        return;
+      }
+      const nextCoins = curCoins - total;
+      this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      this.addInv(bag, itemId, safeQty);
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      const info = WORKER_ITEMS[itemId];
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+${safeQty} ${info.icon} ${info.name}` });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🏪 ${player.nickname} membeli ${safeQty}x ${info.icon} ${info.name} di Minimarket 24 Jam!` });
+      return;
+    }
+
+    if (type === 'claw:start') {
+      const w = await this.ensureWorld();
+      const curCoins = this.ensureCoins(w, player.avatar.slot);
+      if (curCoins < CLAW_COST) {
+        this.sendTo(ws, 'inventory:full', { message: `Koin kurang! Butuh ${CLAW_COST} 🪙 untuk main Mesin Capit.` });
+        return;
+      }
+      const nextCoins = curCoins - CLAW_COST;
+      this.getEconomy(w).coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      const now = Date.now();
+      const sessionId = `claw_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      this.clawSessions.set(sessionId, { playerId: player.id, expiresAt: now + 90_000 });
+      this.sendTo(ws, 'claw:started', { sessionId, coins: nextCoins });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w) });
+      return;
+    }
+
+    if (type === 'claw:grab') {
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : '';
+      const sess = this.clawSessions.get(sessionId);
+      if (!sess || sess.playerId !== player.id) return;
+      this.clawSessions.delete(sessionId);
+      if (sess.expiresAt <= Date.now()) return;
+      const w = await this.ensureWorld();
+      const curCoins = this.ensureCoins(w, player.avatar.slot);
+      if (!payload.success) {
+        this.sendTo(ws, 'claw:result', { success: false, coins: curCoins });
+        return;
+      }
+      const pId = payload.prizeId as RarePlushieId;
+      const chosen: RarePlushieId = RARE_PLUSHIE_LIST.includes(pId) ? pId : RARE_PLUSHIE_LIST[Math.floor(Math.random() * RARE_PLUSHIE_LIST.length)];
+      const info = WORKER_ITEMS[chosen];
+      const bag = this.ensureInv(w, player.avatar.slot);
+      this.addInv(bag, chosen, 1);
+      const owned = this.ensureOwnedDecor(w, player.avatar.slot);
+      if (!owned.includes(chosen)) owned.push(chosen);
+      this.awardExp(w, ws, att, 15);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'claw:result', { success: true, prizeId: chosen, prizeName: info.name, icon: info.icon, coins: curCoins });
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+1 ${info.icon} ${info.name}` });
+      this.broadcast('economy:updated', { economy: this.getEconomy(w), notice: `🧸 JACKPOT! ${player.nickname} dapat ${info.icon} ${info.name} dari Mesin Capit!` });
       return;
     }
   }

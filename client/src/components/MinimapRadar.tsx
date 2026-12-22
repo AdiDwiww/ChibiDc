@@ -16,6 +16,7 @@ interface MinimapRadarProps {
   compact?: boolean;
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
+  onNavigateStreetSpot?: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onClose?: () => void;
@@ -59,6 +60,25 @@ const ROOFTOP_MINI_SPOTS: Array<{
  * Dirender langsung di dalam Zona 3 (Kanan Atas) pada layar besar (>= 1024x600),
  * atau di dalam ModalShell pada layar kecil / HP agar tidak pernah menutupi tombol HUD.
  */
+const STREET_MINI_SPOTS: Array<{
+  id: string;
+  label: string;
+  color: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  gx: number;
+  gy: number;
+}> = [
+  { id: 'gate', label: '🚪 APARTEMEN', color: '#f59e0b', left: 38, top: 6, width: 24, height: 15, gx: 18.0, gy: 6.45 },
+  { id: 'cafe', label: '☕ KAFE', color: '#fb923c', left: 6, top: 24, width: 28, height: 22, gx: 9.8, gy: 7.2 },
+  { id: 'bin', label: '📦 JUAL', color: '#eab308', left: 36, top: 28, width: 16, height: 16, gx: 15.45, gy: 10.8 },
+  { id: 'market', label: '🏪 24H', color: '#38bdf8', left: 56, top: 24, width: 25, height: 22, gx: 25.0, gy: 7.2 },
+  { id: 'claw', label: '🕹️ CAPIT', color: '#f472b6', left: 82, top: 24, width: 15, height: 22, gx: 29.8, gy: 7.3 },
+  { id: 'park', label: '⛲ TAMAN KOTA', color: '#4ade80', left: 16, top: 60, width: 68, height: 30, gx: 18.0, gy: 19.2 },
+];
+
 export function MinimapRadar({
   players,
   selfId,
@@ -67,6 +87,7 @@ export function MinimapRadar({
   compact = false,
   onNavigateZone,
   onNavigateRooftopSpot,
+  onNavigateStreetSpot,
   onTravelZone,
   onSamperinPlayer,
   onClose,
@@ -157,6 +178,48 @@ export function MinimapRadar({
               })}
             </div>
             <div className="minimap-footer">🌃 Rooftop ({zonePlayers.length} di sini) • Klik spot / tab Dunia</div>
+          </>
+        ) : selfZoneId === 'street' ? (
+          <>
+            <div className="minimap-canvas-box street-mini">
+              {STREET_MINI_SPOTS.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="minimap-zone-btn outdoor"
+                  style={{
+                    left: `${sp.left}%`,
+                    top: `${sp.top}%`,
+                    width: `${sp.width}%`,
+                    height: `${sp.height}%`,
+                    ['--z-color' as string]: sp.color,
+                  }}
+                  onClick={() => onNavigateStreetSpot?.(sp.gx, sp.gy)}
+                  title={`Jalan ke ${sp.label}`}
+                >
+                  <span className="minimap-zone-label">{sp.label}</span>
+                </button>
+              ))}
+              {zonePlayers.map((p) => {
+                const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                const isSelf = p.id === selfId;
+                const px = Math.max(4, Math.min(96, ((p.x - 4.0) / 28) * 100));
+                const py = Math.max(4, Math.min(96, ((p.y - 4.0) / 21) * 100));
+                return (
+                  <div
+                    key={p.id}
+                    className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+                    style={{
+                      left: `${px}%`,
+                      top: `${py}%`,
+                      backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
+                    }}
+                    title={`${p.nickname} [${slotMeta.badge}]`}
+                  />
+                );
+              })}
+            </div>
+            <div className="minimap-footer">🛣️ Distrik Kafe ({zonePlayers.length} di sini) • Klik spot</div>
           </>
         ) : (
           <>

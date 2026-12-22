@@ -116,6 +116,8 @@ export interface AudioSettings {
 
 export type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
 
+export type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' | 'es_krim';
+
 export type IngredientId =
   | 'mie'
   | 'beras'
@@ -124,7 +126,8 @@ export type IngredientId =
   | CropId
   | 'ikan_nila'
   | 'ikan_mas'
-  | 'udang';
+  | 'udang'
+  | GroceryIngredientId;
 
 export type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot';
 
@@ -135,7 +138,25 @@ export type RecipeId =
   | 'sup_ikan'
   | 'udang_mentega'
   | 'smoothie_stroberi'
-  | 'jagung_bakar';
+  | 'jagung_bakar'
+  | 'ramen_spesial'
+  | 'steak_panggang'
+  | 'kue_ulang_tahun';
+
+export type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
+
+export type ShopDecorId =
+  | 'plush_kucing'
+  | 'lampu_neon'
+  | 'monstera'
+  | 'karpet_bintang'
+  | 'poster_retro'
+  | 'gramofon'
+  | 'akuarium';
+
+export type DecorItemId = ShopDecorId | RarePlushieId;
+
+export type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 
 export type MajorItemId =
   | 'major_ilkom_1'
@@ -147,9 +168,17 @@ export type MajorItemId =
   | 'major_geografi'
   | 'major_bahasa_inggris';
 
-export type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId;
+export type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId | RarePlushieId;
 
-export type ItemCategory = 'pokok' | 'kebun' | 'kolam' | 'ternak' | 'masakan' | 'jurusan' | 'sampah';
+export type ItemCategory =
+  | 'pokok'
+  | 'kebun'
+  | 'kolam'
+  | 'ternak'
+  | 'masakan'
+  | 'jurusan'
+  | 'sampah'
+  | 'boneka';
 
 export interface InventoryItem {
   itemId: ItemId;
@@ -269,6 +298,9 @@ export interface PlayerState {
   hygiene?: number; // 0..100
   level?: number; // >= 1
   exp?: number; // 0 .. level*100 - 1
+  coins?: number;
+  onScooter?: boolean;
+  sparkleTrail?: boolean;
   isSpeaking: boolean;
   avatar: AvatarConfig;
   lastUpdated?: number;
@@ -417,7 +449,14 @@ export type ActiveOverlay =
   | 'wheel'
   | 'photoPreview'
   | 'framedPhoto'
-  | 'rps';
+  | 'rps'
+  | 'shippingBin'
+  | 'decorShop'
+  | 'roomDecor'
+  | 'aquarium'
+  | 'minimarket'
+  | 'clawMachine'
+  | 'levelRewards';
 
 export interface HudToast {
   id: string;
@@ -496,4 +535,21 @@ export interface RpsResultData {
   winnerId: string | null; // null = seri
   winnerNickname: string | null;
   timestamp: number;
+}
+
+export interface AquariumFishEntry {
+  id: string;
+  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  label: string;
+  weightKg: number;
+  addedAt: number;
+}
+
+export type RoomDecorSlots = Partial<Record<DecorAnchorId, DecorItemId>>;
+
+export interface EconomyWorldState {
+  coins: Partial<Record<SlotId, number>>;
+  ownedDecor: Partial<Record<SlotId, DecorItemId[]>>;
+  roomDecor: Partial<Record<SlotId, RoomDecorSlots>>;
+  aquariums: Partial<Record<SlotId, AquariumFishEntry[]>>;
 }

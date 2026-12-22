@@ -183,10 +183,12 @@ export function InventoryModal({
                     : selectedMeta.isRawFish
                       ? 'Hasil Kolam • Bisa dimasak atau iseng disuapkan ke teman!'
                       : selectedMeta.category === 'sampah'
-                        ? 'Item Iseng Kolam • Bisa dibuang untuk mengosongkan slot'
-                        : selectedMeta.category === 'jurusan'
-                          ? 'Item Khas Jurusan • Bisa dipegang atau diberikan ke teman!'
-                          : 'Bahan Dapur • Simpan di Kulkas atau olah di Kompor'}
+                        ? 'Item Iseng Kolam • Bisa dijual 1 🪙 di Kotak Jual atau dibuang'
+                        : selectedMeta.category === 'boneka'
+                          ? 'Boneka Langka Mesin Capit • Pasang di Hias Kamar atau berikan ke teman!'
+                          : selectedMeta.category === 'jurusan'
+                            ? 'Item Khas Jurusan • Bisa dipegang atau diberikan ke teman!'
+                            : 'Bahan Dapur • Simpan di Kulkas atau olah di Kompor'}
               </small>
             </div>
           </div>
@@ -521,6 +523,7 @@ export function FridgeModal({
 interface CookingModalProps {
   inventory: InventoryItem[];
   fridge: FridgeState;
+  selfLevel: number;
   onStartCookingAnim: () => void;
   onCancelCookingAnim: () => void;
   onFinishCook: (recipeId: RecipeId) => void;
@@ -532,6 +535,7 @@ interface CookingModalProps {
 export function CookingModal({
   inventory,
   fridge,
+  selfLevel,
   onStartCookingAnim,
   onCancelCookingAnim,
   onFinishCook,
@@ -648,7 +652,9 @@ export function CookingModal({
       ) : (
         <div className="recipe-grid">
           {COOKING_RECIPES.map((rec) => {
-            const ok = canCookCombined(rec, bagMap, fridge.ingredients);
+            const lockedByLevel = Boolean(rec.minLevel && selfLevel < rec.minLevel);
+            const hasIng = canCookCombined(rec, bagMap, fridge.ingredients);
+            const ok = !lockedByLevel && hasIng;
             const fishTotal =
               (bagMap.ikan_nila ?? 0) +
               (bagMap.ikan_mas ?? 0) +
@@ -659,7 +665,14 @@ export function CookingModal({
                 <div className="recipe-top">
                   <PixelItemIcon itemId={rec.id} size={32} />
                   <div className="recipe-info">
-                    <strong>{rec.name}</strong>
+                    <strong>
+                      {rec.name}
+                      {rec.minLevel && (
+                        <span className={`recipe-lv-tag ${lockedByLevel ? 'locked' : 'open'}`}>
+                          Lv.{rec.minLevel}
+                        </span>
+                      )}
+                    </strong>
                     <span className="recipe-restore">🍗 +{rec.hungerRestore} Lapar</span>
                   </div>
                 </div>
@@ -690,7 +703,11 @@ export function CookingModal({
                   className={`ui-btn compact full-width ${ok ? 'ui-btn-primary' : 'ui-btn-ghost'}`}
                   onClick={() => handleBeginCook(rec.id)}
                 >
-                  {ok ? '🔥 Masak (3 dtk)' : 'Bahan Kurang'}
+                  {lockedByLevel
+                    ? `🔒 Buka di Lv. ${rec.minLevel}`
+                    : hasIng
+                      ? '🔥 Masak (3 dtk)'
+                      : 'Bahan Kurang'}
                 </button>
               </div>
             );
@@ -895,11 +912,15 @@ interface SettingsModalProps {
   timeOverride: TimeOverrideMode;
   weather: WeatherMode;
   zoomMode: CameraZoomMode;
+  selfLevel: number;
+  sparkleTrailEnabled: boolean;
   onChangeTouchControlsMode: (mode: TouchControlsMode) => void;
   onChangeAudioSettings: (patch: Partial<AudioSettings>) => void;
   onChangeTimeOverride: (mode: TimeOverrideMode) => void;
   onToggleWeather: () => void;
   onToggleZoom: () => void;
+  onToggleSparkleTrail: () => void;
+  onOpenLevelRewards: () => void;
   onLeaveRoom?: () => void;
   onClose: () => void;
 }
@@ -922,11 +943,15 @@ export function SettingsModal({
   timeOverride,
   weather,
   zoomMode,
+  selfLevel,
+  sparkleTrailEnabled,
   onChangeTouchControlsMode,
   onChangeAudioSettings,
   onChangeTimeOverride,
   onToggleWeather,
   onToggleZoom,
+  onToggleSparkleTrail,
+  onOpenLevelRewards,
   onLeaveRoom,
   onClose,
 }: SettingsModalProps) {
@@ -1082,6 +1107,32 @@ export function SettingsModal({
           </button>
         </div>
 
+        {/* Reward Level & Jejak Bintang Lv. 8 */}
+        <div className="settings-two-btn-row">
+          <button
+            type="button"
+            className="ui-btn compact ui-btn-secondary"
+            onClick={onOpenLevelRewards}
+          >
+            🏆 Reward Level (Lv.{selfLevel})
+          </button>
+          <button
+            type="button"
+            disabled={selfLevel < 8}
+            className={`ui-btn compact ${
+              selfLevel < 8 ? 'ui-btn-ghost' : sparkleTrailEnabled ? 'ui-btn-accent' : 'ui-btn-secondary'
+            }`}
+            onClick={onToggleSparkleTrail}
+            title={selfLevel < 8 ? 'Terbuka otomatis di Level 8' : 'Toggle jejak kilau bintang saat jalan'}
+          >
+            {selfLevel < 8
+              ? '🔒 Jejak Bintang (Lv.8)'
+              : sparkleTrailEnabled
+                ? '✨ Jejak Bintang: ON'
+                : '✨ Jejak Bintang: OFF'}
+          </button>
+        </div>
+
         {/* Ringkasan Penghuni Online */}
         <div className="settings-block">
           <div className="settings-block-head">
@@ -1187,6 +1238,7 @@ interface MinimapModalProps {
   currentZoneId: MapZoneId | null;
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
+  onNavigateStreetSpot?: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onClose: () => void;
@@ -1199,6 +1251,7 @@ export function MinimapModal({
   currentZoneId,
   onNavigateZone,
   onNavigateRooftopSpot,
+  onNavigateStreetSpot,
   onTravelZone,
   onSamperinPlayer,
   onClose,
@@ -1227,6 +1280,10 @@ export function MinimapModal({
         }}
         onNavigateRooftopSpot={(gx, gy) => {
           onNavigateRooftopSpot?.(gx, gy);
+          onClose();
+        }}
+        onNavigateStreetSpot={(gx, gy) => {
+          onNavigateStreetSpot?.(gx, gy);
           onClose();
         }}
         onTravelZone={(z) => {

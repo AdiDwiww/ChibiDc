@@ -65,6 +65,7 @@ export interface CatState {
 }
 
 export type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
+export type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' | 'es_krim';
 export type IngredientId =
   | 'mie'
   | 'beras'
@@ -73,7 +74,8 @@ export type IngredientId =
   | CropId
   | 'ikan_nila'
   | 'ikan_mas'
-  | 'udang';
+  | 'udang'
+  | GroceryIngredientId;
 export type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot';
 export type RecipeId =
   | 'mie_telur'
@@ -82,7 +84,22 @@ export type RecipeId =
   | 'sup_ikan'
   | 'udang_mentega'
   | 'smoothie_stroberi'
-  | 'jagung_bakar';
+  | 'jagung_bakar'
+  | 'ramen_spesial'
+  | 'steak_panggang'
+  | 'kue_ulang_tahun';
+
+export type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
+export type ShopDecorId =
+  | 'plush_kucing'
+  | 'lampu_neon'
+  | 'monstera'
+  | 'karpet_bintang'
+  | 'poster_retro'
+  | 'gramofon'
+  | 'akuarium';
+export type DecorItemId = ShopDecorId | RarePlushieId;
+export type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 
 export type MajorItemId =
   | 'major_ilkom_1'
@@ -94,7 +111,7 @@ export type MajorItemId =
   | 'major_geografi'
   | 'major_bahasa_inggris';
 
-export type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId;
+export type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId | RarePlushieId;
 
 export interface InventoryItem {
   itemId: ItemId;
@@ -229,9 +246,27 @@ export interface SocialWorldState {
 
 export type RpsChoice = 'rock' | 'scissors' | 'paper';
 
+export interface AquariumFishEntry {
+  id: string;
+  catchId: 'ikan_nila' | 'ikan_mas' | 'udang';
+  label: string;
+  weightKg: number;
+  addedAt: number;
+}
+
+export type RoomDecorSlots = Partial<Record<DecorAnchorId, DecorItemId>>;
+
+export interface EconomyWorldState {
+  coins: Partial<Record<SlotId, number>>;
+  ownedDecor: Partial<Record<SlotId, DecorItemId[]>>;
+  roomDecor: Partial<Record<SlotId, RoomDecorSlots>>;
+  aquariums: Partial<Record<SlotId, AquariumFishEntry[]>>;
+}
+
 export interface PersistedRoomData {
   coLiving: CoLivingState;
   social?: SocialWorldState;
+  economy?: EconomyWorldState;
   gameDay: number;
   gameMinutes: number;
   weather: WeatherMode;
@@ -275,6 +310,9 @@ export interface PlayerState {
   hygiene: number;
   level: number;
   exp: number;
+  coins: number;
+  onScooter?: boolean;
+  sparkleTrail?: boolean;
   isSpeaking: boolean;
   avatar: AvatarConfig;
   lastUpdated: number;
@@ -296,6 +334,8 @@ export interface MovePayload {
   sleepBedId?: SlotId | null;
   seatId?: string | null;
   fishingBobber?: { gx: number; gy: number } | null;
+  onScooter?: boolean;
+  sparkleTrail?: boolean;
 }
 
 export interface ChatPayload {
@@ -443,4 +483,38 @@ export interface RpsRespondPayload {
 export interface RpsPickPayload {
   matchId: string;
   choice: RpsChoice;
+}
+
+export interface ShopSellPayload {
+  itemId: ItemId;
+  qty?: number;
+  all?: boolean;
+}
+
+export interface ShopBuyDecorPayload {
+  decorId: ShopDecorId;
+}
+
+export interface RoomSetDecorPayload {
+  anchorId: DecorAnchorId;
+  decorId: DecorItemId | null;
+}
+
+export interface AquariumAddFishPayload {
+  fishItemId: 'ikan_nila' | 'ikan_mas' | 'udang';
+}
+
+export interface AquariumRemoveFishPayload {
+  fishUid: string;
+}
+
+export interface ShopBuyGroceryPayload {
+  itemId: GroceryIngredientId;
+  qty?: number;
+}
+
+export interface ClawGrabPayload {
+  sessionId: string;
+  success: boolean;
+  prizeId?: RarePlushieId;
 }

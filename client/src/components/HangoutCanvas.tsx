@@ -35,6 +35,7 @@ import {
   INDOOR_ROOM_IDS,
   isBlockedGrid,
   isInApartmentRooftopPortalPad,
+  isInApartmentStreetGatePad,
   isInPoolWater,
   isNearDiningTable,
   isPointNearRadio,
@@ -47,12 +48,15 @@ import {
   pickBestSeat,
   RADIO_PROP,
   RECIPE_BY_ID,
+  ROOM_DECOR_ANCHORS,
   ROOM_HEIGHT,
   ROOM_STATIONS,
   ROOM_WIDTH,
   SCREEN_MOVE_SPEED,
   SEAT_BY_ID,
+  SHIPPING_BIN_PROP,
   SHOWER_BOOTHS,
+  SLOT_LIST,
   SLOTS,
   SPRITE_HEIGHT,
   STATION_LIST,
@@ -70,6 +74,16 @@ import {
   ROOFTOP_PROPS,
   ROOFTOP_SEAT_BY_ID,
 } from '../config/rooftopLayout';
+import {
+  findStreetAStarPath,
+  findStreetAutoSitSpot,
+  findStreetClickableSpotAtGrid,
+  findStreetSeatExitTile,
+  isInStreetGatePortalPad,
+  isStreetBlockedGrid,
+  STREET_PROPS,
+  STREET_SEAT_BY_ID,
+} from '../config/streetLayout';
 import type { DayNightAtmosphere } from '../engine/dayNight';
 import { gridToIso, isoToGrid } from '../engine/isoPrimitives';
 import {
@@ -87,6 +101,7 @@ import {
   type RenderablePlayer,
 } from '../engine/roomRenderer';
 import { renderRooftopWorldFrame } from '../engine/rooftopRenderer';
+import { renderStreetWorldFrame } from '../engine/streetRenderer';
 import { soundManager } from '../engine/soundManager';
 import type {
   CatPettedEvent,
@@ -107,6 +122,7 @@ import type {
   ChatBubble,
   CoLivingState,
   Direction,
+  EconomyWorldState,
   FloatingEmote,
   FloatingWorldText,
   GiftedStatus,
@@ -182,6 +198,15 @@ export type ContextActionTarget =
   | { kind: 'cinema'; id: 'cinema'; label: string; icon: string; color: string }
   | { kind: 'telescope'; id: 'telescope'; label: string; icon: string; color: string }
   | { kind: 'bbq'; id: 'bbq'; label: string; icon: string; color: string }
+  | { kind: 'street_gate'; id: 'street_gate'; label: string; icon: string; color: string }
+  | { kind: 'apartment_gate'; id: 'apartment_gate'; label: string; icon: string; color: string }
+  | { kind: 'shipping_bin'; id: 'shipping_bin'; label: string; icon: string; color: string }
+  | { kind: 'street_shipping_bin'; id: 'street_shipping_bin'; label: string; icon: string; color: string }
+  | { kind: 'cafe_shop'; id: 'cafe_shop'; label: string; icon: string; color: string }
+  | { kind: 'minimarket_shop'; id: 'minimarket_shop'; label: string; icon: string; color: string }
+  | { kind: 'claw_machine'; id: 'claw_machine'; label: string; icon: string; color: string }
+  | { kind: 'room_decor'; id: 'room_decor'; label: string; icon: string; color: string }
+  | { kind: 'room_aquarium'; id: SlotId; label: string; icon: string; color: string }
   | { kind: 'player'; id: string; nickname: string; label: string; icon: string; color: string };
 
 interface HangoutCanvasProps {
@@ -189,7 +214,10 @@ interface HangoutCanvasProps {
   cats: CatState[];
   coLiving: CoLivingState | null;
   social: SocialWorldState | null;
+  economy: EconomyWorldState | null;
   selfZoneId: WorldZoneId;
+  onScooter: boolean;
+  sparkleTrailEnabled: boolean;
   inventory: InventoryItem[];
   selfId: string | null;
   isAdmin: boolean;
@@ -214,6 +242,7 @@ interface HangoutCanvasProps {
   quickModeCommand: QuickModeCommand | null;
   navigateZoneCommand: NavigateZoneCommand | null;
   navigateRooftopCommand: { id: number; gx: number; gy: number } | null;
+  navigateStreetCommand: { id: number; gx: number; gy: number } | null;
   cookingAnimTrigger: { nonce: number; active: boolean } | null;
   lastJumpEvent: { nonce: number; playerId: string } | null;
   lastSocialEvent: (PlayerSocialEvent & { nonce: number }) | null;
@@ -235,8 +264,12 @@ interface HangoutCanvasProps {
     state: CharacterState,
     sleepBedId?: SlotId | null,
     seatId?: string | null,
-    fishingBobber?: { gx: number; gy: number } | null
+    fishingBobber?: { gx: number; gy: number } | null,
+    onScooter?: boolean,
+    sparkleTrail?: boolean
   ) => void;
+  onAutoDismountScooter: () => void;
+  onToggleScooterHotkey: () => void;
   onLocalStateChange: (state: CharacterState) => void;
   onLocalJump: () => void;
   onTriggerInteract: (stationId: SlotId, gx: number, gy: number, direction: Direction) => void;
@@ -266,6 +299,12 @@ interface HangoutCanvasProps {
   onOpenMading: () => void;
   onOpenWheel: () => void;
   onOpenPhotoFrame: () => void;
+  onOpenShippingBin: () => void;
+  onOpenDecorShop: () => void;
+  onOpenRoomDecor: () => void;
+  onOpenAquarium: (ownerSlot: SlotId) => void;
+  onOpenMinimarket: () => void;
+  onOpenClawMachine: () => void;
 }
 
 interface WalkPlan {
@@ -295,7 +334,15 @@ interface WalkPlan {
     | 'photo_frame'
     | 'cinema'
     | 'telescope'
-    | 'bbq';
+    | 'bbq'
+    | 'street_gate'
+    | 'apartment_gate'
+    | 'shipping_bin'
+    | 'street_shipping_bin'
+    | 'cafe_shop'
+    | 'minimarket_shop'
+    | 'claw_machine';
+  arrivalAquariumSlot?: SlotId;
 }
 
 interface CameraState {
@@ -328,6 +375,12 @@ const ROOFTOP_CAM_CENTER_BOUNDS = {
   minY: 140,
   maxY: 225,
 };
+const STREET_CAM_CENTER_BOUNDS = {
+  minX: -260,
+  maxX: 260,
+  minY: 120,
+  maxY: 345,
+};
 
 function screenDeltaToIsoDir(sx: number, sy: number, prev: Direction): Direction {
   if (Math.abs(sx) < 0.001 && Math.abs(sy) < 0.001) return prev;
@@ -342,7 +395,10 @@ export function HangoutCanvas({
   cats,
   coLiving,
   social,
+  economy,
   selfZoneId,
+  onScooter,
+  sparkleTrailEnabled,
   inventory,
   selfId,
   isAdmin,
@@ -367,6 +423,7 @@ export function HangoutCanvas({
   quickModeCommand,
   navigateZoneCommand,
   navigateRooftopCommand,
+  navigateStreetCommand,
   cookingAnimTrigger,
   lastJumpEvent,
   lastSocialEvent,
@@ -382,6 +439,8 @@ export function HangoutCanvas({
   onOpenOverlay,
   onCloseOverlay,
   onLocalMove,
+  onAutoDismountScooter,
+  onToggleScooterHotkey,
   onLocalStateChange,
   onLocalJump,
   onTriggerInteract,
@@ -411,6 +470,12 @@ export function HangoutCanvas({
   onOpenMading,
   onOpenWheel,
   onOpenPhotoFrame,
+  onOpenShippingBin,
+  onOpenDecorShop,
+  onOpenRoomDecor,
+  onOpenAquarium,
+  onOpenMinimarket,
+  onOpenClawMachine,
 }: HangoutCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -440,7 +505,10 @@ export function HangoutCanvas({
   const catPathsRef = useRef<Map<CatId, Array<{ gx: number; gy: number }>>>(new Map());
   const coLivingRef = useRef<CoLivingState | null>(coLiving);
   const socialRef = useRef<SocialWorldState | null>(social);
+  const economyRef = useRef<EconomyWorldState | null>(economy);
   const selfZoneIdRef = useRef<WorldZoneId>(selfZoneId);
+  const onScooterRef = useRef<boolean>(onScooter);
+  const sparkleTrailRef = useRef<boolean>(sparkleTrailEnabled);
   const portalCooldownUntilRef = useRef<number>(0);
   const selfIdRef = useRef<string | null>(selfId);
   const emotesRef = useRef<FloatingEmote[]>(emotes);
@@ -523,6 +591,14 @@ export function HangoutCanvas({
   const onOpenMadingRef = useRef(onOpenMading);
   const onOpenWheelRef = useRef(onOpenWheel);
   const onOpenPhotoFrameRef = useRef(onOpenPhotoFrame);
+  const onAutoDismountScooterRef = useRef(onAutoDismountScooter);
+  const onToggleScooterHotkeyRef = useRef(onToggleScooterHotkey);
+  const onOpenShippingBinRef = useRef(onOpenShippingBin);
+  const onOpenDecorShopRef = useRef(onOpenDecorShop);
+  const onOpenRoomDecorRef = useRef(onOpenRoomDecor);
+  const onOpenAquariumRef = useRef(onOpenAquarium);
+  const onOpenMinimarketRef = useRef(onOpenMinimarket);
+  const onOpenClawMachineRef = useRef(onOpenClawMachine);
 
   onLocalMoveRef.current = onLocalMove;
   onLocalStateChangeRef.current = onLocalStateChange;
@@ -553,9 +629,20 @@ export function HangoutCanvas({
   onOpenMadingRef.current = onOpenMading;
   onOpenWheelRef.current = onOpenWheel;
   onOpenPhotoFrameRef.current = onOpenPhotoFrame;
+  onAutoDismountScooterRef.current = onAutoDismountScooter;
+  onToggleScooterHotkeyRef.current = onToggleScooterHotkey;
+  onOpenShippingBinRef.current = onOpenShippingBin;
+  onOpenDecorShopRef.current = onOpenDecorShop;
+  onOpenRoomDecorRef.current = onOpenRoomDecor;
+  onOpenAquariumRef.current = onOpenAquarium;
+  onOpenMinimarketRef.current = onOpenMinimarket;
+  onOpenClawMachineRef.current = onOpenClawMachine;
   coLivingRef.current = coLiving;
   socialRef.current = social;
+  economyRef.current = economy;
   selfZoneIdRef.current = selfZoneId;
+  onScooterRef.current = onScooter;
+  sparkleTrailRef.current = sparkleTrailEnabled;
 
   // Ekspos fungsi tangkap PNG & thumbnail JPEG bersih untuk Mode Foto (📸)
   useEffect(() => {
@@ -756,6 +843,7 @@ export function HangoutCanvas({
         existing.hygiene = p.hygiene ?? existing.hygiene ?? 85;
         existing.level = p.level ?? existing.level ?? 1;
         existing.exp = p.exp ?? existing.exp ?? 0;
+        existing.coins = p.coins ?? existing.coins ?? 100;
 
         if (!isSelf) {
           existing.x = p.x;
@@ -765,9 +853,15 @@ export function HangoutCanvas({
           existing.sleepBedId = p.sleepBedId ?? null;
           existing.seatId = p.seatId ?? null;
           existing.fishingBobber = p.fishingBobber ?? null;
-        } else if (p.state.startsWith('interact_')) {
-          existing.state = p.state;
-          existing.direction = p.direction;
+          existing.onScooter = Boolean(p.onScooter);
+          existing.sparkleTrail = Boolean(p.sparkleTrail);
+        } else {
+          existing.onScooter = onScooterRef.current;
+          existing.sparkleTrail = (existing.level ?? 1) >= 8 && sparkleTrailRef.current;
+          if (p.state.startsWith('interact_')) {
+            existing.state = p.state;
+            existing.direction = p.direction;
+          }
         }
       }
     }
@@ -1064,15 +1158,21 @@ export function HangoutCanvas({
   };
 
   const standUpFromSeat = (self: RenderablePlayer, doHop: boolean) => {
-    const isRoof = selfZoneIdRef.current === 'rooftop';
+    const zId = selfZoneIdRef.current;
+    const isRoof = zId === 'rooftop';
+    const isSt = zId === 'street';
     const spot = self.seatId
       ? isRoof
         ? ROOFTOP_SEAT_BY_ID[self.seatId]
-        : SEAT_BY_ID[self.seatId]
+        : isSt
+          ? STREET_SEAT_BY_ID[self.seatId]
+          : SEAT_BY_ID[self.seatId]
       : null;
     const exit = isRoof
       ? findRooftopSeatExitTile(spot, self.renderGx, self.renderGy)
-      : findSeatExitTile(spot, self.renderGx, self.renderGy);
+      : isSt
+        ? findStreetSeatExitTile(spot, self.renderGx, self.renderGy)
+        : findSeatExitTile(spot, self.renderGx, self.renderGy);
     self.renderGx = exit.gx;
     self.renderGy = exit.gy;
     self.x = exit.gx;
@@ -1540,12 +1640,20 @@ export function HangoutCanvas({
         target.kind === 'photo_frame' ||
         target.kind === 'cinema' ||
         target.kind === 'telescope' ||
-        target.kind === 'bbq') &&
+        target.kind === 'bbq' ||
+        target.kind === 'street_gate' ||
+        target.kind === 'apartment_gate' ||
+        target.kind === 'shipping_bin' ||
+        target.kind === 'street_shipping_bin' ||
+        target.kind === 'cafe_shop' ||
+        target.kind === 'minimarket_shop' ||
+        target.kind === 'claw_machine') &&
       self
     ) {
       const triggerArrival = (kind: typeof target.kind) => {
         if (kind === 'rooftop_lift') onTravelZoneRef.current('rooftop');
-        else if (kind === 'apartment_lift') onTravelZoneRef.current('apartment');
+        else if (kind === 'apartment_lift' || kind === 'apartment_gate') onTravelZoneRef.current('apartment');
+        else if (kind === 'street_gate') onTravelZoneRef.current('street');
         else if (kind === 'whiteboard') onOpenWhiteboardRef.current();
         else if (kind === 'mading') onOpenMadingRef.current();
         else if (kind === 'wheel') onOpenWheelRef.current();
@@ -1553,6 +1661,10 @@ export function HangoutCanvas({
         else if (kind === 'cinema') onOpenPomodoroRef.current();
         else if (kind === 'telescope') onOpenTelescopeRef.current();
         else if (kind === 'bbq') onOpenBbqRef.current();
+        else if (kind === 'shipping_bin' || kind === 'street_shipping_bin') onOpenShippingBinRef.current();
+        else if (kind === 'cafe_shop') onOpenDecorShopRef.current();
+        else if (kind === 'minimarket_shop') onOpenMinimarketRef.current();
+        else if (kind === 'claw_machine') onOpenClawMachineRef.current();
       };
       const metaMap = {
         rooftop_lift: APARTMENT_PORTALS.rooftopLift,
@@ -1564,6 +1676,13 @@ export function HangoutCanvas({
         cinema: ROOFTOP_PROPS.cinema,
         telescope: ROOFTOP_PROPS.telescope,
         bbq: ROOFTOP_PROPS.bbq,
+        street_gate: APARTMENT_PORTALS.streetGate,
+        apartment_gate: STREET_PROPS.apartmentGate,
+        shipping_bin: SHIPPING_BIN_PROP,
+        street_shipping_bin: STREET_PROPS.shippingBin,
+        cafe_shop: STREET_PROPS.cafeShop,
+        minimarket_shop: STREET_PROPS.minimarket,
+        claw_machine: STREET_PROPS.clawMachine,
       };
       const meta = metaMap[target.kind];
       const sp = meta.interactSpot;
@@ -1574,7 +1693,9 @@ export function HangoutCanvas({
         const path =
           selfZoneIdRef.current === 'rooftop'
             ? findRooftopAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
-            : findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+            : selfZoneIdRef.current === 'street'
+              ? findStreetAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
+              : findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
         if (path.length > 0) {
           walkPlanRef.current = {
             waypoints: path,
@@ -1582,6 +1703,20 @@ export function HangoutCanvas({
             arrivalSocialProp: target.kind,
           };
           clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'room_decor') {
+      onOpenRoomDecorRef.current();
+    } else if (target.kind === 'room_aquarium' && self) {
+      const aqAnchor = ROOM_DECOR_ANCHORS[target.id]?.aquarium;
+      if (!aqAnchor || Math.hypot(self.renderGx - aqAnchor.gx, self.renderGy - aqAnchor.gy) <= 2.2) {
+        onOpenAquariumRef.current(target.id);
+      } else {
+        ensureReadyToWalk(self);
+        const path = findAStarPath(self.renderGx, self.renderGy, aqAnchor.gx, aqAnchor.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalAquariumSlot: target.id };
+          clickMarkerRef.current = { gx: aqAnchor.gx, gy: aqAnchor.gy, createdAt: performance.now() };
         }
       }
     } else if (target.kind === 'player') {
@@ -1650,6 +1785,27 @@ export function HangoutCanvas({
   }, [navigateRooftopCommand]);
 
   useEffect(() => {
+    if (!navigateStreetCommand || !selfIdRef.current) return;
+    if (selfZoneIdRef.current !== 'street') return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self) return;
+    ensureReadyToWalk(self);
+    const path = findStreetAStarPath(
+      self.renderGx,
+      self.renderGy,
+      navigateStreetCommand.gx,
+      navigateStreetCommand.gy
+    );
+    if (path.length === 0) return;
+    walkPlanRef.current = { waypoints: path };
+    clickMarkerRef.current = {
+      gx: navigateStreetCommand.gx,
+      gy: navigateStreetCommand.gy,
+      createdAt: performance.now(),
+    };
+  }, [navigateStreetCommand]);
+
+  useEffect(() => {
     if (!quickModeCommand || !selfIdRef.current) return;
     const self = renderPlayersRef.current.get(selfIdRef.current);
     if (!self) return;
@@ -1700,6 +1856,12 @@ export function HangoutCanvas({
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         triggerLocalJump();
+        return;
+      }
+
+      if (key === 'v' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        onToggleScooterHotkeyRef.current();
         return;
       }
 
@@ -1773,6 +1935,8 @@ export function HangoutCanvas({
       const currentSelfId = selfIdRef.current;
       const atm = atmosphereRef.current;
       const isRooftop = selfZoneIdRef.current === 'rooftop';
+      const isStreet = selfZoneIdRef.current === 'street';
+      const isApartment = !isRooftop && !isStreet;
       const activeZonePlayers: RenderablePlayer[] = [];
       for (const p of map.values()) {
         if ((p.zoneId ?? 'apartment') === selfZoneIdRef.current) {
@@ -1811,14 +1975,40 @@ export function HangoutCanvas({
           const prevState = selfPlayer.state;
           const prevDir = selfPlayer.direction;
           const prevSeatId = selfPlayer.seatId ?? null;
+          const prevScooter = Boolean(selfPlayer.onScooter);
 
           const currentlySwimming =
-            !isRooftop &&
+            isApartment &&
             selfPlayer.state !== 'sleep' &&
             isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy);
+
+          // Auto-turun skuter saat masuk indoor, berenang, tidur, duduk, atau di Rooftop
+          const currentAptZone = isApartment
+            ? getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy)
+            : null;
+          const isOutdoorForScooter =
+            isStreet || (isApartment && !currentAptZone?.isIndoor && !currentlySwimming);
+          if (
+            onScooterRef.current &&
+            (!isOutdoorForScooter ||
+              selfPlayer.state === 'sleep' ||
+              Boolean(selfPlayer.seatId) ||
+              (selfPlayer.level ?? 1) < 2)
+          ) {
+            onScooterRef.current = false;
+            selfPlayer.onScooter = false;
+            onAutoDismountScooterRef.current();
+          } else {
+            selfPlayer.onScooter =
+              onScooterRef.current && isOutdoorForScooter && (selfPlayer.level ?? 1) >= 2;
+          }
+          selfPlayer.sparkleTrail = (selfPlayer.level ?? 1) >= 8 && sparkleTrailRef.current;
+
           const effectiveSpeed = currentlySwimming
             ? SCREEN_MOVE_SPEED * SWIM_SPEED_MULTIPLIER
-            : SCREEN_MOVE_SPEED;
+            : selfPlayer.onScooter
+              ? SCREEN_MOVE_SPEED * 1.45
+              : SCREEN_MOVE_SPEED;
 
           const otherSeatPositions: Array<{ gx: number; gy: number; seatId?: string | null }> = [];
           for (const p of activeZonePlayers) {
@@ -1828,10 +2018,18 @@ export function HangoutCanvas({
           }
 
           const checkBlocked = (gx: number, gy: number) =>
-            isRooftop ? isRooftopBlockedGrid(gx, gy) : isBlockedGrid(gx, gy);
+            isRooftop
+              ? isRooftopBlockedGrid(gx, gy)
+              : isStreet
+                ? isStreetBlockedGrid(gx, gy)
+                : isBlockedGrid(gx, gy);
 
           if (selfPlayer.seatId) {
-            const spot = isRooftop ? ROOFTOP_SEAT_BY_ID[selfPlayer.seatId] : SEAT_BY_ID[selfPlayer.seatId];
+            const spot = isRooftop
+              ? ROOFTOP_SEAT_BY_ID[selfPlayer.seatId]
+              : isStreet
+                ? STREET_SEAT_BY_ID[selfPlayer.seatId]
+                : SEAT_BY_ID[selfPlayer.seatId];
             if (spot) {
               selfPlayer.renderGx = spot.seat.gx;
               selfPlayer.renderGy = spot.seat.gy;
@@ -1858,7 +2056,7 @@ export function HangoutCanvas({
 
             selfPlayer.direction = screenDeltaToIsoDir(sxInput, syInput, selfPlayer.direction);
             selfPlayer.state =
-              !isRooftop && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
+              isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
                 ? 'swim'
                 : 'walk';
             selfPlayer.sleepBedId = null;
@@ -1868,10 +2066,12 @@ export function HangoutCanvas({
             selfPlayer.x = selfPlayer.renderGx;
             selfPlayer.y = selfPlayer.renderGy;
 
-            if (now > sitExitCooldownUntilRef.current && selfPlayer.z <= 0.3) {
+            if (now > sitExitCooldownUntilRef.current && selfPlayer.z <= 0.3 && !selfPlayer.onScooter) {
               const autoSpot = isRooftop
                 ? findRooftopAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
-                : findAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions);
+                : isStreet
+                  ? findStreetAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
+                  : findAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions);
               if (autoSpot) {
                 selfPlayer.renderGx = autoSpot.seat.gx;
                 selfPlayer.renderGy = autoSpot.seat.gy;
@@ -1906,7 +2106,9 @@ export function HangoutCanvas({
                   selfPlayer.state = 'idle';
                   const spKind = plan.arrivalSocialProp;
                   if (spKind === 'rooftop_lift') onTravelZoneRef.current('rooftop');
-                  else if (spKind === 'apartment_lift') onTravelZoneRef.current('apartment');
+                  else if (spKind === 'apartment_lift' || spKind === 'apartment_gate')
+                    onTravelZoneRef.current('apartment');
+                  else if (spKind === 'street_gate') onTravelZoneRef.current('street');
                   else if (spKind === 'whiteboard') onOpenWhiteboardRef.current();
                   else if (spKind === 'mading') onOpenMadingRef.current();
                   else if (spKind === 'wheel') onOpenWheelRef.current();
@@ -1914,6 +2116,14 @@ export function HangoutCanvas({
                   else if (spKind === 'cinema') onOpenPomodoroRef.current();
                   else if (spKind === 'telescope') onOpenTelescopeRef.current();
                   else if (spKind === 'bbq') onOpenBbqRef.current();
+                  else if (spKind === 'shipping_bin' || spKind === 'street_shipping_bin')
+                    onOpenShippingBinRef.current();
+                  else if (spKind === 'cafe_shop') onOpenDecorShopRef.current();
+                  else if (spKind === 'minimarket_shop') onOpenMinimarketRef.current();
+                  else if (spKind === 'claw_machine') onOpenClawMachineRef.current();
+                } else if (plan.arrivalAquariumSlot) {
+                  selfPlayer.state = 'idle';
+                  onOpenAquariumRef.current(plan.arrivalAquariumSlot);
                 } else if (plan.arrivalSleepBed) {
                   const bed = BED_SPOTS[plan.arrivalSleepBed];
                   selfPlayer.renderGx = bed.sleepSpot.gx;
@@ -1979,7 +2189,9 @@ export function HangoutCanvas({
                 } else if (plan.arrivalSeatId) {
                   const spot = isRooftop
                     ? ROOFTOP_SEAT_BY_ID[plan.arrivalSeatId]
-                    : SEAT_BY_ID[plan.arrivalSeatId];
+                    : isStreet
+                      ? STREET_SEAT_BY_ID[plan.arrivalSeatId]
+                      : SEAT_BY_ID[plan.arrivalSeatId];
                   const occupied =
                     spot &&
                     otherSeatPositions.some(
@@ -1997,22 +2209,28 @@ export function HangoutCanvas({
                   } else {
                     selfPlayer.state = 'idle';
                   }
-                } else if (!isRooftop && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) {
+                } else if (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) {
                   selfPlayer.state = 'swim';
                 } else {
                   const autoEnd =
-                    now > sitExitCooldownUntilRef.current
+                    now > sitExitCooldownUntilRef.current && !selfPlayer.onScooter
                       ? isRooftop
                         ? findRooftopAutoSitSpot(
                             selfPlayer.renderGx,
                             selfPlayer.renderGy,
                             otherSeatPositions
                           )
-                        : findAutoSitSpot(
-                            selfPlayer.renderGx,
-                            selfPlayer.renderGy,
-                            otherSeatPositions
-                          )
+                        : isStreet
+                          ? findStreetAutoSitSpot(
+                              selfPlayer.renderGx,
+                              selfPlayer.renderGy,
+                              otherSeatPositions
+                            )
+                          : findAutoSitSpot(
+                              selfPlayer.renderGx,
+                              selfPlayer.renderGy,
+                              otherSeatPositions
+                            )
                       : null;
                   if (autoEnd) {
                     selfPlayer.renderGx = autoEnd.seat.gx;
@@ -2043,7 +2261,7 @@ export function HangoutCanvas({
 
               if (!moved) {
                 selfPlayer.state =
-                  !isRooftop && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
+                  isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
                     ? 'swim'
                     : 'idle';
                 walkPlanRef.current = null;
@@ -2054,7 +2272,7 @@ export function HangoutCanvas({
                   selfPlayer.direction
                 );
                 selfPlayer.state =
-                  !isRooftop && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
+                  isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)
                     ? 'swim'
                     : 'walk';
               }
@@ -2062,20 +2280,28 @@ export function HangoutCanvas({
             selfPlayer.x = selfPlayer.renderGx;
             selfPlayer.y = selfPlayer.renderGy;
           } else if (selfPlayer.state !== 'sleep') {
-            if (!isRooftop && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) {
+            if (isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy)) {
               selfPlayer.state = 'swim';
             } else if (selfPlayer.state === 'walk' || selfPlayer.state === 'swim') {
               selfPlayer.state = 'idle';
             }
           }
 
-          // Auto-portal berjalan masuk ke Lift Rooftop <-> Apartemen!
+          // Auto-portal berjalan masuk ke Lift Rooftop <-> Apartemen & Gerbang Depan <-> Jalan Kompleks!
           if (now > portalCooldownUntilRef.current && selfPlayer.state === 'walk') {
-            if (!isRooftop && isInApartmentRooftopPortalPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
+            if (isApartment && isInApartmentRooftopPortalPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
               portalCooldownUntilRef.current = now + 2200;
               walkPlanRef.current = null;
               onTravelZoneRef.current('rooftop');
+            } else if (isApartment && isInApartmentStreetGatePad(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('street');
             } else if (isRooftop && isInRooftopPortalPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('apartment');
+            } else if (isStreet && isInStreetGatePortalPad(selfPlayer.renderGx, selfPlayer.renderGy)) {
               portalCooldownUntilRef.current = now + 2200;
               walkPlanRef.current = null;
               onTravelZoneRef.current('apartment');
@@ -2088,11 +2314,18 @@ export function HangoutCanvas({
           ) {
             footstepTimerRef.current -= dt;
             if (footstepTimerRef.current <= 0) {
-              const surf = isRooftop
-                ? 'wood'
-                : getFloorSurfaceAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
-              soundManager.playFootstep(surf);
-              footstepTimerRef.current = surf === 'water' ? 0.36 : 0.28;
+              if (selfPlayer.onScooter) {
+                soundManager.playScooterRoll();
+                footstepTimerRef.current = 0.24;
+              } else {
+                const surf = isRooftop
+                  ? 'wood'
+                  : isStreet
+                    ? 'wood'
+                    : getFloorSurfaceAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
+                soundManager.playFootstep(surf);
+                footstepTimerRef.current = surf === 'water' ? 0.36 : 0.28;
+              }
             }
           } else {
             footstepTimerRef.current = 0.08;
@@ -2188,6 +2421,97 @@ export function HangoutCanvas({
                 label: 'Lihat Langit & Bintang',
                 icon: '🔭',
                 color: '#facc15',
+              };
+            } else {
+              let nearFriend: RenderablePlayer | null = null;
+              let nearFriendDist = 2.6;
+              for (const other of activeZonePlayers) {
+                if (other.id === currentSelfId) continue;
+                const d = Math.hypot(
+                  selfPlayer.renderGx - other.renderGx,
+                  selfPlayer.renderGy - other.renderGy
+                );
+                if (d < nearFriendDist) {
+                  nearFriendDist = d;
+                  nearFriend = other;
+                }
+              }
+              if (nearFriend) {
+                nextContext = {
+                  kind: 'player',
+                  id: nearFriend.id,
+                  nickname: nearFriend.nickname,
+                  label: `Interaksi ${nearFriend.nickname}`,
+                  icon: '🤝',
+                  color: '#67e8f9',
+                };
+              }
+            }
+          } else if (isStreet) {
+            if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.apartmentGate.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.apartmentGate.interactSpot.gy
+              ) <= STREET_PROPS.apartmentGate.interactRadius
+            ) {
+              nextContext = {
+                kind: 'apartment_gate',
+                id: 'apartment_gate',
+                label: 'Masuk ke Apartemen 🏠',
+                icon: '🏠',
+                color: '#f59e0b',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.cafeShop.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.cafeShop.interactSpot.gy
+              ) <= STREET_PROPS.cafeShop.interactRadius
+            ) {
+              nextContext = {
+                kind: 'cafe_shop',
+                id: 'cafe_shop',
+                label: 'Kafe & Toko Dekorasi',
+                icon: '☕',
+                color: '#fb923c',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.shippingBin.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.shippingBin.interactSpot.gy
+              ) <= STREET_PROPS.shippingBin.interactRadius
+            ) {
+              nextContext = {
+                kind: 'street_shipping_bin',
+                id: 'street_shipping_bin',
+                label: 'Kotak Jual (Shipping Bin)',
+                icon: '📦',
+                color: '#facc15',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.minimarket.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.minimarket.interactSpot.gy
+              ) <= STREET_PROPS.minimarket.interactRadius
+            ) {
+              nextContext = {
+                kind: 'minimarket_shop',
+                id: 'minimarket_shop',
+                label: 'Minimarket 24 Jam',
+                icon: '🏪',
+                color: '#38bdf8',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.clawMachine.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.clawMachine.interactSpot.gy
+              ) <= STREET_PROPS.clawMachine.interactRadius
+            ) {
+              nextContext = {
+                kind: 'claw_machine',
+                id: 'claw_machine',
+                label: 'Mesin Capit (25 🪙)',
+                icon: '🕹️',
+                color: '#f472b6',
               };
             } else {
               let nearFriend: RenderablePlayer | null = null;
@@ -2516,6 +2840,32 @@ export function HangoutCanvas({
                     icon: '🖼️',
                     color: '#fbbf24',
                   };
+                } else if (
+                  Math.hypot(
+                    selfPlayer.renderGx - APARTMENT_PORTALS.streetGate.interactSpot.gx,
+                    selfPlayer.renderGy - APARTMENT_PORTALS.streetGate.interactSpot.gy
+                  ) <= APARTMENT_PORTALS.streetGate.interactRadius
+                ) {
+                  nextContext = {
+                    kind: 'street_gate',
+                    id: 'street_gate',
+                    label: 'Keluar ke Jalan & Kafe 🛣️',
+                    icon: '🛣️',
+                    color: '#fbbf24',
+                  };
+                } else if (
+                  Math.hypot(
+                    selfPlayer.renderGx - SHIPPING_BIN_PROP.interactSpot.gx,
+                    selfPlayer.renderGy - SHIPPING_BIN_PROP.interactSpot.gy
+                  ) <= SHIPPING_BIN_PROP.interactRadius
+                ) {
+                  nextContext = {
+                    kind: 'shipping_bin',
+                    id: 'shipping_bin',
+                    label: 'Kotak Jual (Shipping Bin)',
+                    icon: '📦',
+                    color: '#facc15',
+                  };
                 } else if (isPointNearRadio(selfPlayer.renderGx, selfPlayer.renderGy)) {
                   nextContext = {
                     kind: 'radio',
@@ -2569,6 +2919,35 @@ export function HangoutCanvas({
                         icon: '🤝',
                         color: '#67e8f9',
                       };
+                    } else {
+                      // Cek apakah dekat Akuarium Mini di salah satu 8 kamar
+                      let nearAqSlot: SlotId | null = null;
+                      for (const sl of SLOT_LIST) {
+                        if (economyRef.current?.roomDecor?.[sl.id]?.aquarium !== 'akuarium') continue;
+                        const aq = ROOM_DECOR_ANCHORS[sl.id].aquarium;
+                        if (Math.hypot(selfPlayer.renderGx - aq.gx, selfPlayer.renderGy - aq.gy) <= 1.75) {
+                          nearAqSlot = sl.id;
+                          break;
+                        }
+                      }
+                      if (nearAqSlot) {
+                        nextContext = {
+                          kind: 'room_aquarium',
+                          id: nearAqSlot,
+                          label: `Lihat Akuarium ${SLOTS[nearAqSlot].name}`,
+                          icon: '🐠',
+                          color: '#38bdf8',
+                        };
+                      } else if (currentAptZone?.id === selfPlayer.avatar.slot) {
+                        // Di dalam kamar milik sendiri -> opsi Hias Kamar Pribadi!
+                        nextContext = {
+                          kind: 'room_decor',
+                          id: 'room_decor',
+                          label: 'Hias Kamar Pribadi',
+                          icon: '🛋️',
+                          color: '#f5b971',
+                        };
+                      }
                     }
                   }
                 }
@@ -2586,7 +2965,9 @@ export function HangoutCanvas({
             setNearbyTarget(nextContext);
           }
 
-          const zoneNow = isRooftop ? null : getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
+          const zoneNow = isApartment
+            ? getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy)
+            : null;
           const nextZoneId = zoneNow?.id ?? null;
           if (nextZoneId !== currentZoneRef.current) {
             currentZoneRef.current = nextZoneId;
@@ -2599,7 +2980,8 @@ export function HangoutCanvas({
           const stateOrDirChanged =
             selfPlayer.state !== prevState ||
             selfPlayer.direction !== prevDir ||
-            (selfPlayer.seatId ?? null) !== prevSeatId;
+            (selfPlayer.seatId ?? null) !== prevSeatId ||
+            Boolean(selfPlayer.onScooter) !== prevScooter;
 
           if (
             stateOrDirChanged ||
@@ -2613,7 +2995,9 @@ export function HangoutCanvas({
               selfPlayer.state,
               selfPlayer.sleepBedId ?? null,
               selfPlayer.seatId ?? null,
-              selfPlayer.fishingBobber ?? null
+              selfPlayer.fishingBobber ?? null,
+              Boolean(selfPlayer.onScooter),
+              Boolean(selfPlayer.sparkleTrail)
             );
           }
 
@@ -2708,6 +3092,17 @@ export function HangoutCanvas({
           const isoPt = gridToIso(p.renderGx, p.renderGy, p.state === 'sleep' ? 6 : 0);
           particles.emitStinkCloud(p.id, isoPt.x, isoPt.y, dt);
         }
+
+        // Lv. 8 Jejak Kilau Bintang (Sparkle Trail) untuk pemain yang bergerak / melompat
+        if (
+          (p.zoneId ?? 'apartment') === selfZoneIdRef.current &&
+          (p.level ?? 1) >= 8 &&
+          p.sparkleTrail !== false &&
+          (p.state === 'walk' || p.z > 0.5)
+        ) {
+          const isoPt = gridToIso(p.renderGx, p.renderGy, p.z);
+          particles.emitSparkleTrail(p.id, isoPt.x, isoPt.y, dt);
+        }
       }
 
       const chLerp = 1 - Math.exp(-3.8 * dt);
@@ -2770,17 +3165,23 @@ export function HangoutCanvas({
       }
 
       if (selfPlayer) {
-        const selfZone = getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy);
+        const selfZone = isApartment
+          ? getZoneAtGrid(selfPlayer.renderGx, selfPlayer.renderGy)
+          : null;
         soundManager.updateSpatialAmbience({
           weather: weatherRef.current,
           isIndoor: Boolean(selfZone?.isIndoor),
-          campfireOn: atm.campfireOn,
-          campfireDistance: Math.hypot(
-            selfPlayer.renderGx - CAMPFIRE_POS.gx,
-            selfPlayer.renderGy - CAMPFIRE_POS.gy
-          ),
-          poolDistance: getDistanceToPool(selfPlayer.renderGx, selfPlayer.renderGy),
-          inPool: isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy),
+          campfireOn: isApartment && atm.campfireOn,
+          campfireDistance: isApartment
+            ? Math.hypot(
+                selfPlayer.renderGx - CAMPFIRE_POS.gx,
+                selfPlayer.renderGy - CAMPFIRE_POS.gy
+              )
+            : 99,
+          poolDistance: isApartment
+            ? getDistanceToPool(selfPlayer.renderGx, selfPlayer.renderGy)
+            : 99,
+          inPool: isApartment && isInPoolWater(selfPlayer.renderGx, selfPlayer.renderGy),
           dt,
         });
       }
@@ -2807,7 +3208,7 @@ export function HangoutCanvas({
 
       particles.update(dt);
 
-      // 3. Smooth Follow Camera + Clamp (Apartment 48x48 vs Rooftop 26x22)
+      // 3. Smooth Follow Camera + Clamp (Apartment 48x48 vs Rooftop 26x22 vs Street 36x28)
       const cam = cameraRef.current;
       const targetDims = viewDimsRef.current;
       cam.w = targetDims.w;
@@ -2815,11 +3216,15 @@ export function HangoutCanvas({
 
       const focusPos = selfPlayer
         ? gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 12)
-        : gridToIso(isRooftop ? 13 : 23, isRooftop ? 10 : 17, 12);
+        : gridToIso(isRooftop ? 13 : isStreet ? 18 : 23, isRooftop ? 10 : isStreet ? 12 : 17, 12);
 
-      const camBounds = isRooftop ? ROOFTOP_CAM_CENTER_BOUNDS : CAM_CENTER_BOUNDS;
-      const minCamY = isRooftop ? camBounds.minY : Math.max(camBounds.minY, cam.h / 2 + 14);
-      const maxCamY = isRooftop ? camBounds.maxY : Math.min(camBounds.maxY, 748 - cam.h / 2);
+      const camBounds = isRooftop
+        ? ROOFTOP_CAM_CENTER_BOUNDS
+        : isStreet
+          ? STREET_CAM_CENTER_BOUNDS
+          : CAM_CENTER_BOUNDS;
+      const minCamY = isApartment ? Math.max(camBounds.minY, cam.h / 2 + 14) : camBounds.minY;
+      const maxCamY = isApartment ? Math.min(camBounds.maxY, 748 - cam.h / 2) : camBounds.maxY;
       const clampedX = Math.max(camBounds.minX, Math.min(camBounds.maxX, focusPos.x));
       const clampedY = Math.max(minCamY, Math.min(maxCamY, focusPos.y));
       const desiredX = clampedX - cam.w / 2;
@@ -2892,6 +3297,26 @@ export function HangoutCanvas({
         highlightBox = { box: ROOFTOP_PROPS.telescope.footprint, color: '#facc15' };
       } else if (promptTarget?.kind === 'bbq') {
         highlightBox = { box: ROOFTOP_PROPS.bbq.footprint, color: '#fb923c' };
+      } else if (promptTarget?.kind === 'street_gate') {
+        highlightBox = { box: APARTMENT_PORTALS.streetGate.portalPad, color: '#fbbf24' };
+      } else if (promptTarget?.kind === 'apartment_gate') {
+        highlightBox = { box: STREET_PROPS.apartmentGate.portalPad, color: '#f59e0b' };
+      } else if (promptTarget?.kind === 'shipping_bin') {
+        highlightBox = { box: SHIPPING_BIN_PROP.footprint, color: '#facc15' };
+      } else if (promptTarget?.kind === 'street_shipping_bin') {
+        highlightBox = { box: STREET_PROPS.shippingBin.footprint, color: '#facc15' };
+      } else if (promptTarget?.kind === 'cafe_shop') {
+        highlightBox = { box: STREET_PROPS.cafeShop.footprint, color: '#fb923c' };
+      } else if (promptTarget?.kind === 'minimarket_shop') {
+        highlightBox = { box: STREET_PROPS.minimarket.footprint, color: '#38bdf8' };
+      } else if (promptTarget?.kind === 'claw_machine') {
+        highlightBox = { box: STREET_PROPS.clawMachine.footprint, color: '#f472b6' };
+      } else if (promptTarget?.kind === 'room_aquarium') {
+        const aq = ROOM_DECOR_ANCHORS[promptTarget.id].aquarium;
+        highlightBox = {
+          box: { minX: aq.gx - 0.55, maxX: aq.gx + 0.55, minY: aq.gy - 0.4, maxY: aq.gy + 0.4 },
+          color: '#38bdf8',
+        };
       }
 
       // 4. Render World
@@ -2938,6 +3363,22 @@ export function HangoutCanvas({
           clickMarkerRef.current,
           now
         );
+      } else if (isStreet) {
+        renderStreetWorldFrame(
+          offCtx,
+          floorCamX,
+          floorCamY,
+          offW,
+          offH,
+          activeZonePlayers,
+          currentSelfId,
+          atm,
+          weatherRef.current,
+          particles,
+          highlightBox,
+          clickMarkerRef.current,
+          now
+        );
       } else {
         renderApartmentWorldFrame(
           offCtx,
@@ -2960,7 +3401,8 @@ export function HangoutCanvas({
           highlightBox,
           clickMarkerRef.current,
           now,
-          socialRef.current
+          socialRef.current,
+          economyRef.current
         );
       }
       offCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3006,7 +3448,7 @@ export function HangoutCanvas({
 
           const sleeping = p.state === 'sleep';
           const swimming =
-            !isRooftop && !sleeping && (p.state === 'swim' || isInPoolWater(p.renderGx, p.renderGy));
+            isApartment && !sleeping && (p.state === 'swim' || isInPoolWater(p.renderGx, p.renderGy));
           const isoPt = gridToIso(p.renderGx, p.renderGy, sleeping ? 6 : swimming ? -4 : p.z);
           const headY =
             isoPt.y - SPRITE_HEIGHT + (sleeping ? 12 : swimming ? 7 : 4) + p.speakBouncePx;
@@ -3200,6 +3642,32 @@ export function HangoutCanvas({
         } else if (promptTarget.kind === 'bbq') {
           const ap = ROOFTOP_PROPS.bbq.promptAnchor;
           anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'street_gate') {
+          const ap = APARTMENT_PORTALS.streetGate.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'apartment_gate') {
+          const ap = STREET_PROPS.apartmentGate.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'shipping_bin') {
+          const ap = SHIPPING_BIN_PROP.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'street_shipping_bin') {
+          const ap = STREET_PROPS.shippingBin.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'cafe_shop') {
+          const ap = STREET_PROPS.cafeShop.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'minimarket_shop') {
+          const ap = STREET_PROPS.minimarket.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'claw_machine') {
+          const ap = STREET_PROPS.clawMachine.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'room_aquarium') {
+          const aq = ROOM_DECOR_ANCHORS[promptTarget.id].aquarium;
+          anchor = gridToIso(aq.gx, aq.gy, 22);
+        } else if (promptTarget.kind === 'room_decor' && selfPlayer) {
+          anchor = gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 34);
         } else if (promptTarget.kind === 'cat') {
           const c = renderCatsRef.current.get(promptTarget.id);
           if (c) anchor = gridToIso(c.renderGx, c.renderGy, 20);
@@ -3239,6 +3707,7 @@ export function HangoutCanvas({
   const pickHoverTargetAtWorld = (wx: number, wy: number): ContextActionTarget | null => {
     const self = selfIdRef.current ? renderPlayersRef.current.get(selfIdRef.current) : null;
     const isRoof = selfZoneIdRef.current === 'rooftop';
+    const isSt = selfZoneIdRef.current === 'street';
 
     if (self) {
       let bestFriend: RenderablePlayer | null = null;
@@ -3285,6 +3754,47 @@ export function HangoutCanvas({
         return { kind: 'telescope', id: 'telescope', label: 'Lihat Langit & Bintang', icon: '🔭', color: '#facc15' };
       }
       return null;
+    }
+
+    if (isSt) {
+      if (inBox(STREET_PROPS.apartmentGate.footprint, 0.35) || inBox(STREET_PROPS.apartmentGate.portalPad, 0.15)) {
+        return { kind: 'apartment_gate', id: 'apartment_gate', label: 'Masuk ke Apartemen 🏠', icon: '🏠', color: '#f59e0b' };
+      }
+      if (inBox(STREET_PROPS.cafeShop.footprint, 0.35)) {
+        return { kind: 'cafe_shop', id: 'cafe_shop', label: 'Kafe & Toko Dekorasi', icon: '☕', color: '#fb923c' };
+      }
+      if (inBox(STREET_PROPS.shippingBin.footprint, 0.3)) {
+        return { kind: 'street_shipping_bin', id: 'street_shipping_bin', label: 'Kotak Jual (Shipping Bin)', icon: '📦', color: '#facc15' };
+      }
+      if (inBox(STREET_PROPS.minimarket.footprint, 0.35)) {
+        return { kind: 'minimarket_shop', id: 'minimarket_shop', label: 'Minimarket 24 Jam', icon: '🏪', color: '#38bdf8' };
+      }
+      if (inBox(STREET_PROPS.clawMachine.footprint, 0.3)) {
+        return { kind: 'claw_machine', id: 'claw_machine', label: 'Mesin Capit (25 🪙)', icon: '🕹️', color: '#f472b6' };
+      }
+      return null;
+    }
+
+    // Gerbang Selatan -> Jalan Kompleks & Kotak Jual Apartemen + Akuarium Kamar
+    if (inBox(APARTMENT_PORTALS.streetGate.footprint, 0.35) || inBox(APARTMENT_PORTALS.streetGate.portalPad, 0.12)) {
+      return { kind: 'street_gate', id: 'street_gate', label: 'Keluar ke Jalan & Kafe 🛣️', icon: '🛣️', color: '#fbbf24' };
+    }
+    if (inBox(SHIPPING_BIN_PROP.footprint, 0.3)) {
+      return { kind: 'shipping_bin', id: 'shipping_bin', label: 'Kotak Jual (Shipping Bin)', icon: '📦', color: '#facc15' };
+    }
+    for (const sl of SLOT_LIST) {
+      if (economyRef.current?.roomDecor?.[sl.id]?.aquarium !== 'akuarium') continue;
+      const aq = ROOM_DECOR_ANCHORS[sl.id].aquarium;
+      const aqMid = gridToIso(aq.gx, aq.gy, 12);
+      if (Math.hypot(wx - aqMid.x, wy - aqMid.y) <= 18) {
+        return {
+          kind: 'room_aquarium',
+          id: sl.id,
+          label: `Lihat Akuarium ${SLOTS[sl.id].name}`,
+          icon: '🐠',
+          color: '#38bdf8',
+        };
+      }
     }
 
     // Properti Lift Rooftop & 4 Objek Sosial Ruang Tengah (Apartemen)
@@ -3552,9 +4062,18 @@ export function HangoutCanvas({
 
     const { gx, gy } = isoToGrid(pt.wx, pt.wy);
     const isRoof = selfZoneIdRef.current === 'rooftop';
-    const pathFinder = isRoof ? findRooftopAStarPath : findAStarPath;
+    const isSt = selfZoneIdRef.current === 'street';
+    const pathFinder = isRoof
+      ? findRooftopAStarPath
+      : isSt
+        ? findStreetAStarPath
+        : findAStarPath;
 
-    const spot = isRoof ? findRooftopClickableSpotAtGrid(gx, gy) : findClickableSpotAtGrid(gx, gy);
+    const spot = isRoof
+      ? findRooftopClickableSpotAtGrid(gx, gy)
+      : isSt
+        ? findStreetClickableSpotAtGrid(gx, gy)
+        : findClickableSpotAtGrid(gx, gy);
     if (spot) {
       if (self.seatId === spot.id) return;
       let occupied = false;
