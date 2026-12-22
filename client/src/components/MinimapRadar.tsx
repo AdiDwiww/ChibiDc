@@ -6,19 +6,23 @@ import {
   SLOTS,
   WORLD_ZONES,
 } from '../config/roomLayout';
-import type { MapZoneId, PlayerState, WorldZoneId } from '../types';
+import type { MapZoneId, PlayerState, SpecialZonesState, WorldZoneId } from '../types';
 
 interface MinimapRadarProps {
   players: PlayerState[];
   selfId: string | null;
   selfZoneId: WorldZoneId;
   currentZoneId: MapZoneId | null;
+  special?: SpecialZonesState | null;
+  nightMarketOpen?: boolean;
   compact?: boolean;
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
   onNavigateStreetSpot?: (gx: number, gy: number) => void;
   onNavigateBeachSpot?: (gx: number, gy: number) => void;
   onNavigateForestSpot?: (gx: number, gy: number) => void;
+  onNavigateNightMarketSpot?: (gx: number, gy: number) => void;
+  onNavigateCaveSpot?: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onClose?: () => void;
@@ -78,6 +82,7 @@ const STREET_MINI_SPOTS: Array<{
   { id: 'bin', label: '📦 JUAL', color: '#eab308', left: 36, top: 26, width: 16, height: 15, gx: 15.45, gy: 10.8 },
   { id: 'market', label: '🏪 24H', color: '#38bdf8', left: 56, top: 24, width: 25, height: 20, gx: 25.0, gy: 7.2 },
   { id: 'claw', label: '🕹️ CAPIT', color: '#f472b6', left: 82, top: 24, width: 15, height: 20, gx: 29.8, gy: 7.3 },
+  { id: 'night_market', label: '🏮 PASAR', color: '#f97316', left: 76, top: 45, width: 21, height: 13, gx: 29.6, gy: 15.2 },
   { id: 'bus_forest', label: '🚌 HUTAN', color: '#22c55e', left: 3, top: 60, width: 21, height: 22, gx: 6.35, gy: 18.15 },
   { id: 'park', label: '⛲ TAMAN', color: '#4ade80', left: 26, top: 60, width: 48, height: 28, gx: 18.0, gy: 19.2 },
   { id: 'bus_beach', label: '🚌 PANTAI', color: '#06b6d4', left: 76, top: 60, width: 21, height: 22, gx: 29.65, gy: 18.15 },
@@ -121,17 +126,55 @@ const FOREST_MINI_SPOTS: Array<{
   { id: 'bus', label: '🚌 KOTA', color: '#fb923c', left: 40, top: 82, width: 22, height: 14, gx: 17.0, gy: 21.8 },
 ];
 
+const NIGHT_MARKET_MINI_SPOTS: Array<{
+  id: string;
+  label: string;
+  color: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  gx: number;
+  gy: number;
+}> = [
+  { id: 'exit', label: '🚪 KOTA', color: '#fb923c', left: 4, top: 40, width: 18, height: 22, gx: 6.2, gy: 12.2 },
+  { id: 'snacks', label: '🍢 JAJAN', color: '#f97316', left: 22, top: 10, width: 26, height: 20, gx: 10.8, gy: 8.2 },
+  { id: 'ringtoss', label: '🎯 GELANG', color: '#fde047', left: 56, top: 10, width: 28, height: 20, gx: 21.1, gy: 8.2 },
+  { id: 'carousel', label: '🎠 KOMIDI', color: '#f472b6', left: 36, top: 38, width: 28, height: 26, gx: 16.0, gy: 14.8 },
+  { id: 'fireworks', label: '🎆 API', color: '#38bdf8', left: 60, top: 68, width: 32, height: 22, gx: 23.3, gy: 15.2 },
+];
+
+const CRYSTAL_CAVE_MINI_SPOTS: Array<{
+  id: string;
+  label: string;
+  color: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  gx: number;
+  gy: number;
+}> = [
+  { id: 'pool', label: '💎 KOLAM', color: '#38bdf8', left: 10, top: 32, width: 32, height: 34, gx: 12.1, gy: 12.8 },
+  { id: 'hq', label: '🪑 MARKAS 8', color: '#c084fc', left: 52, top: 28, width: 38, height: 38, gx: 19.2, gy: 15.2 },
+  { id: 'exit', label: '🚪 KELUAR', color: '#fbbf24', left: 38, top: 80, width: 24, height: 15, gx: 14.0, gy: 18.2 },
+];
+
 export function MinimapRadar({
   players,
   selfId,
   selfZoneId,
   currentZoneId,
+  special,
+  nightMarketOpen = false,
   compact = false,
   onNavigateZone,
   onNavigateRooftopSpot,
   onNavigateStreetSpot,
   onNavigateBeachSpot,
   onNavigateForestSpot,
+  onNavigateNightMarketSpot,
+  onNavigateCaveSpot,
   onTravelZone,
   onSamperinPlayer,
   onClose,
@@ -349,6 +392,90 @@ export function MinimapRadar({
             </div>
             <div className="minimap-footer">🌲 Hutan Pinus ({zonePlayers.length} di sini)</div>
           </>
+        ) : selfZoneId === 'night_market' ? (
+          <>
+            <div className="minimap-canvas-box nightmarket-mini">
+              {NIGHT_MARKET_MINI_SPOTS.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="minimap-zone-btn outdoor"
+                  style={{
+                    left: `${sp.left}%`,
+                    top: `${sp.top}%`,
+                    width: `${sp.width}%`,
+                    height: `${sp.height}%`,
+                    ['--z-color' as string]: sp.color,
+                  }}
+                  onClick={() => onNavigateNightMarketSpot?.(sp.gx, sp.gy)}
+                  title={`Jalan ke ${sp.label}`}
+                >
+                  <span className="minimap-zone-label">{sp.label}</span>
+                </button>
+              ))}
+              {zonePlayers.map((p) => {
+                const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                const isSelf = p.id === selfId;
+                const px = Math.max(4, Math.min(96, ((p.x - 4.5) / 23) * 100));
+                const py = Math.max(4, Math.min(96, ((p.y - 4.8) / 15) * 100));
+                return (
+                  <div
+                    key={p.id}
+                    className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+                    style={{
+                      left: `${px}%`,
+                      top: `${py}%`,
+                      backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
+                    }}
+                    title={`${p.nickname} [${slotMeta.badge}]`}
+                  />
+                );
+              })}
+            </div>
+            <div className="minimap-footer">🏮 Pasar Malam ({zonePlayers.length} di sini)</div>
+          </>
+        ) : selfZoneId === 'crystal_cave' ? (
+          <>
+            <div className="minimap-canvas-box cave-mini">
+              {CRYSTAL_CAVE_MINI_SPOTS.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="minimap-zone-btn outdoor"
+                  style={{
+                    left: `${sp.left}%`,
+                    top: `${sp.top}%`,
+                    width: `${sp.width}%`,
+                    height: `${sp.height}%`,
+                    ['--z-color' as string]: sp.color,
+                  }}
+                  onClick={() => onNavigateCaveSpot?.(sp.gx, sp.gy)}
+                  title={`Jalan ke ${sp.label}`}
+                >
+                  <span className="minimap-zone-label">{sp.label}</span>
+                </button>
+              ))}
+              {zonePlayers.map((p) => {
+                const slotMeta = SLOTS[p.avatar.slot] ?? SLOTS.ilkom_1;
+                const isSelf = p.id === selfId;
+                const px = Math.max(4, Math.min(96, ((p.x - 4.0) / 20) * 100));
+                const py = Math.max(4, Math.min(96, ((p.y - 5.2) / 15) * 100));
+                return (
+                  <div
+                    key={p.id}
+                    className={`minimap-dot ${isSelf ? 'self' : ''} ${p.isSpeaking ? 'speaking' : ''}`}
+                    style={{
+                      left: `${px}%`,
+                      top: `${py}%`,
+                      backgroundColor: isSelf ? '#fef08a' : slotMeta.color,
+                    }}
+                    title={`${p.nickname} [${slotMeta.badge}]`}
+                  />
+                );
+              })}
+            </div>
+            <div className="minimap-footer">💎 Gua Kristal ({zonePlayers.length} di sini)</div>
+          </>
         ) : (
           <>
             <div className="minimap-canvas-box">
@@ -421,67 +548,77 @@ export function MinimapRadar({
         )
       ) : (
         <div className="world-map-list">
-          {WORLD_ZONES.map((wz) => {
-            const herePlayers = players.filter((p) => (p.zoneId ?? 'apartment') === wz.id);
-            const isHere = selfZoneId === wz.id;
-            return (
-              <div
-                key={wz.id}
-                className={`world-zone-card ${isHere ? 'current' : ''} ${!wz.playable ? 'locked' : ''}`}
-              >
-                <div className="world-zone-top">
-                  <div className="world-zone-title" title={wz.name}>
-                    <span>{wz.icon}</span>
-                    <strong>{compact ? wz.name.split(' ')[0] : wz.name}</strong>
-                    <span className="world-zone-count">{herePlayers.length}</span>
+          {WORLD_ZONES.filter((wz) => !wz.secret || Boolean(special?.crystalCaveDiscovered)).map(
+            (wz) => {
+              const herePlayers = players.filter((p) => (p.zoneId ?? 'apartment') === wz.id);
+              const isHere = selfZoneId === wz.id;
+              const isNightClosed = Boolean(wz.nightOnly && !nightMarketOpen);
+              const canEnter = wz.playable && !isNightClosed;
+              return (
+                <div
+                  key={wz.id}
+                  className={`world-zone-card ${isHere ? 'current' : ''} ${!canEnter ? 'locked' : ''}`}
+                >
+                  <div className="world-zone-top">
+                    <div className="world-zone-title" title={wz.name}>
+                      <span>{wz.icon}</span>
+                      <strong>
+                        {compact ? wz.name.split(' ').slice(0, 2).join(' ') : wz.name}
+                      </strong>
+                      <span className="world-zone-count">{herePlayers.length}</span>
+                    </div>
+                    {isNightClosed ? (
+                      <span className="world-zone-soon" title="Pasar Malam buka jam 19:00 – 03:00">
+                        19-03
+                      </span>
+                    ) : wz.playable ? (
+                      <button
+                        type="button"
+                        className={`ui-btn compact ${isHere ? 'ui-btn-ghost' : 'ui-btn-primary'}`}
+                        disabled={isHere}
+                        onClick={() => onTravelZone(wz.id)}
+                      >
+                        {isHere ? 'Di Sini' : 'Pindah'}
+                      </button>
+                    ) : (
+                      <span className="world-zone-soon">Segera</span>
+                    )}
                   </div>
-                  {wz.playable ? (
-                    <button
-                      type="button"
-                      className={`ui-btn compact ${isHere ? 'ui-btn-ghost' : 'ui-btn-primary'}`}
-                      disabled={isHere}
-                      onClick={() => onTravelZone(wz.id)}
-                    >
-                      {isHere ? 'Di Sini' : 'Pindah'}
-                    </button>
-                  ) : (
-                    <span className="world-zone-soon">Segera</span>
+
+                  {herePlayers.length > 0 && (
+                    <div className="world-zone-friends">
+                      {herePlayers.map((fp) => {
+                        const sm = SLOTS[fp.avatar.slot] ?? SLOTS.ilkom_1;
+                        const isSelf = fp.id === selfId;
+                        return (
+                          <div key={fp.id} className="world-friend-row">
+                            <span className="world-friend-name">
+                              <span
+                                className="world-friend-dot"
+                                style={{ backgroundColor: sm.color }}
+                              />
+                              {fp.nickname}
+                              {isSelf ? ' (Kamu)' : ''}
+                            </span>
+                            {!isSelf && canEnter && (
+                              <button
+                                type="button"
+                                className="samperin-btn"
+                                onClick={() => onSamperinPlayer(fp.id)}
+                                title={`Fast travel langsung ke ${fp.nickname}`}
+                              >
+                                ⚡ Samperin
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
-
-                {herePlayers.length > 0 && (
-                  <div className="world-zone-friends">
-                    {herePlayers.map((fp) => {
-                      const sm = SLOTS[fp.avatar.slot] ?? SLOTS.ilkom_1;
-                      const isSelf = fp.id === selfId;
-                      return (
-                        <div key={fp.id} className="world-friend-row">
-                          <span className="world-friend-name">
-                            <span
-                              className="world-friend-dot"
-                              style={{ backgroundColor: sm.color }}
-                            />
-                            {fp.nickname}
-                            {isSelf ? ' (Kamu)' : ''}
-                          </span>
-                          {!isSelf && wz.playable && (
-                            <button
-                              type="button"
-                              className="samperin-btn"
-                              onClick={() => onSamperinPlayer(fp.id)}
-                              title={`Fast travel langsung ke ${fp.nickname}`}
-                            >
-                              ⚡ Samperin
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+              );
+            }
+          )}
         </div>
       )}
     </aside>

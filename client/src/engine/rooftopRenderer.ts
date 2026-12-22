@@ -13,6 +13,7 @@ import {
 import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
+import type { SkyEffectSystem } from './skyEffects';
 import type { GridBox } from '../types';
 
 const outlineColor = ISO_OUTLINE;
@@ -243,7 +244,8 @@ export function renderRooftopWorldFrame(
   particles: ParticleSystem,
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
-  now: number
+  now: number,
+  skyEffects?: SkyEffectSystem
 ): void {
   ctx.imageSmoothingEnabled = false;
 
@@ -586,8 +588,9 @@ export function renderRooftopWorldFrame(
   drawBulbStrand(slA.x, slA.y, slB.x, slB.y, 7);
   drawBulbStrand(slB.x, slB.y, slC.x, slC.y, 6);
 
-  // Partikel dunia (percikan BBQ, bintang level up, proyektil item)
+  // Partikel dunia (percikan BBQ, bintang level up, proyektil item) + Kembang Api / Lentera
   particles.renderParticles(ctx);
+  if (skyEffects) skyEffects.renderInWorld(ctx, 'rooftop', now);
 
   // Rintik hujan diagonal di seluruh Rooftop (area terbuka!)
   if (weather === 'rain') {
@@ -644,6 +647,15 @@ export function renderRooftopWorldFrame(
         glowColor: '#bae6fd',
         glowAlpha: 0.12,
       },
+      ...(skyEffects
+        ? skyEffects.getLightSources('rooftop').map((sl) => ({
+            ...gridToIso(sl.gx, sl.gy, sl.gz),
+            radius: sl.cutR,
+            cutAlpha: sl.cutAlpha,
+            glowColor: `rgb(${sl.glowRgb[0]},${sl.glowRgb[1]},${sl.glowRgb[2]})`,
+            glowAlpha: sl.glowAlpha,
+          }))
+        : []),
     ];
 
     const lm = ensureRoofLightCanvas(viewW, viewH);

@@ -13,6 +13,7 @@ import { getItemSpriteCanvas } from './itemSprite';
 import { renderTwoPassLightmap, type LightSource } from './lightmap';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
+import type { SkyEffectSystem } from './skyEffects';
 import { drawPixelScooter, drawSwimFloatie } from './streetRenderer';
 
 function drawDiamond(
@@ -119,7 +120,8 @@ export function renderBeachWorldFrame(
   particles: ParticleSystem,
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
-  nowMs: number
+  nowMs: number,
+  skyEffects?: SkyEffectSystem
 ): void {
   const timeSec = nowMs / 1000;
   ctx.imageSmoothingEnabled = false;
@@ -414,6 +416,28 @@ export function renderBeachWorldFrame(
     },
   });
 
+  // Gerbang Batu Gua Kristal Rahasia di ujung timur-laut laut (dekati pakai Rakit!)
+  drawList.push({
+    depthKey: 28.2 + 19.8,
+    tieBreak: 3,
+    draw: () => {
+      // Pilar batu karang gelap & lengkungan gua laut dengan kilau kristal cyan!
+      drawBox(ctx, 27.5, 18.8, 1.3, 0.9, -4, 21, '#475569', '#334155', '#1e293b', 0.16);
+      drawBox(ctx, 27.5, 20.5, 1.3, 0.9, -4, 21, '#475569', '#334155', '#1e293b', 0.16);
+      drawBox(ctx, 27.3, 18.7, 1.7, 2.8, 16, 6, '#64748b', '#475569', '#334155', 0.1);
+      // Celah gua gelap + kristal cyan berkilau misterius
+      const cavePt = gridToIso(27.7, 19.85, 6);
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(Math.round(cavePt.x) - 6, Math.round(cavePt.y) - 9, 12, 13);
+      const shimmer = 0.55 + (Math.sin(timeSec * 3.8) + 1) * 0.22;
+      ctx.fillStyle = `rgba(34, 211, 238, ${shimmer.toFixed(2)})`;
+      ctx.fillRect(Math.round(cavePt.x) - 4, Math.round(cavePt.y) - 5, 3, 6);
+      ctx.fillRect(Math.round(cavePt.x) + 2, Math.round(cavePt.y) - 3, 2, 5);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(Math.round(cavePt.x) - 3, Math.round(cavePt.y) - 4, 1, 2);
+    },
+  });
+
   // Api Unggun Pasir
   drawList.push({
     depthKey: 10.0 + 11.4,
@@ -600,6 +624,7 @@ export function renderBeachWorldFrame(
   for (const item of drawList) item.draw();
 
   particles.renderParticles(ctx);
+  if (skyEffects) skyEffects.renderInWorld(ctx, 'beach', nowMs);
 
   // Hujan tropis jika cuaca hujan
   if (weather === 'rain') {
@@ -643,6 +668,9 @@ export function renderBeachWorldFrame(
       { gx: boatGx, gy: boatGy, gz: 6, cutR: 72, cutAlpha: 0.78, glowR: 62, glowRgb: [254, 240, 138], glowAlpha: 0.16 },
       // Cahaya halus area Ayunan Pantai
       { gx: 24.8, gy: 10.3, gz: 16, cutR: 74, cutAlpha: 0.7, glowR: 60, glowRgb: [255, 214, 150], glowAlpha: 0.12 },
+      // Pendaran kristal cyan misterius dari Gerbang Batu Gua Rahasia di ujung timur laut!
+      { gx: 27.7, gy: 19.8, gz: 8, cutR: 68, cutAlpha: 0.78, glowR: 58, glowRgb: [34, 211, 238], glowAlpha: 0.22 },
+      ...(skyEffects ? skyEffects.getLightSources('beach') : []),
     ];
     renderTwoPassLightmap(ctx, camX, camY, viewW, viewH, atmosphere.darknessColor, lights);
   }

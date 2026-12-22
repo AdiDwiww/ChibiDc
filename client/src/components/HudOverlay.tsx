@@ -14,6 +14,7 @@ import type {
   RpsChallengeInvite,
   SleepVoteState,
   SlotId,
+  SpecialZonesState,
   WeatherMode,
   WorldZoneId,
 } from '../types';
@@ -58,6 +59,8 @@ interface HudOverlayProps {
   desktopMinimapOpen: boolean;
   activePrompt: ContextActionTarget | null;
   currentZoneId: MapZoneId | null;
+  special?: SpecialZonesState | null;
+  nightMarketOpen?: boolean;
   zoneBanner: { label: string; icon: string; color: string } | null;
   sleepVote: SleepVoteState | null;
   sleepCountdownSecs: number | null;
@@ -78,6 +81,8 @@ interface HudOverlayProps {
   onNavigateStreetSpot: (gx: number, gy: number) => void;
   onNavigateBeachSpot: (gx: number, gy: number) => void;
   onNavigateForestSpot: (gx: number, gy: number) => void;
+  onNavigateNightMarketSpot: (gx: number, gy: number) => void;
+  onNavigateCaveSpot: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onRespondRps: (challengeId: string, accept: boolean) => void;
@@ -123,6 +128,8 @@ export function HudOverlay({
   desktopMinimapOpen,
   activePrompt,
   currentZoneId,
+  special,
+  nightMarketOpen,
   zoneBanner,
   sleepVote,
   sleepCountdownSecs,
@@ -143,6 +150,8 @@ export function HudOverlay({
   onNavigateStreetSpot,
   onNavigateBeachSpot,
   onNavigateForestSpot,
+  onNavigateNightMarketSpot,
+  onNavigateCaveSpot,
   onTravelZone,
   onSamperinPlayer,
   onRespondRps,
@@ -292,7 +301,11 @@ export function HudOverlay({
                     ? '🏖️ '
                     : selfZoneId === 'forest'
                       ? '🌲 '
-                      : ''}
+                      : selfZoneId === 'night_market'
+                        ? '🏮 '
+                        : selfZoneId === 'crystal_cave'
+                          ? '💎 '
+                          : ''}
               {isNarrowPortrait ? `H${atmosphere.gameDay}` : `Hari ${atmosphere.gameDay}`}
             </span>
             <span className="time-sep">•</span>
@@ -364,12 +377,16 @@ export function HudOverlay({
                 selfId={selfId}
                 selfZoneId={selfZoneId}
                 currentZoneId={currentZoneId}
+                special={special}
+                nightMarketOpen={nightMarketOpen}
                 compact
                 onNavigateZone={onNavigateZone}
                 onNavigateRooftopSpot={onNavigateRooftopSpot}
                 onNavigateStreetSpot={onNavigateStreetSpot}
                 onNavigateBeachSpot={onNavigateBeachSpot}
                 onNavigateForestSpot={onNavigateForestSpot}
+                onNavigateNightMarketSpot={onNavigateNightMarketSpot}
+                onNavigateCaveSpot={onNavigateCaveSpot}
                 onTravelZone={onTravelZone}
                 onSamperinPlayer={onSamperinPlayer}
                 onClose={onToggleDesktopMinimap}

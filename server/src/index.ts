@@ -9,12 +9,14 @@ import { Server } from 'socket.io';
 import { isValidSlot, RoomManager, sanitizeRoomId, VALID_SOCIAL_KINDS } from './rooms.js';
 import type {
   AdminKickPayload,
+  AdminToggleNightMarketPayload,
   AquariumAddFishPayload,
   AquariumRemoveFishPayload,
   AvatarUpdatePayload,
   BbqGrillPayload,
   BeachBoatMovePayload,
   CatPetPayload,
+  CaveDiscoverPayload,
   CharacterState,
   ChatPayload,
   ClawGrabPayload,
@@ -32,11 +34,15 @@ import type {
   MadingAddPayload,
   MadingDeletePayload,
   MovePayload,
+  NightMarketBuySnackPayload,
+  NightMarketBuyToyPayload,
+  OutdoorEffectUsePayload,
   PhotoFramePayload,
   PlayerFeedPayload,
   PlayerGiftItemPayload,
   PlayerStatsPayload,
   PomodoroActionPayload,
+  RingTossThrowPayload,
   RoomSetDecorPayload,
   RpsChallengePayload,
   RpsPickPayload,
@@ -228,6 +234,7 @@ io.on('connection', (socket) => {
       social: roomManager.getRoomSocial(player.roomId),
       economy: roomManager.getRoomEconomy(player.roomId),
       nature: roomManager.getRoomNature(player.roomId),
+      special: roomManager.getRoomSpecial(player.roomId),
       inventory,
       clock,
       sleepVote,
@@ -906,7 +913,16 @@ io.on('connection', (socket) => {
   socket.on('zone:travel', (payload: ZoneTravelPayload) => {
     if (!payload) return;
     const res = roomManager.travelZone(socket.id, payload.targetZoneId, payload.targetPlayerId);
-    if (!res) return;
+    if (!res) {
+      if (payload.targetZoneId === 'night_market') {
+        socket.emit('inventory:full', { message: '🏮 Pasar Malam buka pukul 19:00 – 03:00!' });
+      } else if (payload.targetZoneId === 'crystal_cave') {
+        socket.emit('inventory:full', {
+          message: '💎 Gua Kristal Rahasia belum ditemukan! Cari lewat Pantai atau Hutan!',
+        });
+      }
+      return;
+    }
     io.to(res.roomId).emit('player:zone_changed', {
       playerId: res.player.id,
       nickname: res.player.nickname,
@@ -1292,6 +1308,131 @@ io.on('connection', (socket) => {
     }
   });
 
+  // =========================================================================
+  // PASAR MALAM (ADMIN TOGGLE, JAJANAN, RING TOSS, KEMBANG API) & GUA KRISTAL RAHASIA
+  // =========================================================================
+  socket.on('admin:toggle_night_market', (payload: AdminToggleNightMarketPayload) => {
+    if (!payload) return;
+    const res = roomManager.toggleAdminNightMarket(socket.id, Boolean(payload.open));
+    if (!res) {
+      socket.emit('admin:error', { message: 'Hanya Admin [ILKOM 1] yang dapat membuka paksa Pasar Malam.' });
+      return;
+    }
+    io.to(res.roomId).emit('special:updated', { special: res.special, notice: res.notice });
+    for (const ev of res.evicted) {
+      io.to(res.roomId).emit('player:zone_changed', {
+        playerId: ev.id,
+        nickname: ev.nickname,
+        zoneId: ev.zoneId,
+        fromZoneId: 'night_market',
+        x: ev.x,
+        y: ev.y,
+        direction: ev.direction,
+      });
+    }
+  });
+
+  socket.on('cave:discover', (payload: CaveDiscoverPayload) => {
+    if (!payload || (payload.from !== 'beach' && payload.from !== 'forest')) return;
+    const res = roomManager.discoverAndEnterCrystalCave(socket.id, payload.from);
+    if (!res) return;
+    io.to(res.roomId).emit('player:zone_changed', {
+      playerId: res.player.id,
+      nickname: res.player.nickname,
+      zoneId: res.player.zoneId,
+      fromZoneId: res.fromZoneId,
+      x: res.player.x,
+      y: res.player.y,
+      direction: res.player.direction,
+    });
+    if (res.fromZoneId === 'beach') {
+      io.to(res.roomId).emit('nature:updated', { nature: res.nature });
+    }
+    if (res.firstTime) {
+      io.to(res.roomId).emit('special:updated', { special: res.special, notice: res.notice });
+      if (res.expAward) io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    }
+  });
+
+  socket.on('nightmarket:buy_snack', (payload: NightMarketBuySnackPayload) => {
+    if (!payload) return;
+    const res = roomManager.buyNightMarketSnack(socket.id, payload.snackId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('nightmarket:buy_toy', (payload: NightMarketBuyToyPayload) => {
+    if (!payload) return;
+    const res = roomManager.buyNightMarketToy(socket.id, payload.toyId);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory, floatText: res.floatText });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('ringtoss:start', () => {
+    const res = roomManager.startRingToss(socket.id);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('ringtoss:started', { sessionId: res.sessionId, coins: res.coins });
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy });
+  });
+
+  socket.on('ringtoss:throw', (payload: RingTossThrowPayload) => {
+    if (!payload || typeof payload.sessionId !== 'string') return;
+    const res = roomManager.resolveRingToss(socket.id, payload.sessionId, Number(payload.accuracy));
+    if (!res) return;
+    socket.emit('ringtoss:result', {
+      tier: res.tier,
+      coinsWon: res.coinsWon,
+      prizeId: res.prizeId,
+      prizeName: res.prizeName,
+      icon: res.icon,
+      coins: res.coins,
+    });
+    socket.emit('inventory:updated', {
+      inventory: res.inventory,
+      floatText: res.prizeName ? `+1 ${res.icon ?? '🏮'} ${res.prizeName}` : undefined,
+    });
+    if (res.expAward) io.to(res.roomId).emit('player:exp_gained', res.expAward);
+    io.to(res.roomId).emit('economy:updated', { economy: res.economy, notice: res.notice });
+  });
+
+  socket.on('world:use_toy', (payload: OutdoorEffectUsePayload) => {
+    if (!payload) return;
+    const res = roomManager.useOutdoorToy(socket.id, payload.itemId, payload.gx, payload.gy);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    socket.emit('inventory:updated', { inventory: res.inventory });
+    io.to(res.roomId).emit('player:held_updated', {
+      playerId: res.player.id,
+      heldItem: res.player.heldItem ?? null,
+    });
+    emitToSameZone(res.roomId, res.zoneId, 'world:sky_effect', {
+      zoneId: res.zoneId,
+      itemId: res.itemId,
+      gx: res.gx,
+      gy: res.gy,
+      playerId: res.player.id,
+      nickname: res.player.nickname,
+      timestamp: Date.now(),
+    });
+  });
+
   socket.on('disconnect', () => {
     const left = roomManager.leaveRoom(socket.id);
     if (left) {
@@ -1330,6 +1471,23 @@ setInterval(() => {
       if (clockTickCount % 10 === 0) {
         io.to(t.roomId).emit('world:clock', t.clock);
       }
+    }
+    if (t.evictedNightMarket && t.evictedNightMarket.length > 0) {
+      for (const ev of t.evictedNightMarket) {
+        io.to(t.roomId).emit('player:zone_changed', {
+          playerId: ev.id,
+          nickname: ev.nickname,
+          zoneId: ev.zoneId,
+          fromZoneId: 'night_market',
+          x: ev.x,
+          y: ev.y,
+          direction: ev.direction,
+        });
+      }
+      io.to(t.roomId).emit('special:updated', {
+        special: roomManager.getRoomSpecial(t.roomId),
+        notice: '🏮 Pasar Malam tutup (lewat 03:00)! Pengunjung kembali ke Jalan Kompleks.',
+      });
     }
   }
 }, 1000);

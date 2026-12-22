@@ -176,6 +176,37 @@ export function getMobileActionMeta(
   if (prompt.kind === 'forest_firefly') {
     return { icon: '✨', label: 'Tangkap', color: '#bef264' };
   }
+  if (prompt.kind === 'street_night_market') {
+    return { icon: '🏮', label: 'Pasar', color: '#f97316' };
+  }
+  if (prompt.kind === 'night_market_exit') {
+    return { icon: '🚪', label: 'Kota', color: '#fb923c' };
+  }
+  if (prompt.kind === 'nm_snacks') {
+    return { icon: '🍢', label: 'Jajan', color: '#f97316' };
+  }
+  if (prompt.kind === 'nm_ringtoss') {
+    return { icon: '🎯', label: 'Gelang', color: '#fde047' };
+  }
+  if (prompt.kind === 'nm_fireworks') {
+    return { icon: '🎆', label: 'Kembang', color: '#38bdf8' };
+  }
+  if (prompt.kind === 'nm_carousel') {
+    return { icon: '🎠', label: 'Komidi', color: '#f472b6' };
+  }
+  if (prompt.kind === 'forest_cave_crevice') {
+    return { icon: '💎', label: 'Gua', color: '#38bdf8' };
+  }
+  if (prompt.kind === 'cave_exit') {
+    return { icon: '🚪', label: 'Keluar', color: '#fbbf24' };
+  }
+  if (prompt.kind === 'cave_pool_fish') {
+    return {
+      icon: prompt.phase === 'bite' ? '💎' : '🎣',
+      label: prompt.phase === 'bite' ? 'Tarik!' : prompt.phase === 'casting' ? 'Tunggu' : 'Mancing',
+      color: prompt.phase === 'bite' ? '#facc15' : '#38bdf8',
+    };
+  }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
     icon: short?.icon ?? prompt.icon,

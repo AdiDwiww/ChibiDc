@@ -40,6 +40,9 @@ const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'cumi_cumi',
   'kepiting_merah',
   'kerang_mutiara',
+  'ikan_kristal',
+  'axolotl_cahaya',
+  'mutiara_gua',
   'jamur_hutan',
   'madu_liar',
   'daun_herbal',
@@ -283,12 +286,15 @@ export function RoomDecorModal({
   const ownedList = economy.ownedDecor[slotId] ?? [];
   const equippedMap = economy.roomDecor[slotId] ?? {};
 
-  // Gabungkan dekorasi yang sudah dibeli + boneka langka Mesin Capit + Toples Kunang-Kunang Hutan!
+  // Gabungkan dekorasi yang sudah dibeli + boneka langka Mesin Capit & Pasar Malam + Toples Kunang-Kunang!
   const availableDecorSet = useMemo(() => {
     const s = new Set<DecorItemId>(ownedList);
     for (const it of inventory) {
       if (
-        ((RARE_PLUSHIE_IDS as ItemId[]).includes(it.itemId) || it.itemId === 'toples_kunang') &&
+        ((RARE_PLUSHIE_IDS as ItemId[]).includes(it.itemId) ||
+          it.itemId === 'toples_kunang' ||
+          it.itemId === 'plush_lampion' ||
+          it.itemId === 'plush_kucing_emas') &&
         it.qty > 0
       ) {
         s.add(it.itemId as DecorItemId);
@@ -349,7 +355,7 @@ export function RoomDecorModal({
                 <div className="decor-empty-hint">
                   Belum punya item untuk slot ini. Beli di <strong>Kafe Cozy Corner</strong>
                   {anchorId === 'corner_a' || anchorId === 'corner_b'
-                    ? ', main Mesin Capit di Minimarket, atau tangkap Kunang-Kunang di Hutan malam!'
+                    ? ', main Mesin Capit / Lempar Gelang Pasar Malam, atau tangkap Kunang-Kunang di Hutan malam!'
                     : '!'}
                 </div>
               ) : (
@@ -414,6 +420,9 @@ const AQUARIUM_FISH_IDS: AquariumFishId[] = [
   'cumi_cumi',
   'kepiting_merah',
   'kerang_mutiara',
+  'ikan_kristal',
+  'axolotl_cahaya',
+  'mutiara_gua',
 ];
 
 export function AquariumModal({
@@ -478,7 +487,7 @@ export function AquariumModal({
         {fishes.length === 0 ? (
           <div className="coliving-empty-note">
             {isOwner
-              ? 'Masukkan Ikan Kolam atau tangkapan Laut (Tuna, Cumi, Kepiting, Kerang) dari Tas di bawah!'
+              ? 'Masukkan ikan dari Kolam, Pantai, atau spesies bercahaya Gua Kristal di bawah!'
               : 'Akuarium masih kosong.'}
           </div>
         ) : (

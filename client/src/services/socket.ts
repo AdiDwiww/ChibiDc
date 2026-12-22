@@ -12,6 +12,8 @@ import type {
   InventoryItem,
   ItemId,
   NatureWorldState,
+  NightMarketPlushieId,
+  NightMarketToyId,
   OccupiedSlotsMap,
   PlayerState,
   RarePlushieId,
@@ -21,6 +23,8 @@ import type {
   SlotId,
   SocialActionKind,
   SocialWorldState,
+  SpecialZonesState,
+  TableDishId,
   WeatherMode,
   WorldZoneId,
 } from '../types';
@@ -36,6 +40,7 @@ export interface RoomStateEvent {
   social?: SocialWorldState;
   economy?: EconomyWorldState;
   nature?: NatureWorldState;
+  special?: SpecialZonesState;
   inventory?: InventoryItem[];
   clock?: GameClockState;
   sleepVote?: SleepVoteState;
@@ -247,7 +252,7 @@ export interface PlayerFedFriendEvent {
 export interface TableDishPlacedEvent {
   playerId: string;
   slotIndex: number;
-  recipeId: RecipeId;
+  recipeId: TableDishId;
   timestamp: number;
 }
 
@@ -333,6 +338,35 @@ export interface ClawResultEvent {
 export interface NatureUpdatedEvent {
   nature: NatureWorldState;
   notice?: string;
+}
+
+export interface SpecialUpdatedEvent {
+  special: SpecialZonesState;
+  notice?: string;
+}
+
+export interface RingTossStartedEvent {
+  sessionId: string;
+  coins: number;
+}
+
+export interface RingTossResultEvent {
+  tier: 'jackpot' | 'prize' | 'exp' | 'miss';
+  coinsWon: number;
+  prizeId?: NightMarketPlushieId;
+  prizeName?: string;
+  icon?: string;
+  coins: number;
+}
+
+export interface WorldSkyEffectEvent {
+  zoneId: WorldZoneId;
+  itemId: NightMarketToyId;
+  gx: number;
+  gy: number;
+  playerId: string;
+  nickname: string;
+  timestamp: number;
 }
 
 export async function fetchRoomSlots(

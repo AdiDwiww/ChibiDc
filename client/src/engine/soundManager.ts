@@ -42,6 +42,9 @@ class SoundManager {
   private oceanWavePhase = 0;
   private crackleCooldown = 0;
   private cricketCooldown = 2.4;
+  private marketNoteCooldown = 0.6;
+  private marketStep = 0;
+  private caveDropCooldown = 1.6;
 
   // Lo-Fi BGM scheduler
   private bgmTimer: number | null = null;
@@ -404,6 +407,25 @@ class SoundManager {
         }
       } else {
         this.forestWindGain.gain.setTargetAtTime(0, now, 0.3);
+      }
+    }
+
+    // 6. Pasar Malam ('night_market'): alunan marimba pentatonik ceria pelan
+    if (input.zoneId === 'night_market') {
+      this.marketNoteCooldown -= input.dt;
+      if (this.marketNoteCooldown <= 0) {
+        this.marketNoteCooldown = 0.52 + (this.marketStep % 2 === 0 ? 0.14 : 0);
+        this.triggerNightMarketNote();
+        this.marketStep++;
+      }
+    }
+
+    // 7. Gua Kristal Rahasia ('crystal_cave'): tetesan air gua bergema lembut
+    if (input.zoneId === 'crystal_cave') {
+      this.caveDropCooldown -= input.dt;
+      if (this.caveDropCooldown <= 0) {
+        this.caveDropCooldown = 1.6 + Math.random() * 2.3;
+        this.triggerCaveWaterDrop();
       }
     }
   }
@@ -1034,6 +1056,93 @@ class SoundManager {
     // Kayuhan rakit kayu lembut di atas air laut
     this.playNoiseBurst('bandpass', 620, 320, 1.3, 0.16, 0.11, 0);
     this.playTone(190, 140, 0.09, 'triangle', 0.08, 0.01);
+  }
+
+  private triggerNightMarketNote(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmBus || this.settings.muted) return;
+    const melody = [523.25, 659.25, 783.99, 880, 783.99, 659.25, 587.33, 1046.5];
+    const freq = melody[this.marketStep % melody.length];
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.042, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.36);
+    osc.connect(gain);
+    gain.connect(this.bgmBus);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
+  private triggerCaveWaterDrop(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmBus || this.settings.muted) return;
+    const base = 740 + Math.random() * 520;
+    [0, 0.24, 0.5].forEach((delay, idx) => {
+      const start = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(base * 0.72, start);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.45, start + 0.065);
+      const peak = 0.055 * Math.pow(0.45, idx);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(peak, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0005, start + 0.16);
+      osc.connect(gain);
+      gain.connect(this.bgmBus!);
+      osc.start(start);
+      osc.stop(start + 0.18);
+    });
+  }
+
+  public playFireworkLaunch(): void {
+    this.playTone(420, 1480, 0.48, 'sine', 0.12, 0);
+    this.playNoiseBurst('bandpass', 2400, 3800, 2.2, 0.42, 0.09, 0);
+    this.playNoiseBurst('lowpass', 380, 90, 0.7, 0.36, 0.28, 0.56);
+    this.playNoiseBurst('bandpass', 1900, 820, 0.9, 0.3, 0.22, 0.58);
+    this.playTone(165, 52, 0.32, 'triangle', 0.2, 0.56);
+    for (let i = 0; i < 5; i++) {
+      this.playNoiseBurst('highpass', 3200 + i * 350, 2400, 1.8, 0.055, 0.11, 0.66 + i * 0.075);
+      this.playTone(1200 + i * 210, 900 + i * 150, 0.06, 'sine', 0.06, 0.68 + i * 0.075);
+    }
+  }
+
+  public playLanternRelease(): void {
+    this.playNoiseBurst('lowpass', 720, 340, 1.0, 0.28, 0.09, 0);
+    [523.25, 659.25, 987.77].forEach((n, i) => {
+      this.playTone(n, n * 1.01, 0.36, 'sine', 0.11, i * 0.09);
+    });
+  }
+
+  public playRingTossThrow(): void {
+    this.playNoiseBurst('bandpass', 1800, 900, 1.8, 0.12, 0.13, 0);
+    this.playTone(360, 620, 0.1, 'triangle', 0.11, 0);
+  }
+
+  public playRingTossResult(tier: 'jackpot' | 'prize' | 'exp' | 'miss'): void {
+    if (tier === 'jackpot') {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) =>
+        this.playTone(n, n, 0.22, 'triangle', 0.17, i * 0.065)
+      );
+    } else if (tier === 'prize' || tier === 'exp') {
+      [587.33, 783.99, 987.77].forEach((n, i) =>
+        this.playTone(n, n, 0.18, 'triangle', 0.15, i * 0.07)
+      );
+    } else {
+      this.playTone(310, 210, 0.16, 'triangle', 0.13, 0);
+      this.playTone(230, 165, 0.18, 'triangle', 0.12, 0.12);
+    }
+  }
+
+  public playCaveDiscover(): void {
+    const notes = [523.25, 659.25, 783.99, 1174.66, 1567.98, 2093.0];
+    notes.forEach((n, i) => {
+      this.playTone(n, n * 1.01, 0.42, 'sine', 0.13, i * 0.075);
+    });
   }
 }
 

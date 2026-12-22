@@ -57,6 +57,14 @@ export const FOREST_PROPS = {
   bridgeX: { min: 15.2, max: 18.8 },
   onsenRim: { minX: 21.8, maxX: 28.2, minY: 7.4, maxY: 12.2 } as GridBox,
   onsenWater: { minX: 22.5, maxX: 27.5, minY: 8.2, maxY: 11.5 } as GridBox,
+  secretCaveCrevice: {
+    // Celah Batu Kristal Bercahaya tersembunyi di balik pepohonan pojok kiri-atas Hutan!
+    footprint: { minX: 4.5, maxX: 5.5, minY: 5.0, maxY: 6.1 } as GridBox,
+    portalPad: { minX: 4.6, maxX: 6.0, minY: 5.1, maxY: 6.5 } as GridBox,
+    interactSpot: { gx: 5.5, gy: 6.1, direction: 'up_left' as Direction },
+    promptAnchor: { gx: 5.0, gy: 5.4, gz: 26 },
+    interactRadius: 1.9,
+  },
 };
 
 export const FOREST_OBSTACLES: GridBox[] = [
@@ -64,8 +72,8 @@ export const FOREST_OBSTACLES: GridBox[] = [
   FOREST_PROPS.campfire.footprint,
   FOREST_TENTS[0].footprint,
   FOREST_TENTS[1].footprint,
-  // Pohon pinus besar & batu berlumut (hanya batang/dasarnya, aman dari jalan & jembatan)
-  { minX: 5.2, maxX: 6.0, minY: 6.2, maxY: 7.0 },
+  // Pohon pinus besar & batu berlumut (berikan celah kecil ke pojok kiri atas menuju Gua Rahasia!)
+  { minX: 5.9, maxX: 6.6, minY: 6.7, maxY: 7.4 },
   { minX: 16.2, maxX: 17.0, minY: 6.0, maxY: 6.8 },
   { minX: 19.2, maxX: 20.0, minY: 6.4, maxY: 7.2 },
   { minX: 28.4, maxX: 29.2, minY: 13.0, maxY: 13.8 },
@@ -146,6 +154,11 @@ export function isInForestOnsen(gx: number, gy: number): boolean {
 
 export function isInForestBusPortalPad(gx: number, gy: number): boolean {
   const p = FOREST_PROPS.streetBusStop.portalPad;
+  return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
+}
+
+export function isInForestCaveCrevice(gx: number, gy: number): boolean {
+  const p = FOREST_PROPS.secretCaveCrevice.portalPad;
   return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
 }
 

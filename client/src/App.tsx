@@ -31,6 +31,11 @@ import {
   ShippingBinModal,
 } from './components/StreetEconomyModals';
 import {
+  FireworksShopModal,
+  NightMarketSnacksModal,
+  RingTossModal,
+} from './components/SpecialZoneModals';
+import {
   BbqModal,
   FramedPhotoModal,
   MadingModal,
@@ -43,6 +48,7 @@ import {
 } from './components/WorldSocialModals';
 import {
   isNearDiningTable,
+  isNightMarketScheduleOpen,
   MAJOR_GIFT_ITEMS,
   MAP_ZONES,
   pickRandomStationMessage,
@@ -91,13 +97,17 @@ import {
   type PlayerZoneChangedEvent,
   type RoomStateEvent,
   type RoomWeatherUpdatedEvent,
+  type RingTossResultEvent,
+  type RingTossStartedEvent,
   type RpsChallengedEvent,
   type RpsResultEvent,
   type RpsStartedEvent,
   type SlotRejectedEvent,
   type SlotsUpdatedEvent,
   type SocialUpdatedEvent,
+  type SpecialUpdatedEvent,
   type WhiteboardUpdatedEvent,
+  type WorldSkyEffectEvent,
 } from './services/socket';
 import {
   detectTouchEnvironment,
@@ -141,6 +151,8 @@ import type {
   MadingColor,
   MapZoneId,
   NatureWorldState,
+  NightMarketSnackId,
+  NightMarketToyId,
   OccupiedSlotsMap,
   PlayerState,
   QuickMode,
@@ -154,6 +166,8 @@ import type {
   SlotId,
   SocialActionKind,
   SocialWorldState,
+  SpecialZonesState,
+  TableDishId,
   TimeOverrideMode,
   TouchControlsMode,
   WeatherMode,
@@ -258,6 +272,15 @@ export default function App() {
   const [socialWorld, setSocialWorld] = useState<SocialWorldState | null>(null);
   const [economy, setEconomy] = useState<EconomyWorldState | null>(null);
   const [nature, setNature] = useState<NatureWorldState | null>(null);
+  const [special, setSpecial] = useState<SpecialZonesState>({
+    crystalCaveDiscovered: false,
+    adminForceNightMarketOpen: false,
+  });
+  const [ringTossSessionId, setRingTossSessionId] = useState<string | null>(null);
+  const [ringTossResult, setRingTossResult] = useState<RingTossResultEvent | null>(null);
+  const [lastSkyEffectEvent, setLastSkyEffectEvent] = useState<
+    (WorldSkyEffectEvent & { nonce: number }) | null
+  >(null);
   const [onScooter, setOnScooter] = useState<boolean>(false);
   const [sparkleTrailEnabled, setSparkleTrailEnabled] = useState<boolean>(() =>
     loadSparkleTrailEnabled()
@@ -353,6 +376,16 @@ export default function App() {
     gx: number;
     gy: number;
   } | null>(null);
+  const [navigateNightMarketCommand, setNavigateNightMarketCommand] = useState<{
+    id: number;
+    gx: number;
+    gy: number;
+  } | null>(null);
+  const [navigateCaveCommand, setNavigateCaveCommand] = useState<{
+    id: number;
+    gx: number;
+    gy: number;
+  } | null>(null);
 
   const joystickVectorRef = useRef<JoystickVector>({ sx: 0, sy: 0 });
   const capturePhotoRef = useRef<(() => { fullPng: string; thumbJpeg: string } | null) | null>(null);
@@ -376,6 +409,17 @@ export default function App() {
   const selfSlot: SlotId = selfPlayer?.avatar.slot ?? avatar.slot;
   const selfCoins: number = economy?.coins?.[selfSlot] ?? selfPlayer?.coins ?? 100;
   const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
+  const nightMarketOpen = isNightMarketScheduleOpen(
+    computedClock.gameMinutes,
+    Boolean(special.adminForceNightMarketOpen)
+  );
+  const canUseOutdoorToy =
+    selfZoneId === 'night_market' ||
+    selfZoneId === 'beach' ||
+    selfZoneId === 'rooftop' ||
+    selfZoneId === 'street' ||
+    selfZoneId === 'forest' ||
+    (selfZoneId === 'apartment' && (!currentZoneId || !MAP_ZONES[currentZoneId]?.isIndoor));
   const canUseScooter =
     selfLevel >= 2 &&
     currentState !== 'swim' &&
@@ -384,6 +428,7 @@ export default function App() {
     (selfZoneId === 'street' ||
       selfZoneId === 'beach' ||
       selfZoneId === 'forest' ||
+      selfZoneId === 'night_market' ||
       (selfZoneId === 'apartment' && (!currentZoneId || !MAP_ZONES[currentZoneId]?.isIndoor)));
   const nearDiningTable =
     selfPlayer && selfZoneId === 'apartment'
@@ -646,6 +691,7 @@ export default function App() {
       if (data.social) setSocialWorld(data.social);
       if (data.economy) setEconomy(data.economy);
       if (data.nature) setNature(data.nature);
+      if (data.special) setSpecial(data.special);
       if (Array.isArray(data.inventory)) setInventory(data.inventory);
       if (data.clock) setGameClock(data.clock);
       if (data.sleepVote) setSleepVote(data.sleepVote);
@@ -1039,6 +1085,35 @@ export default function App() {
     socket.on('nature:updated', (data: NatureUpdatedEvent) => {
       if (data.nature) setNature(data.nature);
       if (data.notice) pushToast(data.notice);
+    });
+
+    socket.on('special:updated', (data: SpecialUpdatedEvent) => {
+      if (data.special) {
+        setSpecial((prev) => {
+          if (!prev.crystalCaveDiscovered && data.special.crystalCaveDiscovered) {
+            soundManager.playCaveDiscover();
+          }
+          return data.special;
+        });
+      }
+      if (data.notice) pushToast(data.notice);
+    });
+
+    socket.on('ringtoss:started', (data: RingTossStartedEvent) => {
+      if (data?.sessionId) {
+        setRingTossResult(null);
+        setRingTossSessionId(data.sessionId);
+      }
+    });
+
+    socket.on('ringtoss:result', (data: RingTossResultEvent) => {
+      setRingTossSessionId(null);
+      setRingTossResult(data);
+      soundManager.playRingTossResult(data.tier);
+    });
+
+    socket.on('world:sky_effect', (data: WorldSkyEffectEvent) => {
+      setLastSkyEffectEvent({ ...data, nonce: Date.now() + Math.random() });
     });
 
     socket.on('claw:started', (data: ClawStartedEvent) => {
@@ -1499,6 +1574,79 @@ export default function App() {
     setNavigateForestCommand({ id: Date.now(), gx, gy });
   }, []);
 
+  const handleNavigateNightMarketSpot = useCallback((gx: number, gy: number) => {
+    setNavigateNightMarketCommand({ id: Date.now(), gx, gy });
+  }, []);
+
+  const handleNavigateCaveSpot = useCallback((gx: number, gy: number) => {
+    setNavigateCaveCommand({ id: Date.now(), gx, gy });
+  }, []);
+
+  const handleToggleAdminNightMarket = useCallback((open: boolean) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('admin:toggle_night_market', { open });
+  }, []);
+
+  const handleDiscoverCrystalCave = useCallback((from: 'beach' | 'forest') => {
+    if (!socketRef.current?.connected) return;
+    soundManager.playCaveDiscover();
+    setActiveOverlay('none');
+    setZoneTransitioning(true);
+    window.setTimeout(() => {
+      socketRef.current?.emit('cave:discover', { from });
+      window.setTimeout(() => setZoneTransitioning(false), 260);
+    }, 180);
+  }, []);
+
+  const handleOpenNightMarketSnacks = useCallback(
+    () => openOverlay('nightMarketSnacks'),
+    [openOverlay]
+  );
+  const handleOpenRingToss = useCallback(() => {
+    setRingTossResult(null);
+    openOverlay('ringToss');
+  }, [openOverlay]);
+  const handleOpenFireworksShop = useCallback(
+    () => openOverlay('fireworksShop'),
+    [openOverlay]
+  );
+
+  const handleBuyNightMarketSnack = useCallback((itemId: NightMarketSnackId) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('nightmarket:buy_snack', { snackId: itemId });
+  }, []);
+
+  const handleBuyNightMarketToy = useCallback((itemId: NightMarketToyId) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('nightmarket:buy_toy', { toyId: itemId });
+  }, []);
+
+  const handleStartRingToss = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('ringtoss:start', {});
+  }, []);
+
+  const handleThrowRingToss = useCallback((sessionId: string, accuracy: number) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('ringtoss:throw', { sessionId, accuracy });
+  }, []);
+
+  const handleUseOutdoorToy = useCallback(
+    (itemId: NightMarketToyId) => {
+      if (!socketRef.current?.connected) return;
+      if (!canUseOutdoorToy) {
+        pushToast('🎆 Keluar ke area outdoor dulu untuk menyalakan!');
+        return;
+      }
+      socketRef.current.emit('world:use_toy', {
+        itemId,
+        gx: selfPlayer?.x,
+        gy: selfPlayer?.y,
+      });
+    },
+    [canUseOutdoorToy, pushToast, selfPlayer?.x, selfPlayer?.y]
+  );
+
   const handleForageSpot = useCallback((spotId: string) => {
     if (!socketRef.current?.connected) return;
     soundManager.playForagePick();
@@ -1841,7 +1989,7 @@ export default function App() {
     socketRef.current.emit('fridge:withdraw', { itemId, qty, all });
   }, []);
 
-  const handlePlaceDishOnTableFromBag = useCallback((recipeId: RecipeId) => {
+  const handlePlaceDishOnTableFromBag = useCallback((recipeId: TableDishId) => {
     if (!socketRef.current?.connected) return;
     socketRef.current.emit('table:place', { recipeId, fromFridge: false });
   }, []);
@@ -2025,6 +2173,7 @@ export default function App() {
         economy={economy}
         nature={nature}
         selfZoneId={selfZoneId}
+        nightMarketOpen={nightMarketOpen}
         onScooter={onScooter}
         sparkleTrailEnabled={sparkleTrailEnabled}
         inventory={inventory}
@@ -2054,7 +2203,10 @@ export default function App() {
         navigateStreetCommand={navigateStreetCommand}
         navigateBeachCommand={navigateBeachCommand}
         navigateForestCommand={navigateForestCommand}
+        navigateNightMarketCommand={navigateNightMarketCommand}
+        navigateCaveCommand={navigateCaveCommand}
         cookingAnimTrigger={cookingAnimTrigger}
+        lastSkyEffectEvent={lastSkyEffectEvent}
         lastJumpEvent={lastJumpEvent}
         lastSocialEvent={lastSocialEvent}
         lastItemGiftedEvent={lastItemGiftedEvent}
@@ -2112,6 +2264,11 @@ export default function App() {
         onLeaveBeachBoat={handleLeaveBeachBoat}
         onMoveBeachBoat={handleMoveBeachBoat}
         onOnsenComplete={handleOnsenComplete}
+        onOpenNightMarketSnacks={handleOpenNightMarketSnacks}
+        onOpenRingToss={handleOpenRingToss}
+        onOpenFireworksShop={handleOpenFireworksShop}
+        onDiscoverCrystalCave={handleDiscoverCrystalCave}
+        onNotify={pushToast}
       />
 
       {/* ARSITEKTUR HUD 6 ZONA (Full-Viewport Flex/Grid, Zero Overlap!) */}
@@ -2148,6 +2305,8 @@ export default function App() {
         desktopMinimapOpen={desktopMinimapOpen}
         activePrompt={activePrompt}
         currentZoneId={currentZoneId}
+        special={special}
+        nightMarketOpen={nightMarketOpen}
         zoneBanner={zoneBanner}
         sleepVote={sleepVote}
         sleepCountdownSecs={sleepCountdownSecs}
@@ -2171,6 +2330,8 @@ export default function App() {
         onNavigateStreetSpot={handleNavigateStreetSpot}
         onNavigateBeachSpot={handleNavigateBeachSpot}
         onNavigateForestSpot={handleNavigateForestSpot}
+        onNavigateNightMarketSpot={handleNavigateNightMarketSpot}
+        onNavigateCaveSpot={handleNavigateCaveSpot}
         onTravelZone={handleTravelZone}
         onSamperinPlayer={handleSamperinPlayer}
         onRespondRps={handleRespondRps}
@@ -2189,10 +2350,12 @@ export default function App() {
           inventory={inventory}
           heldItem={selfPlayer?.heldItem ?? null}
           nearDiningTable={nearDiningTable}
+          canUseOutdoorToy={canUseOutdoorToy}
           selfHunger={selfHunger}
           onHold={handleHoldItem}
           onEat={handleEatInventoryItem}
           onPlaceOnTable={handlePlaceDishOnTableFromBag}
+          onUseOutdoorToy={handleUseOutdoorToy}
           onDiscard={handleDiscardInventoryItem}
           onClose={closeOverlay}
         />
@@ -2310,6 +2473,9 @@ export default function App() {
         <AdminModal
           players={players}
           selfId={selfId}
+          special={special}
+          nightMarketOpen={nightMarketOpen}
+          onToggleAdminNightMarket={handleToggleAdminNightMarket}
           onAdminKick={handleAdminKick}
           onClose={closeOverlay}
         />
@@ -2321,11 +2487,15 @@ export default function App() {
           selfId={selfId}
           selfZoneId={selfZoneId}
           currentZoneId={currentZoneId}
+          special={special}
+          nightMarketOpen={nightMarketOpen}
           onNavigateZone={handleNavigateZone}
           onNavigateRooftopSpot={handleNavigateRooftopSpot}
           onNavigateStreetSpot={handleNavigateStreetSpot}
           onNavigateBeachSpot={handleNavigateBeachSpot}
           onNavigateForestSpot={handleNavigateForestSpot}
+          onNavigateNightMarketSpot={handleNavigateNightMarketSpot}
+          onNavigateCaveSpot={handleNavigateCaveSpot}
           onTravelZone={handleTravelZone}
           onSamperinPlayer={handleSamperinPlayer}
           onClose={closeOverlay}
@@ -2489,6 +2659,39 @@ export default function App() {
           sparkleTrailEnabled={sparkleTrailEnabled}
           onToggleSparkleTrail={handleToggleSparkleTrail}
           onClose={closeOverlay}
+        />
+      )}
+
+      {/* MODAL PASAR MALAM (JAJANAN, LEMPAR GELANG, KEMBANG API & LENTERA) */}
+      {activeOverlay === 'nightMarketSnacks' && (
+        <NightMarketSnacksModal
+          coins={selfCoins}
+          inventory={inventory}
+          onBuySnack={handleBuyNightMarketSnack}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'fireworksShop' && (
+        <FireworksShopModal
+          coins={selfCoins}
+          inventory={inventory}
+          onBuyToy={handleBuyNightMarketToy}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'ringToss' && (
+        <RingTossModal
+          coins={selfCoins}
+          sessionId={ringTossSessionId}
+          lastResult={ringTossResult}
+          onStartRingToss={handleStartRingToss}
+          onThrowRingToss={handleThrowRingToss}
+          onClose={() => {
+            setRingTossSessionId(null);
+            closeOverlay();
+          }}
         />
       )}
 

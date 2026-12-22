@@ -22,8 +22,11 @@ import type {
   InventoryItem,
   ItemId,
   MapZoneId,
+  NightMarketToyId,
   PlayerState,
   RecipeId,
+  SpecialZonesState,
+  TableDishId,
   TimeOverrideMode,
   TouchControlsMode,
   WeatherMode,
@@ -85,10 +88,12 @@ interface InventoryModalProps {
   inventory: InventoryItem[];
   heldItem: ItemId | null;
   nearDiningTable: boolean;
+  canUseOutdoorToy: boolean;
   selfHunger: number;
   onHold: (itemId: ItemId | null) => void;
   onEat: (itemId: ItemId) => void;
-  onPlaceOnTable: (recipeId: RecipeId) => void;
+  onPlaceOnTable: (recipeId: TableDishId) => void;
+  onUseOutdoorToy: (itemId: NightMarketToyId) => void;
   onDiscard: (itemId: ItemId, qty: number) => void;
   onClose: () => void;
 }
@@ -97,10 +102,12 @@ export function InventoryModal({
   inventory,
   heldItem,
   nearDiningTable,
+  canUseOutdoorToy,
   selfHunger,
   onHold,
   onEat,
   onPlaceOnTable,
+  onUseOutdoorToy,
   onDiscard,
   onClose,
 }: InventoryModalProps) {
@@ -176,24 +183,45 @@ export function InventoryModal({
                 {selectedMeta.name} <span className="inv-meta-qty">x{selectedEntry.qty}</span>
               </strong>
               <small>
-                {selectedMeta.isCookedDish
-                  ? `Masakan Matang • 🍗 +${selectedMeta.hungerRestore ?? 40} Lapar`
-                  : selectedMeta.edible
-                    ? `Bisa Dimakan Segar • 🍗 +${selectedMeta.hungerRestore ?? 16} Lapar`
-                    : selectedMeta.isRawFish
-                      ? 'Hasil Kolam • Bisa dimasak atau iseng disuapkan ke teman!'
-                      : selectedMeta.category === 'sampah'
-                        ? 'Item Iseng Kolam • Bisa dijual 1 🪙 di Kotak Jual atau dibuang'
-                        : selectedMeta.category === 'boneka'
-                          ? 'Boneka Langka Mesin Capit • Pasang di Hias Kamar atau berikan ke teman!'
-                          : selectedMeta.category === 'jurusan'
-                            ? 'Item Khas Jurusan • Bisa dipegang atau diberikan ke teman!'
-                            : 'Bahan Dapur • Simpan di Kulkas atau olah di Kompor'}
+                {selectedMeta.isOutdoorToy
+                  ? 'Mainan Langit Outdoor • Nyalakan di area outdoor (sinkron ke semua teman!)'
+                  : selectedMeta.isCookedDish
+                    ? `Hidangan Siap Santap • 🍗 +${selectedMeta.hungerRestore ?? 40} Lapar`
+                    : selectedMeta.edible
+                      ? `Bisa Dimakan Segar • 🍗 +${selectedMeta.hungerRestore ?? 16} Lapar`
+                      : selectedMeta.isRawFish
+                        ? 'Hasil Mancing (Kolam/Laut/Gua) • Bisa dijual, dimasak, atau dipajang di Akuarium!'
+                        : selectedMeta.category === 'sampah'
+                          ? 'Item Iseng Kolam • Bisa dijual 1 🪙 di Kotak Jual atau dibuang'
+                          : selectedMeta.category === 'boneka'
+                            ? 'Boneka Pajangan Langka • Pasang di Hias Kamar atau berikan ke teman!'
+                            : selectedMeta.category === 'jurusan'
+                              ? 'Item Khas Jurusan • Bisa dipegang atau diberikan ke teman!'
+                              : 'Bahan Dapur • Simpan di Kulkas atau olah di Kompor'}
               </small>
             </div>
           </div>
 
           <div className="inv-inspector-actions">
+            {selectedMeta.isOutdoorToy && (
+              <button
+                type="button"
+                disabled={!canUseOutdoorToy}
+                className={`ui-btn compact ${canUseOutdoorToy ? 'ui-btn-accent' : 'ui-btn-ghost'}`}
+                title={
+                  canUseOutdoorToy
+                    ? 'Nyalakan sekarang di area outdoor!'
+                    : 'Keluar ke area outdoor (Halaman / Rooftop / Jalan / Pantai / Hutan / Pasar Malam) dulu'
+                }
+                onClick={() => {
+                  onUseOutdoorToy(selectedEntry.itemId as NightMarketToyId);
+                  onClose();
+                }}
+              >
+                {selectedEntry.itemId === 'kembang_api' ? '🎆 Nyalakan!' : '🏮 Lepaskan!'}
+              </button>
+            )}
+
             <button
               type="button"
               className={`ui-btn compact ${isHeldSelected ? 'ui-btn-accent' : 'ui-btn-secondary'}`}
@@ -223,7 +251,7 @@ export function InventoryModal({
                     : 'Dekati Meja Makan 8 Kursi untuk menaruh hidangan'
                 }
                 onClick={() => {
-                  onPlaceOnTable(selectedEntry.itemId as RecipeId);
+                  onPlaceOnTable(selectedEntry.itemId as TableDishId);
                   onClose();
                 }}
               >
@@ -1165,17 +1193,29 @@ export function SettingsModal({
 interface AdminModalProps {
   players: PlayerState[];
   selfId: string | null;
+  special: SpecialZonesState | null;
+  nightMarketOpen: boolean;
+  onToggleAdminNightMarket: (open: boolean) => void;
   onAdminKick: (targetPlayerId: string) => void;
   onClose: () => void;
 }
 
-export function AdminModal({ players, selfId, onAdminKick, onClose }: AdminModalProps) {
+export function AdminModal({
+  players,
+  selfId,
+  special,
+  nightMarketOpen,
+  onToggleAdminNightMarket,
+  onAdminKick,
+  onClose,
+}: AdminModalProps) {
   const kickable = players.filter((p) => p.id !== selfId);
+  const forceOpen = Boolean(special?.adminForceNightMarketOpen);
 
   return (
     <ModalShell
       title="👑 Panel Admin [ILKOM 1]"
-      subtitle={`Kelola penghuni apartemen (${players.length}/8 online)`}
+      subtitle={`Kelola penghuni & event dunia (${players.length}/8 online)`}
       ariaLabel="Panel Admin Ruangan"
       maxWidth={460}
       onClose={onClose}
@@ -1185,6 +1225,24 @@ export function AdminModal({ players, selfId, onAdminKick, onClose }: AdminModal
         </button>
       }
     >
+      <div className="settings-block" style={{ marginBottom: 10 }}>
+        <div className="settings-block-head">
+          <span>🏮 Pasar Malam (Jadwal 19:00 – 03:00)</span>
+          <span className={`settings-pill ${nightMarketOpen ? 'on' : 'off'}`}>
+            {nightMarketOpen ? 'BUKA' : 'TUTUP'}
+          </span>
+        </div>
+        <button
+          type="button"
+          className={`ui-btn compact full-width ${forceOpen ? 'ui-btn-accent' : 'ui-btn-secondary'}`}
+          onClick={() => onToggleAdminNightMarket(!forceOpen)}
+        >
+          {forceOpen
+            ? '🏮 Buka Paksa Pasar Malam: ON (Klik untuk Kembali Normal)'
+            : '🏮 Paksa Buka Pasar Malam Sekarang (Mode Tes)'}
+        </button>
+      </div>
+
       {kickable.length === 0 ? (
         <div className="coliving-empty-note">
           Belum ada penghuni lain di ruangan ini. Kamu dapat mengeluarkan penghuni lain dari sini
@@ -1236,11 +1294,15 @@ interface MinimapModalProps {
   selfId: string | null;
   selfZoneId: WorldZoneId;
   currentZoneId: MapZoneId | null;
+  special?: SpecialZonesState | null;
+  nightMarketOpen?: boolean;
   onNavigateZone: (zoneId: MapZoneId) => void;
   onNavigateRooftopSpot?: (gx: number, gy: number) => void;
   onNavigateStreetSpot?: (gx: number, gy: number) => void;
   onNavigateBeachSpot?: (gx: number, gy: number) => void;
   onNavigateForestSpot?: (gx: number, gy: number) => void;
+  onNavigateNightMarketSpot?: (gx: number, gy: number) => void;
+  onNavigateCaveSpot?: (gx: number, gy: number) => void;
   onTravelZone: (targetZoneId: WorldZoneId) => void;
   onSamperinPlayer: (targetPlayerId: string) => void;
   onClose: () => void;
@@ -1251,11 +1313,15 @@ export function MinimapModal({
   selfId,
   selfZoneId,
   currentZoneId,
+  special,
+  nightMarketOpen,
   onNavigateZone,
   onNavigateRooftopSpot,
   onNavigateStreetSpot,
   onNavigateBeachSpot,
   onNavigateForestSpot,
+  onNavigateNightMarketSpot,
+  onNavigateCaveSpot,
   onTravelZone,
   onSamperinPlayer,
   onClose,
@@ -1278,6 +1344,8 @@ export function MinimapModal({
         selfId={selfId}
         selfZoneId={selfZoneId}
         currentZoneId={currentZoneId}
+        special={special}
+        nightMarketOpen={nightMarketOpen}
         onNavigateZone={(z) => {
           onNavigateZone(z);
           onClose();
@@ -1296,6 +1364,14 @@ export function MinimapModal({
         }}
         onNavigateForestSpot={(gx, gy) => {
           onNavigateForestSpot?.(gx, gy);
+          onClose();
+        }}
+        onNavigateNightMarketSpot={(gx, gy) => {
+          onNavigateNightMarketSpot?.(gx, gy);
+          onClose();
+        }}
+        onNavigateCaveSpot={(gx, gy) => {
+          onNavigateCaveSpot?.(gx, gy);
           onClose();
         }}
         onTravelZone={(z) => {

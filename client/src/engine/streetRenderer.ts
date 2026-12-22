@@ -17,6 +17,7 @@ import {
 import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
+import type { SkyEffectSystem } from './skyEffects';
 
 interface LightSource {
   gx: number;
@@ -204,7 +205,9 @@ export function renderStreetWorldFrame(
   particles: ParticleSystem,
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
-  nowMs: number
+  nowMs: number,
+  nightMarketOpen = false,
+  skyEffects?: SkyEffectSystem
 ): void {
   const timeSec = nowMs / 1000;
   ctx.imageSmoothingEnabled = false;
@@ -633,6 +636,61 @@ export function renderStreetWorldFrame(
     },
   });
 
+  // 3D3. GERBANG LAMPION PASAR MALAM (Ujung Kanan Boulevard: Buka 19:00–03:00!)
+  drawList.push({
+    depthKey: 31.2 + 16.6,
+    tieBreak: 3,
+    draw: () => {
+      const f = STREET_PROPS.nightMarketGate.footprint;
+      // 2 Pilar gapura merah-emas tradisional
+      drawBox(ctx, f.minX + 0.12, f.minY + 0.08, 0.45, 0.45, 0, 29, '#dc2626', '#b91c1c', '#7f1d1d', 0.2);
+      drawBox(ctx, f.minX + 0.12, f.maxY - 0.55, 0.45, 0.45, 0, 29, '#dc2626', '#b91c1c', '#7f1d1d', 0.2);
+      // Atap gapura bertingkat
+      drawBox(ctx, f.minX - 0.08, f.minY - 0.05, 0.9, f.maxY - f.minY + 0.1, 28, 4.5, '#f59e0b', '#d97706', '#b45309', 0.1);
+      drawBox(ctx, f.minX + 0.04, f.minY + 0.15, 0.65, f.maxY - f.minY - 0.3, 32, 3, '#ef4444', '#dc2626', '#991b1b', 0);
+
+      // Deretan lampion merah-kuning bergoyang di bawah palang gerbang
+      for (let i = 0; i < 4; i++) {
+        const ly = f.minY + 0.65 + i * 0.62;
+        const sway = Math.sin(timeSec * 3.2 + i) * 1.2;
+        const lp = gridToIso(f.minX + 0.35, ly, 25);
+        ctx.fillStyle = nightMarketOpen ? (i % 2 === 0 ? '#ef4444' : '#facc15') : '#64748b';
+        ctx.fillRect(Math.round(lp.x + sway) - 2, Math.round(lp.y) - 2, 5, 6);
+        if (nightMarketOpen) {
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(Math.round(lp.x + sway) - 1, Math.round(lp.y), 3, 2);
+        }
+      }
+
+      // Jika TUTUP (di luar 19:00–03:00), pasang palang kayu & papan jadwal!
+      if (!nightMarketOpen) {
+        drawBox(ctx, f.minX + 0.15, f.minY + 0.5, 0.35, f.maxY - f.minY - 1.0, 5, 5, '#92400e', '#78350f', '#451a03', 0.12);
+      } else {
+        // Portal pad merah-emas berkilau saat BUKA!
+        const pad = STREET_PROPS.nightMarketGate.portalPad;
+        const glowA = 0.24 + (Math.sin(timeSec * 3.8) + 1) * 0.1;
+        drawDiamond(
+          ctx,
+          pad.minX,
+          pad.minY,
+          pad.maxX - pad.minX,
+          pad.maxY - pad.minY,
+          0.35,
+          `rgba(244, 63, 94, ${glowA.toFixed(2)})`,
+          '#fde047'
+        );
+      }
+
+      const signPt = gridToIso(f.minX + 0.35, (f.minY + f.maxY) / 2, 38);
+      ctx.fillStyle = nightMarketOpen ? '#7f1d1d' : '#1e293b';
+      ctx.fillRect(Math.round(signPt.x) - 28, Math.round(signPt.y) - 6, 56, 10);
+      ctx.fillStyle = nightMarketOpen ? '#fef08a' : '#cbd5e1';
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(nightMarketOpen ? 'PASAR MALAM' : 'BUKA 19-03', Math.round(signPt.x), Math.round(signPt.y) + 1);
+    },
+  });
+
   // 3E. LAMPU JALAN HANGAT & POHON KOTA
   const lamps: Array<[number, number]> = [
     [6.0, 12.2],
@@ -744,8 +802,9 @@ export function renderStreetWorldFrame(
   drawList.sort((a, b) => a.depthKey - b.depthKey || a.tieBreak - b.tieBreak);
   for (const item of drawList) item.draw();
 
-  // Partikel dunia (Sparkle Trail Lv.8+, proyektil, bintang level up)
+  // Partikel dunia (Sparkle Trail Lv.8+, proyektil, bintang level up) + Kembang Api / Lentera
   particles.renderParticles(ctx);
+  if (skyEffects) skyEffects.renderInWorld(ctx, 'street', nowMs);
 
   // Efek Hujan
   if (weather === 'rain') {
@@ -778,6 +837,11 @@ export function renderStreetWorldFrame(
       { gx: 18.0, gy: 5.0, gz: 18, cutR: 84, cutAlpha: 0.84, glowR: 72, glowRgb: [56, 189, 248], glowAlpha: 0.15 },
       // Air Mancur Taman Kota
       { gx: 18.0, gy: 21.1, gz: 10, cutR: 78, cutAlpha: 0.72, glowR: 68, glowRgb: [125, 211, 252], glowAlpha: 0.14 },
+      // Cahaya merah-emas meriah Gerbang Pasar Malam saat buka
+      ...(nightMarketOpen
+        ? [{ gx: 30.8, gy: 15.2, gz: 24, cutR: 105, cutAlpha: 0.92, glowR: 92, glowRgb: [251, 113, 133] as [number, number, number], glowAlpha: 0.22 }]
+        : []),
+      ...(skyEffects ? skyEffects.getLightSources('street') : []),
     ];
     for (const [lx, ly] of lamps) {
       lights.push({

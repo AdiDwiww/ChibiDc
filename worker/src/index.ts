@@ -25,13 +25,24 @@ type WeatherMode = 'clear' | 'rain';
 type SocialActionKind = 'highfive' | 'poke' | 'headpat' | 'pillow' | 'splash' | 'gift';
 type CatId = 'mochi' | 'oreo';
 type CatBehavior = 'walk' | 'sit' | 'sleep';
-type WorldZoneId = 'apartment' | 'rooftop' | 'street' | 'beach' | 'forest';
+type WorldZoneId =
+  | 'apartment'
+  | 'rooftop'
+  | 'street'
+  | 'beach'
+  | 'forest'
+  | 'night_market'
+  | 'crystal_cave';
 type MadingColor = 'yellow' | 'pink' | 'blue' | 'green' | 'lavender';
 type RpsChoice = 'rock' | 'paper' | 'scissors';
 
 type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
 type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' | 'es_krim';
 type OceanCatchId = 'ikan_tuna' | 'cumi_cumi' | 'kepiting_merah' | 'kerang_mutiara';
+type CaveCatchId = 'ikan_kristal' | 'axolotl_cahaya' | 'mutiara_gua';
+type NightMarketSnackId = 'sate_ayam' | 'martabak_manis' | 'jagung_keju';
+type NightMarketToyId = 'kembang_api' | 'lentera_terbang';
+type NightMarketPlushieId = 'plush_lampion' | 'plush_kucing_emas';
 type ForageItemId = 'jamur_hutan' | 'madu_liar' | 'daun_herbal' | 'buah_beri';
 type IngredientId =
   | 'mie'
@@ -45,8 +56,8 @@ type IngredientId =
   | OceanCatchId
   | ForageItemId
   | GroceryIngredientId;
-type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot' | OceanCatchId;
-type AquariumFishId = 'ikan_nila' | 'ikan_mas' | 'udang' | OceanCatchId;
+type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot' | OceanCatchId | CaveCatchId;
+type AquariumFishId = 'ikan_nila' | 'ikan_mas' | 'udang' | OceanCatchId | CaveCatchId;
 type RecipeId =
   | 'mie_telur'
   | 'nasi_goreng'
@@ -62,6 +73,7 @@ type RecipeId =
   | 'kepiting_padang'
   | 'sup_jamur'
   | 'teh_madu';
+type TableDishId = RecipeId | NightMarketSnackId;
 type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
 type ShopDecorId =
   | 'plush_kucing'
@@ -71,7 +83,7 @@ type ShopDecorId =
   | 'poster_retro'
   | 'gramofon'
   | 'akuarium';
-type DecorItemId = ShopDecorId | RarePlushieId | 'toples_kunang';
+type DecorItemId = ShopDecorId | RarePlushieId | NightMarketPlushieId | 'toples_kunang';
 type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 type MajorItemId =
   | 'major_ilkom_1'
@@ -82,7 +94,17 @@ type MajorItemId =
   | 'major_farmasi'
   | 'major_geografi'
   | 'major_bahasa_inggris';
-type ItemId = IngredientId | 'sepatu_bot' | RecipeId | MajorItemId | RarePlushieId | 'toples_kunang';
+type ItemId =
+  | IngredientId
+  | CaveCatchId
+  | NightMarketSnackId
+  | NightMarketToyId
+  | NightMarketPlushieId
+  | 'sepatu_bot'
+  | RecipeId
+  | MajorItemId
+  | RarePlushieId
+  | 'toples_kunang';
 
 interface AquariumFishEntry {
   id: string;
@@ -116,6 +138,11 @@ interface NatureWorldState {
   forageSpots: ForageSpotState[];
   boat: BeachBoatState;
 }
+interface SpecialZonesState {
+  crystalCaveDiscovered: boolean;
+  discoveredBy?: string;
+  adminForceNightMarketOpen: boolean;
+}
 
 interface InventoryItem {
   itemId: ItemId;
@@ -124,7 +151,7 @@ interface InventoryItem {
 
 interface DiningTableSlot {
   slotIndex: number;
-  dishId: RecipeId | null;
+  dishId: TableDishId | null;
   cookedBy: string;
   portionsLeft: number;
   placedAt: number;
@@ -256,6 +283,7 @@ interface WorkerWorldState {
   social?: SocialWorldState;
   economy?: EconomyWorldState;
   nature?: NatureWorldState;
+  special?: SpecialZonesState;
   lastStapleRestockAt: number;
   gameDay: number;
   gameMinutes: number;
@@ -420,6 +448,7 @@ const RAW_INGREDIENT_SET = new Set<IngredientId>([
 
 const AQUARIUM_FISH_SET = new Set<AquariumFishId>([
   'ikan_nila', 'ikan_mas', 'udang', 'ikan_tuna', 'cumi_cumi', 'kepiting_merah', 'kerang_mutiara',
+  'ikan_kristal', 'axolotl_cahaya', 'mutiara_gua',
 ]);
 const FORAGE_ITEMS: ForageItemId[] = ['jamur_hutan', 'madu_liar', 'daun_herbal', 'buah_beri'];
 const FOREST_FORAGE_ANCHORS = [
@@ -439,25 +468,47 @@ const BOAT_SEAT_OFFSETS = [
   { dx: 0.58, dy: 0.42 },
 ];
 const RARE_PLUSHIE_LIST: RarePlushieId[] = ['plush_bebek', 'plush_dino', 'plush_panda', 'plush_alien'];
-const RARE_PLUSHIE_SET = new Set<ItemId>([...RARE_PLUSHIE_LIST, 'toples_kunang']);
+const NIGHT_MARKET_PLUSHIES: NightMarketPlushieId[] = ['plush_lampion', 'plush_kucing_emas'];
+const RARE_PLUSHIE_SET = new Set<ItemId>([...RARE_PLUSHIE_LIST, ...NIGHT_MARKET_PLUSHIES, 'toples_kunang']);
 const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'tomat', 'bayam', 'jagung', 'stroberi', 'cabai', 'telur',
   'ikan_nila', 'ikan_mas', 'udang', 'ikan_tuna', 'cumi_cumi', 'kepiting_merah', 'kerang_mutiara',
+  'ikan_kristal', 'axolotl_cahaya', 'mutiara_gua',
   'jamur_hutan', 'madu_liar', 'daun_herbal', 'buah_beri', 'sepatu_bot',
 ]);
 const VALID_DECOR_ANCHORS = new Set<DecorAnchorId>(['wall', 'corner_a', 'corner_b', 'rug', 'aquarium']);
 const CLAW_COST = 25;
+const RING_TOSS_COST = 15;
 const STARTING_COINS = 100;
+
+const WORKER_NIGHT_MARKET_SNACKS: Record<
+  NightMarketSnackId,
+  { id: NightMarketSnackId; name: string; icon: string; price: number; hungerRestore: number }
+> = {
+  sate_ayam: { id: 'sate_ayam', name: 'Sate Ayam', icon: '🍢', price: 25, hungerRestore: 54 },
+  martabak_manis: { id: 'martabak_manis', name: 'Martabak Manis', icon: '🥞', price: 32, hungerRestore: 64 },
+  jagung_keju: { id: 'jagung_keju', name: 'Jagung Bakar Keju', icon: '🌽', price: 20, hungerRestore: 42 },
+};
+const WORKER_NIGHT_MARKET_TOYS: Record<
+  NightMarketToyId,
+  { id: NightMarketToyId; name: string; icon: string; price: number }
+> = {
+  kembang_api: { id: 'kembang_api', name: 'Kembang Api', icon: '🎆', price: 20 },
+  lentera_terbang: { id: 'lentera_terbang', name: 'Lentera Terbang', icon: '🏮', price: 15 },
+};
 
 const WORKER_SELL_PRICES: Partial<Record<ItemId, number>> = {
   tomat: 10, bayam: 9, jagung: 12, stroberi: 15, cabai: 11, telur: 12,
   ikan_nila: 24, ikan_mas: 28, udang: 30, sepatu_bot: 1,
   ikan_tuna: 38, cumi_cumi: 34, kepiting_merah: 42, kerang_mutiara: 65,
+  ikan_kristal: 75, axolotl_cahaya: 95, mutiara_gua: 110,
   jamur_hutan: 16, madu_liar: 22, daun_herbal: 14, buah_beri: 18, toples_kunang: 40,
   mie_telur: 28, nasi_goreng: 42, ikan_bakar: 52, sup_ikan: 60, udang_mentega: 56,
   smoothie_stroberi: 36, jagung_bakar: 26, ramen_spesial: 78, steak_panggang: 84, kue_ulang_tahun: 92,
   cumi_bakar: 58, kepiting_padang: 76, sup_jamur: 52, teh_madu: 46,
+  sate_ayam: 16, martabak_manis: 20, jagung_keju: 13,
   plush_bebek: 35, plush_dino: 35, plush_panda: 35, plush_alien: 45,
+  plush_lampion: 50, plush_kucing_emas: 60,
 };
 
 const WORKER_GROCERY_PRICES: Record<GroceryIngredientId, number> = {
@@ -480,6 +531,8 @@ const WORKER_DECOR_RULES: Record<
   plush_panda: { name: 'Boneka Panda Langka', icon: '🐼', price: 0, anchors: ['corner_a', 'corner_b'] },
   plush_alien: { name: 'Boneka Alien Langka', icon: '👽', price: 0, anchors: ['corner_a', 'corner_b'] },
   toples_kunang: { name: 'Toples Kunang-Kunang', icon: '✨', price: 0, anchors: ['corner_a', 'corner_b'] },
+  plush_lampion: { name: 'Boneka Lampion Pasar', icon: '🏮', price: 0, anchors: ['corner_a', 'corner_b'] },
+  plush_kucing_emas: { name: 'Kucing Hoki Emas', icon: '🐱', price: 0, anchors: ['corner_a', 'corner_b'] },
 };
 
 const CROP_GROW_MS: Record<CropId, number> = {
@@ -552,6 +605,16 @@ const WORKER_ITEMS: Record<ItemId, WorkerItemInfo> = {
   plush_dino: { id: 'plush_dino', name: 'Boneka Dino Langka', icon: '🦖' },
   plush_panda: { id: 'plush_panda', name: 'Boneka Panda Langka', icon: '🐼' },
   plush_alien: { id: 'plush_alien', name: 'Boneka Alien Langka', icon: '👽' },
+  plush_lampion: { id: 'plush_lampion', name: 'Boneka Lampion Pasar', icon: '🏮' },
+  plush_kucing_emas: { id: 'plush_kucing_emas', name: 'Kucing Hoki Emas', icon: '🐱' },
+  sate_ayam: { id: 'sate_ayam', name: 'Sate Ayam', icon: '🍢', edible: true, hungerRestore: 54, isCookedDish: true },
+  martabak_manis: { id: 'martabak_manis', name: 'Martabak Manis', icon: '🥞', edible: true, hungerRestore: 64, isCookedDish: true },
+  jagung_keju: { id: 'jagung_keju', name: 'Jagung Bakar Keju', icon: '🌽', edible: true, hungerRestore: 42, isCookedDish: true },
+  kembang_api: { id: 'kembang_api', name: 'Kembang Api', icon: '🎆' },
+  lentera_terbang: { id: 'lentera_terbang', name: 'Lentera Terbang', icon: '🏮' },
+  ikan_kristal: { id: 'ikan_kristal', name: 'Ikan Kristal', icon: '💎', isRawFish: true, hungerRestore: 14 },
+  axolotl_cahaya: { id: 'axolotl_cahaya', name: 'Axolotl Bercahaya', icon: '🦎', isRawFish: true, hungerRestore: 14 },
+  mutiara_gua: { id: 'mutiara_gua', name: 'Mutiara Gua', icon: '🐚' },
   major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾' },
   major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️' },
   major_ilkom_3: { id: 'major_ilkom_3', name: 'Boba Lavender', icon: '🧋', edible: true, hungerRestore: 22 },
@@ -589,7 +652,17 @@ const WORKER_RECIPES: Record<RecipeId, WorkerRecipeRule> = {
   teh_madu: { id: 'teh_madu', name: 'Teh Madu Herbal', icon: '🍵', hungerRestore: 44, ingredients: { madu_liar: 1, daun_herbal: 1 } },
 };
 
-const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop', 'street', 'beach', 'forest']);
+const PLAYABLE_ZONES = new Set<WorldZoneId>([
+  'apartment', 'rooftop', 'street', 'beach', 'forest', 'night_market', 'crystal_cave',
+]);
+function isNightMarketOpenWorker(gameMinutes: number, adminForceOpen: boolean): boolean {
+  if (adminForceOpen) return true;
+  const m = ((Math.floor(gameMinutes) % 1440) + 1440) % 1440;
+  return m >= 19 * 60 || m < 3 * 60;
+}
+function createInitialSpecial(): SpecialZonesState {
+  return { crystalCaveDiscovered: false, adminForceNightMarketOpen: false };
+}
 const WHITEBOARD_W = 64;
 const WHITEBOARD_H = 40;
 const WHITEBOARD_LEN = WHITEBOARD_W * WHITEBOARD_H;
@@ -762,12 +835,16 @@ function createInitialNature(): NatureWorldState {
 function clampGridX(x: number, zoneId: WorldZoneId = 'apartment'): number {
   if (zoneId === 'rooftop') return Number.isFinite(x) ? roundCoord(Math.max(1.5, Math.min(24.5, x))) : 13;
   if (zoneId === 'street') return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(31.8, x))) : 18;
+  if (zoneId === 'night_market') return Number.isFinite(x) ? roundCoord(Math.max(4.8, Math.min(27.2, x))) : 16;
+  if (zoneId === 'crystal_cave') return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(24.0, x))) : 14;
   if (zoneId === 'beach' || zoneId === 'forest') return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(29.8, x))) : 17;
   return Number.isFinite(x) ? roundCoord(Math.max(4.2, Math.min(44.5, x))) : 23;
 }
 function clampGridY(y: number, zoneId: WorldZoneId = 'apartment'): number {
   if (zoneId === 'rooftop') return Number.isFinite(y) ? roundCoord(Math.max(3.2, Math.min(20.5, y))) : 10;
   if (zoneId === 'street') return Number.isFinite(y) ? roundCoord(Math.max(4.5, Math.min(24.6, y))) : 8;
+  if (zoneId === 'night_market') return Number.isFinite(y) ? roundCoord(Math.max(5.0, Math.min(19.4, y))) : 12;
+  if (zoneId === 'crystal_cave') return Number.isFinite(y) ? roundCoord(Math.max(5.4, Math.min(19.8, y))) : 14;
   if (zoneId === 'beach' || zoneId === 'forest') return Number.isFinite(y) ? roundCoord(Math.max(4.4, Math.min(24.6, y))) : 12;
   return Number.isFinite(y) ? roundCoord(Math.max(4.2, Math.min(43.5, y))) : 16;
 }
@@ -851,6 +928,7 @@ export class HangoutRoom extends DurableObject<Env> {
   private rpsChallenges = new Map<string, { challengeId: string; fromId: string; fromNick: string; toId: string; toNick: string; expiresAt: number }>();
   private rpsMatches = new Map<string, { matchId: string; aId: string; aNick: string; bId: string; bNick: string; picks: Partial<Record<string, RpsChoice>>; endsAt: number; resolved: boolean }>();
   private clawSessions = new Map<string, { playerId: string; expiresAt: number }>();
+  private ringTossSessions = new Map<string, { playerId: string; expiresAt: number }>();
   private fireflyCooldown = new Map<string, number>();
 
   private async ensureWorld(): Promise<WorkerWorldState> {
@@ -876,6 +954,7 @@ export class HangoutRoom extends DurableObject<Env> {
         } else if (!saved.nature.boat) {
           saved.nature.boat = createInitialNature().boat;
         }
+        if (!saved.special) saved.special = createInitialSpecial();
         this.worldCache = saved;
       } else {
         this.worldCache = createInitialWorld();
@@ -902,6 +981,39 @@ export class HangoutRoom extends DurableObject<Env> {
   private getNature(w: WorkerWorldState): NatureWorldState {
     if (!w.nature) w.nature = createInitialNature();
     return w.nature;
+  }
+
+  private getSpecial(w: WorkerWorldState): SpecialZonesState {
+    if (!w.special) w.special = createInitialSpecial();
+    return w.special;
+  }
+
+  private evictClosedNightMarket(w: WorkerWorldState): number {
+    const sp = this.getSpecial(w);
+    if (isNightMarketOpenWorker(w.gameMinutes, sp.adminForceNightMarketOpen)) return 0;
+    let count = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = this.getAttachment(ws);
+      if (!att?.player || att.player.zoneId !== 'night_market') continue;
+      att.player.zoneId = 'street';
+      att.player.x = 28.6;
+      att.player.y = 15.2;
+      att.player.direction = 'down_left';
+      att.player.state = 'idle';
+      att.player.seatId = null;
+      this.setAttachment(ws, att);
+      this.broadcast('player:zone_changed', {
+        playerId: att.player.id,
+        nickname: att.player.nickname,
+        zoneId: 'street',
+        fromZoneId: 'night_market',
+        x: att.player.x,
+        y: att.player.y,
+        direction: att.player.direction,
+      });
+      count++;
+    }
+    return count;
   }
 
   private removeFromBoat(w: WorkerWorldState, playerId: string): boolean {
@@ -1209,10 +1321,17 @@ export class HangoutRoom extends DurableObject<Env> {
       }
     }
 
+    const evictedNm = this.evictClosedNightMarket(w);
     await this.saveWorld(w);
     this.broadcast('cats:updated', { cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub) });
     this.broadcast('coliving:updated', { coLiving: w.coLiving });
     if (natureRespawned) this.broadcast('nature:updated', { nature: this.getNature(w) });
+    if (evictedNm > 0) {
+      this.broadcast('special:updated', {
+        special: this.getSpecial(w),
+        notice: '🏮 Pasar Malam tutup (lewat 03:00)! Pengunjung kembali ke Jalan Kompleks.',
+      });
+    }
     this.broadcast('world:clock', { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: now });
     await this.scheduleNextAlarm(w);
   }
@@ -1373,6 +1492,7 @@ export class HangoutRoom extends DurableObject<Env> {
         social: this.getSocial(w),
         economy: this.getEconomy(w),
         nature: this.getNature(w),
+        special: this.getSpecial(w),
         inventory: inv,
         clock: { gameDay: w.gameDay, gameMinutes: w.gameMinutes, syncedAt: Date.now() },
         sleepVote: this.getSleepVote(w),
@@ -1771,6 +1891,10 @@ export class HangoutRoom extends DurableObject<Env> {
         else if (r < 0.62) { catchId = 'cumi_cumi'; label = 'Cumi-Cumi'; icon = '🦑'; weightKg = Math.round((0.9 + Math.random() * 2.5) * 10) / 10; }
         else if (r < 0.86) { catchId = 'kepiting_merah'; label = 'Kepiting Merah'; icon = '🦀'; weightKg = Math.round((0.8 + Math.random() * 1.8) * 10) / 10; }
         else { catchId = 'kerang_mutiara'; label = 'Kerang Mutiara'; icon = '🐚'; weightKg = Math.round((0.3 + Math.random() * 0.8) * 10) / 10; }
+      } else if (player.zoneId === 'crystal_cave') {
+        if (r < 0.42) { catchId = 'ikan_kristal'; label = 'Ikan Kristal'; icon = '💎'; weightKg = Math.round((1.2 + Math.random() * 3.0) * 10) / 10; }
+        else if (r < 0.78) { catchId = 'axolotl_cahaya'; label = 'Axolotl Bercahaya'; icon = '🦎'; weightKg = Math.round((0.5 + Math.random() * 1.4) * 10) / 10; }
+        else { catchId = 'mutiara_gua'; label = 'Mutiara Gua'; icon = '🐚'; weightKg = Math.round((0.4 + Math.random() * 0.9) * 10) / 10; }
       } else if (r < 0.38) { catchId = 'ikan_nila'; label = 'Ikan Nila'; icon = '🐟'; weightKg = Math.round((1.0 + Math.random() * 3.5) * 10) / 10; }
       else if (r < 0.68) { catchId = 'ikan_mas'; label = 'Ikan Mas'; icon = '🐠'; weightKg = Math.round((0.8 + Math.random() * 4.4) * 10) / 10; }
       else if (r < 0.9) { catchId = 'udang'; label = 'Udang Segar'; icon = '🦐'; weightKg = Math.round((0.2 + Math.random() * 1.0) * 10) / 10; }
@@ -2021,8 +2145,8 @@ export class HangoutRoom extends DurableObject<Env> {
     }
 
     if (type === 'table:place') {
-      const recipeId = payload.recipeId as RecipeId;
-      const recipe = WORKER_RECIPES[recipeId];
+      const recipeId = payload.recipeId as TableDishId;
+      const recipe = WORKER_RECIPES[recipeId as RecipeId] ?? WORKER_NIGHT_MARKET_SNACKS[recipeId as NightMarketSnackId];
       if (!recipe) return;
       const w = await this.ensureWorld();
       const empty = w.coLiving.diningTable.find((s) => s.dishId === null);
@@ -2063,7 +2187,7 @@ export class HangoutRoom extends DurableObject<Env> {
           ? w.coLiving.diningTable.find((s) => s.slotIndex === idxArg && s.dishId && s.portionsLeft > 0)
           : w.coLiving.diningTable.find((s) => s.dishId && s.portionsLeft > 0);
       if (!slot || !slot.dishId) return;
-      const recipe = WORKER_RECIPES[slot.dishId];
+      const recipe = WORKER_RECIPES[slot.dishId as RecipeId] ?? WORKER_NIGHT_MARKET_SNACKS[slot.dishId as NightMarketSnackId];
       if (!recipe) return;
       slot.portionsLeft = Math.max(0, slot.portionsLeft - 1);
       if (slot.portionsLeft === 0) slot.emptiedAt = Date.now();
@@ -2111,27 +2235,50 @@ export class HangoutRoom extends DurableObject<Env> {
             ? roundCoord(Math.max(2.6, Math.min(23.4, friend.x + 0.75)))
             : destZone === 'street'
               ? roundCoord(Math.max(4.6, Math.min(31.4, friend.x + 0.75)))
-              : destZone === 'beach' || destZone === 'forest'
-                ? roundCoord(Math.max(5.0, Math.min(29.0, friend.x + 0.75)))
-                : roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
+              : destZone === 'night_market'
+                ? roundCoord(Math.max(5.5, Math.min(26.5, friend.x + 0.75)))
+                : destZone === 'crystal_cave'
+                  ? roundCoord(Math.max(5.0, Math.min(23.2, friend.x + 0.75)))
+                  : destZone === 'beach' || destZone === 'forest'
+                    ? roundCoord(Math.max(5.0, Math.min(29.0, friend.x + 0.75)))
+                    : roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
         destY =
           destZone === 'rooftop'
             ? roundCoord(Math.max(5.8, Math.min(18.8, friend.y + 0.45)))
             : destZone === 'street'
               ? roundCoord(Math.max(5.2, Math.min(24.0, friend.y + 0.45)))
-              : destZone === 'beach'
-                ? roundCoord(Math.max(5.6, Math.min(18.0, friend.y + 0.45)))
-                : destZone === 'forest'
-                  ? roundCoord(Math.max(5.6, Math.min(23.0, friend.y + 0.45)))
-                  : roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
+              : destZone === 'night_market'
+                ? roundCoord(Math.max(5.8, Math.min(18.6, friend.y + 0.45)))
+                : destZone === 'crystal_cave'
+                  ? roundCoord(Math.max(6.2, Math.min(19.0, friend.y + 0.45)))
+                  : destZone === 'beach'
+                    ? roundCoord(Math.max(5.6, Math.min(18.0, friend.y + 0.45)))
+                    : destZone === 'forest'
+                      ? roundCoord(Math.max(5.6, Math.min(23.0, friend.y + 0.45)))
+                      : roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
       } else {
         if (!PLAYABLE_ZONES.has(destZone)) return;
+        const wGate = await this.ensureWorld();
+        const spGate = this.getSpecial(wGate);
+        if (destZone === 'night_market' && !isNightMarketOpenWorker(wGate.gameMinutes, spGate.adminForceNightMarketOpen)) {
+          this.sendTo(ws, 'inventory:full', { message: '🏮 Pasar Malam buka pukul 19:00 – 03:00!' });
+          return;
+        }
+        if (destZone === 'crystal_cave' && !spGate.crystalCaveDiscovered) {
+          this.sendTo(ws, 'inventory:full', {
+            message: '💎 Gua Kristal Rahasia belum ditemukan! Cari lewat Pantai atau Hutan!',
+          });
+          return;
+        }
         if (destZone === 'rooftop') { destX = 13.0; destY = 6.35; }
         else if (destZone === 'beach') { destX = 17.0; destY = 7.0; }
         else if (destZone === 'forest') { destX = 17.0; destY = 21.4; }
+        else if (destZone === 'night_market') { destX = 6.8; destY = 12.2; }
+        else if (destZone === 'crystal_cave') { destX = 14.0; destY = 17.8; }
         else if (destZone === 'street') {
           if (player.zoneId === 'beach') { destX = 28.5; destY = 18.15; }
           else if (player.zoneId === 'forest') { destX = 7.5; destY = 18.15; }
+          else if (player.zoneId === 'night_market') { destX = 28.6; destY = 15.2; }
           else { destX = 18.0; destY = 6.45; }
         }
         else if ((player.zoneId ?? 'apartment') === 'street') { destX = 24.3; destY = 40.4; }
@@ -2793,6 +2940,202 @@ export class HangoutRoom extends DurableObject<Env> {
         entry.att.player.direction = nat.boat.direction;
         this.setAttachment(entry.ws, entry.att);
         this.broadcastZone('beach', 'player:updated', { playerId: pid, x: entry.att.player.x, y: entry.att.player.y, direction: entry.att.player.direction, state: entry.att.player.state, seatId: entry.att.player.seatId, onScooter: false }, ws);
+      });
+      return;
+    }
+
+    // === PASAR MALAM & GUA KRISTAL RAHASIA ===
+    if (type === 'admin:toggle_night_market') {
+      if (player.avatar.slot !== 'ilkom_1') {
+        this.sendTo(ws, 'admin:error', { message: 'Hanya Admin [ILKOM 1] yang dapat mengubah status Pasar Malam.' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const sp = this.getSpecial(w);
+      sp.adminForceNightMarketOpen = Boolean(payload.open);
+      this.evictClosedNightMarket(w);
+      await this.saveWorld(w);
+      this.broadcast('special:updated', {
+        special: sp,
+        notice: sp.adminForceNightMarketOpen
+          ? `👑 Admin ${player.nickname} membuka Gerbang Pasar Malam (Mode Tes)! 🏮`
+          : `👑 Admin ${player.nickname} mengembalikan jadwal normal Pasar Malam (19:00–03:00).`,
+      });
+      return;
+    }
+
+    if (type === 'cave:discover') {
+      const from = payload.from;
+      if (from !== 'beach' && from !== 'forest') return;
+      if (from === 'beach' && player.zoneId !== 'beach') return;
+      if (from === 'forest' && player.zoneId !== 'forest') return;
+      const w = await this.ensureWorld();
+      const sp = this.getSpecial(w);
+      const leftBoat = this.removeFromBoat(w, player.id);
+      const firstTime = !sp.crystalCaveDiscovered;
+      if (firstTime) {
+        sp.crystalCaveDiscovered = true;
+        sp.discoveredBy = player.nickname;
+        this.awardExp(w, ws, att, 35);
+      }
+      const fromZoneId = player.zoneId ?? from;
+      player.zoneId = 'crystal_cave';
+      player.x = 14.0; player.y = 17.8; player.direction = 'up_right';
+      player.state = 'idle'; player.seatId = null; player.sleepBedId = null;
+      player.fishingBobber = null; player.onScooter = false;
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      this.broadcast('player:zone_changed', {
+        playerId: player.id, nickname: player.nickname, zoneId: 'crystal_cave', fromZoneId,
+        x: player.x, y: player.y, direction: player.direction,
+      });
+      if (leftBoat) this.broadcast('nature:updated', { nature: this.getNature(w) });
+      if (firstTime) {
+        this.broadcast('special:updated', {
+          special: sp,
+          notice: `💎 RAHASIA TERUNGKAP! ${player.nickname} menemukan Gua Kristal Rahasia! Kini terbuka di Peta Dunia!`,
+        });
+      }
+      return;
+    }
+
+    if (type === 'nightmarket:buy_snack') {
+      const snackId = payload.snackId as NightMarketSnackId;
+      const snack = WORKER_NIGHT_MARKET_SNACKS[snackId];
+      if (!snack) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(bag, snackId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Kosongkan 1 slot dulu.' });
+        return;
+      }
+      const econ = this.getEconomy(w);
+      const curCoins = this.ensureCoins(w, player.avatar.slot);
+      if (curCoins < snack.price) {
+        this.sendTo(ws, 'inventory:full', { message: `Koin kurang! Butuh ${snack.price} 🪙.` });
+        return;
+      }
+      econ.coins[player.avatar.slot] = curCoins - snack.price;
+      player.coins = curCoins - snack.price;
+      this.addInv(bag, snackId, 1);
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+1 ${snack.icon} ${snack.name}` });
+      this.broadcast('economy:updated', { economy: econ, notice: `${snack.icon} ${player.nickname} jajan ${snack.name} di Pasar Malam!` });
+      return;
+    }
+
+    if (type === 'nightmarket:buy_toy') {
+      const toyId = payload.toyId as NightMarketToyId;
+      const toy = WORKER_NIGHT_MARKET_TOYS[toyId];
+      if (!toy) return;
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.canAdd(bag, toyId)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Tas penuh! Kosongkan 1 slot dulu.' });
+        return;
+      }
+      const econ = this.getEconomy(w);
+      const curCoins = this.ensureCoins(w, player.avatar.slot);
+      if (curCoins < toy.price) {
+        this.sendTo(ws, 'inventory:full', { message: `Koin kurang! Butuh ${toy.price} 🪙.` });
+        return;
+      }
+      econ.coins[player.avatar.slot] = curCoins - toy.price;
+      player.coins = curCoins - toy.price;
+      this.addInv(bag, toyId, 1);
+      this.setAttachment(ws, att);
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+1 ${toy.icon} ${toy.name}` });
+      this.broadcast('economy:updated', { economy: econ, notice: `${toy.icon} ${player.nickname} membeli ${toy.name} di Pasar Malam!` });
+      return;
+    }
+
+    if (type === 'ringtoss:start') {
+      const w = await this.ensureWorld();
+      const econ = this.getEconomy(w);
+      const curCoins = this.ensureCoins(w, player.avatar.slot);
+      if (curCoins < RING_TOSS_COST) {
+        this.sendTo(ws, 'inventory:full', { message: `Butuh ${RING_TOSS_COST} 🪙 untuk main Lempar Gelang!` });
+        return;
+      }
+      const nextCoins = curCoins - RING_TOSS_COST;
+      econ.coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      this.setAttachment(ws, att);
+      const sessionId = `rt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      this.ringTossSessions.set(sessionId, { playerId: player.id, expiresAt: Date.now() + 30_000 });
+      await this.saveWorld(w);
+      this.sendTo(ws, 'ringtoss:started', { sessionId, coins: nextCoins });
+      this.broadcast('economy:updated', { economy: econ });
+      return;
+    }
+
+    if (type === 'ringtoss:throw') {
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : '';
+      const sess = this.ringTossSessions.get(sessionId);
+      if (!sess || sess.playerId !== player.id) return;
+      this.ringTossSessions.delete(sessionId);
+      if (Date.now() > sess.expiresAt) return;
+      const w = await this.ensureWorld();
+      const econ = this.getEconomy(w);
+      const bag = this.ensureInv(w, player.avatar.slot);
+      const acc = Math.max(0, Math.min(1, Number.isFinite(Number(payload.accuracy)) ? Number(payload.accuracy) : 0));
+
+      if (acc >= 0.84) {
+        const chosen = NIGHT_MARKET_PLUSHIES[Math.floor(Math.random() * NIGHT_MARKET_PLUSHIES.length)];
+        const info = WORKER_ITEMS[chosen];
+        if (this.canAdd(bag, chosen)) this.addInv(bag, chosen, 1);
+        const owned = this.ensureOwnedDecor(w, player.avatar.slot);
+        if (!owned.includes(chosen)) owned.push(chosen);
+        this.awardExp(w, ws, att, 25);
+        await this.saveWorld(w);
+        this.sendTo(ws, 'ringtoss:result', { tier: 'jackpot', coinsWon: 0, prizeId: chosen, prizeName: info.name, icon: info.icon, coins: this.ensureCoins(w, player.avatar.slot) });
+        this.sendTo(ws, 'inventory:updated', { inventory: bag, floatText: `+1 ${info.icon} ${info.name}` });
+        this.broadcast('economy:updated', { economy: econ, notice: `🎯 JACKPOT Lempar Gelang! ${player.nickname} dapat ${info.icon} ${info.name} +25 EXP!` });
+      } else if (acc >= 0.56) {
+        const nextCoins = this.ensureCoins(w, player.avatar.slot) + 30;
+        econ.coins[player.avatar.slot] = nextCoins;
+        player.coins = nextCoins;
+        this.setAttachment(ws, att);
+        this.awardExp(w, ws, att, 25);
+        await this.saveWorld(w);
+        this.sendTo(ws, 'ringtoss:result', { tier: 'prize', coinsWon: 30, coins: nextCoins });
+        this.broadcast('economy:updated', { economy: econ, notice: `🎯 ${player.nickname} tepat sasaran Lempar Gelang! +30 🪙 & +25 EXP!` });
+      } else if (acc >= 0.34) {
+        this.awardExp(w, ws, att, 25);
+        await this.saveWorld(w);
+        this.sendTo(ws, 'ringtoss:result', { tier: 'exp', coinsWon: 0, coins: this.ensureCoins(w, player.avatar.slot) });
+      } else {
+        this.sendTo(ws, 'ringtoss:result', { tier: 'miss', coinsWon: 0, coins: this.ensureCoins(w, player.avatar.slot) });
+      }
+      return;
+    }
+
+    if (type === 'world:use_toy') {
+      const itemId = payload.itemId as NightMarketToyId;
+      if (itemId !== 'kembang_api' && itemId !== 'lentera_terbang') return;
+      if (player.zoneId === 'crystal_cave') {
+        this.sendTo(ws, 'inventory:full', { message: 'Tidak bisa menyalakan Kembang Api / Lentera di dalam gua tertutup!' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const bag = this.ensureInv(w, player.avatar.slot);
+      if (!this.removeInv(bag, itemId, 1)) {
+        this.sendTo(ws, 'inventory:full', { message: 'Stok habis! Beli lagi di Penjual Kembang Api Pasar Malam.' });
+        return;
+      }
+      if (player.heldItem === itemId && !bag.some((i) => i.itemId === itemId)) {
+        player.heldItem = null; player.heldItemId = null; this.setAttachment(ws, att);
+      }
+      await this.saveWorld(w);
+      this.sendTo(ws, 'inventory:updated', { inventory: bag });
+      this.broadcast('player:held_updated', { playerId: player.id, heldItem: player.heldItem ?? null });
+      const z = player.zoneId ?? 'apartment';
+      const gx = Number.isFinite(Number(payload.gx)) ? roundCoord(Number(payload.gx)) : player.x;
+      const gy = Number.isFinite(Number(payload.gy)) ? roundCoord(Number(payload.gy)) : player.y;
+      this.broadcastZone(z, 'world:sky_effect', {
+        zoneId: z, itemId, gx, gy, playerId: player.id, nickname: player.nickname, timestamp: Date.now(),
       });
       return;
     }

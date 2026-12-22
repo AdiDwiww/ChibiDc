@@ -22,7 +22,14 @@ export type HairStyle =
 
 export type OutfitStyle = 'hoodie' | 'shirt' | 'cardigan' | 'lab_coat' | 'jacket';
 
-export type WorldZoneId = 'apartment' | 'rooftop' | 'street' | 'beach' | 'forest';
+export type WorldZoneId =
+  | 'apartment'
+  | 'rooftop'
+  | 'street'
+  | 'beach'
+  | 'forest'
+  | 'night_market'
+  | 'crystal_cave';
 
 export type MapZoneId =
   | SlotId
@@ -120,6 +127,14 @@ export type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' |
 
 export type OceanCatchId = 'ikan_tuna' | 'cumi_cumi' | 'kepiting_merah' | 'kerang_mutiara';
 
+export type CaveCatchId = 'ikan_kristal' | 'axolotl_cahaya' | 'mutiara_gua';
+
+export type NightMarketSnackId = 'sate_ayam' | 'martabak_manis' | 'jagung_keju';
+
+export type NightMarketToyId = 'kembang_api' | 'lentera_terbang';
+
+export type NightMarketPlushieId = 'plush_lampion' | 'plush_kucing_emas';
+
 export type ForageItemId = 'jamur_hutan' | 'madu_liar' | 'daun_herbal' | 'buah_beri';
 
 export type IngredientId =
@@ -140,13 +155,15 @@ export type FishCatchId =
   | 'ikan_mas'
   | 'udang'
   | 'sepatu_bot'
-  | OceanCatchId;
+  | OceanCatchId
+  | CaveCatchId;
 
 export type AquariumFishId =
   | 'ikan_nila'
   | 'ikan_mas'
   | 'udang'
-  | OceanCatchId;
+  | OceanCatchId
+  | CaveCatchId;
 
 export type RecipeId =
   | 'mie_telur'
@@ -164,6 +181,8 @@ export type RecipeId =
   | 'sup_jamur'
   | 'teh_madu';
 
+export type TableDishId = RecipeId | NightMarketSnackId;
+
 export type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
 
 export type ShopDecorId =
@@ -175,7 +194,7 @@ export type ShopDecorId =
   | 'gramofon'
   | 'akuarium';
 
-export type DecorItemId = ShopDecorId | RarePlushieId | 'toples_kunang';
+export type DecorItemId = ShopDecorId | RarePlushieId | NightMarketPlushieId | 'toples_kunang';
 
 export type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 
@@ -191,6 +210,10 @@ export type MajorItemId =
 
 export type ItemId =
   | IngredientId
+  | CaveCatchId
+  | NightMarketSnackId
+  | NightMarketToyId
+  | NightMarketPlushieId
   | 'sepatu_bot'
   | RecipeId
   | MajorItemId
@@ -203,6 +226,8 @@ export type ItemCategory =
   | 'kolam'
   | 'laut'
   | 'hutan'
+  | 'gua'
+  | 'pasar'
   | 'ternak'
   | 'masakan'
   | 'jurusan'
@@ -216,7 +241,7 @@ export interface InventoryItem {
 
 export interface DiningTableSlot {
   slotIndex: number; // 0..7
-  dishId: RecipeId | null;
+  dishId: TableDishId | null;
   cookedBy: string;
   portionsLeft: number; // 3..0 (0 = piring kosong!)
   placedAt: number;
@@ -485,7 +510,10 @@ export type ActiveOverlay =
   | 'aquarium'
   | 'minimarket'
   | 'clawMachine'
-  | 'levelRewards';
+  | 'levelRewards'
+  | 'nightMarketSnacks'
+  | 'ringToss'
+  | 'fireworksShop';
 
 export interface HudToast {
   id: string;
@@ -602,4 +630,10 @@ export interface BeachBoatState {
 export interface NatureWorldState {
   forageSpots: ForageSpotState[];
   boat: BeachBoatState;
+}
+
+export interface SpecialZonesState {
+  crystalCaveDiscovered: boolean;
+  discoveredBy?: string;
+  adminForceNightMarketOpen: boolean;
 }

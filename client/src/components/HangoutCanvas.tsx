@@ -82,6 +82,7 @@ import {
   isInStreetBeachBusPad,
   isInStreetForestBusPad,
   isInStreetGatePortalPad,
+  isInStreetNightMarketPad,
   isStreetBlockedGrid,
   STREET_PROPS,
   STREET_SEAT_BY_ID,
@@ -95,6 +96,7 @@ import {
   findBeachSeatExitTile,
   getAdjacentBeachPierCast,
   isBeachBlockedGrid,
+  isBoatAtSecretCave,
   isBoatPositionValid,
   isInBeachBusPortalPad,
   isInBeachShallowWater,
@@ -113,8 +115,33 @@ import {
   getForestCritterPositions,
   isForestBlockedGrid,
   isInForestBusPortalPad,
+  isInForestCaveCrevice,
   isInForestOnsen,
 } from '../config/forestLayout';
+import {
+  findFreeCarouselSeat,
+  findNightMarketAStarPath,
+  findNightMarketAutoSitSpot,
+  findNightMarketClickableSpotAtGrid,
+  findNightMarketSeatExitTile,
+  getCarouselSeatWorldPos,
+  isInNightMarketExitPad,
+  isNightMarketBlockedGrid,
+  NIGHT_MARKET_PROPS,
+  NIGHT_MARKET_SEAT_BY_ID,
+} from '../config/nightMarketLayout';
+import {
+  CAVE_PROPS,
+  CAVE_SEAT_BY_ID,
+  findCaveAStarPath,
+  findCaveAutoSitSpot,
+  findCaveClickableSpotAtGrid,
+  findCaveSeatExitTile,
+  getAdjacentCavePoolCast,
+  getNearestCavePoolStandSpot,
+  isCaveBlockedGrid,
+  isInCaveExitPortalPad,
+} from '../config/crystalCaveLayout';
 import type { DayNightAtmosphere } from '../engine/dayNight';
 import { gridToIso, isoToGrid } from '../engine/isoPrimitives';
 import {
@@ -123,6 +150,7 @@ import {
   type OverlaySubBox,
 } from '../engine/overlayLayout';
 import { ParticleSystem } from '../engine/particles';
+import { SkyEffectSystem } from '../engine/skyEffects';
 import { findAStarPath } from '../engine/pathfinding';
 import {
   renderApartmentWorldFrame,
@@ -135,6 +163,8 @@ import { renderRooftopWorldFrame } from '../engine/rooftopRenderer';
 import { renderStreetWorldFrame } from '../engine/streetRenderer';
 import { renderBeachWorldFrame } from '../engine/beachRenderer';
 import { renderForestWorldFrame } from '../engine/forestRenderer';
+import { renderNightMarketWorldFrame } from '../engine/nightMarketRenderer';
+import { renderCrystalCaveWorldFrame } from '../engine/crystalCaveRenderer';
 import { soundManager } from '../engine/soundManager';
 import type {
   CatPettedEvent,
@@ -144,6 +174,7 @@ import type {
   PlayerFedFriendEvent,
   PlayerItemGiftedEvent,
   PlayerSocialEvent,
+  WorldSkyEffectEvent,
 } from '../services/socket';
 import type {
   ActiveInteraction,
@@ -169,6 +200,7 @@ import type {
   SlotId,
   SocialActionKind,
   SocialWorldState,
+  TableDishId,
   WeatherMode,
   WorldZoneId,
 } from '../types';
@@ -198,7 +230,7 @@ export type ContextActionTarget =
       id: 'dining_table';
       action: 'eat' | 'place';
       slotIndex?: number;
-      recipeId?: RecipeId;
+      recipeId?: TableDishId;
       label: string;
       icon: string;
       color: string;
@@ -265,6 +297,29 @@ export type ContextActionTarget =
     }
   | { kind: 'forest_forage'; id: string; label: string; icon: string; color: string }
   | { kind: 'forest_firefly'; id: string; label: string; icon: string; color: string }
+  | {
+      kind: 'street_night_market';
+      id: 'street_night_market';
+      open: boolean;
+      label: string;
+      icon: string;
+      color: string;
+    }
+  | { kind: 'night_market_exit'; id: 'night_market_exit'; label: string; icon: string; color: string }
+  | { kind: 'nm_snacks'; id: 'nm_snacks'; label: string; icon: string; color: string }
+  | { kind: 'nm_ringtoss'; id: 'nm_ringtoss'; label: string; icon: string; color: string }
+  | { kind: 'nm_fireworks'; id: 'nm_fireworks'; label: string; icon: string; color: string }
+  | { kind: 'nm_carousel'; id: 'nm_carousel'; label: string; icon: string; color: string }
+  | { kind: 'forest_cave_crevice'; id: 'forest_cave_crevice'; label: string; icon: string; color: string }
+  | { kind: 'cave_exit'; id: 'cave_exit'; label: string; icon: string; color: string }
+  | {
+      kind: 'cave_pool_fish';
+      id: 'cave_pool_fish';
+      phase: 'idle' | 'casting' | 'bite';
+      label: string;
+      icon: string;
+      color: string;
+    }
   | { kind: 'player'; id: string; nickname: string; label: string; icon: string; color: string };
 
 interface HangoutCanvasProps {
@@ -275,6 +330,7 @@ interface HangoutCanvasProps {
   economy: EconomyWorldState | null;
   nature: NatureWorldState | null;
   selfZoneId: WorldZoneId;
+  nightMarketOpen: boolean;
   onScooter: boolean;
   sparkleTrailEnabled: boolean;
   inventory: InventoryItem[];
@@ -304,7 +360,10 @@ interface HangoutCanvasProps {
   navigateStreetCommand: { id: number; gx: number; gy: number } | null;
   navigateBeachCommand: { id: number; gx: number; gy: number } | null;
   navigateForestCommand: { id: number; gx: number; gy: number } | null;
+  navigateNightMarketCommand: { id: number; gx: number; gy: number } | null;
+  navigateCaveCommand: { id: number; gx: number; gy: number } | null;
   cookingAnimTrigger: { nonce: number; active: boolean } | null;
+  lastSkyEffectEvent: (WorldSkyEffectEvent & { nonce: number }) | null;
   lastJumpEvent: { nonce: number; playerId: string } | null;
   lastSocialEvent: (PlayerSocialEvent & { nonce: number }) | null;
   lastItemGiftedEvent: (PlayerItemGiftedEvent & { nonce: number }) | null;
@@ -343,7 +402,7 @@ interface HangoutCanvasProps {
   onOpenStove: () => void;
   onWashSink: () => void;
   onEatDiningTable: (slotIndex?: number) => void;
-  onPlaceHeldOnTable: (recipeId: RecipeId) => void;
+  onPlaceHeldOnTable: (recipeId: TableDishId) => void;
   onOpenFishingBoard: () => void;
   onOpenSeedPicker: (plotId: number) => void;
   onWaterPlot: (plotId: number) => void;
@@ -372,6 +431,11 @@ interface HangoutCanvasProps {
   onLeaveBeachBoat: () => void;
   onMoveBeachBoat: (gx: number, gy: number, direction: Direction) => void;
   onOnsenComplete: () => void;
+  onOpenNightMarketSnacks: () => void;
+  onOpenRingToss: () => void;
+  onOpenFireworksShop: () => void;
+  onDiscoverCrystalCave: (from: 'beach' | 'forest') => void;
+  onNotify: (msg: string) => void;
 }
 
 interface WalkPlan {
@@ -386,7 +450,7 @@ interface WalkPlan {
   arrivalOpenFridge?: boolean;
   arrivalOpenStove?: boolean;
   arrivalWashSink?: boolean;
-  arrivalDiningAction?: { action: 'eat' | 'place'; slotIndex?: number; recipeId?: RecipeId };
+  arrivalDiningAction?: { action: 'eat' | 'place'; slotIndex?: number; recipeId?: TableDishId };
   arrivalOpenFishingBoard?: boolean;
   arrivalShowerId?: 'shower_1' | 'shower_2';
   arrivalGardenPlotId?: number;
@@ -413,13 +477,22 @@ interface WalkPlan {
     | 'street_beach_bus'
     | 'beach_street_bus'
     | 'forest_street_bus'
-    | 'beach_shipping_bin';
+    | 'beach_shipping_bin'
+    | 'street_night_market'
+    | 'night_market_exit'
+    | 'nm_snacks'
+    | 'nm_ringtoss'
+    | 'nm_fireworks'
+    | 'forest_cave_crevice'
+    | 'cave_exit';
   arrivalAquariumSlot?: SlotId;
   arrivalBeachPierFish?: boolean;
   arrivalBeachBoat?: boolean;
   arrivalForestTent?: 'forest_tent_1' | 'forest_tent_2';
   arrivalForestForageId?: string;
   arrivalForestFirefly?: boolean;
+  arrivalCarousel?: boolean;
+  arrivalCavePoolFish?: boolean;
 }
 
 interface CameraState {
@@ -464,6 +537,18 @@ const NATURE_CAM_CENTER_BOUNDS = {
   minY: 115,
   maxY: 345,
 };
+const NIGHT_MARKET_CAM_CENTER_BOUNDS = {
+  minX: -200,
+  maxX: 200,
+  minY: 110,
+  maxY: 285,
+};
+const CAVE_CAM_CENTER_BOUNDS = {
+  minX: -165,
+  maxX: 165,
+  minY: 105,
+  maxY: 270,
+};
 
 function screenDeltaToIsoDir(sx: number, sy: number, prev: Direction): Direction {
   if (Math.abs(sx) < 0.001 && Math.abs(sy) < 0.001) return prev;
@@ -481,6 +566,7 @@ export function HangoutCanvas({
   economy,
   nature,
   selfZoneId,
+  nightMarketOpen,
   onScooter,
   sparkleTrailEnabled,
   inventory,
@@ -510,7 +596,10 @@ export function HangoutCanvas({
   navigateStreetCommand,
   navigateBeachCommand,
   navigateForestCommand,
+  navigateNightMarketCommand,
+  navigateCaveCommand,
   cookingAnimTrigger,
+  lastSkyEffectEvent,
   lastJumpEvent,
   lastSocialEvent,
   lastItemGiftedEvent,
@@ -568,11 +657,17 @@ export function HangoutCanvas({
   onLeaveBeachBoat,
   onMoveBeachBoat,
   onOnsenComplete,
+  onOpenNightMarketSnacks,
+  onOpenRingToss,
+  onOpenFireworksShop,
+  onDiscoverCrystalCave,
+  onNotify,
 }: HangoutCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<ParticleSystem | null>(null);
+  const skyEffectsRef = useRef<SkyEffectSystem | null>(null);
   const socialMenuRef = useRef<HTMLDivElement | null>(null);
 
   const playerOverlayRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -605,6 +700,7 @@ export function HangoutCanvas({
   const onsenSoakSecRef = useRef<number>(0);
   const onsenDoneRef = useRef<boolean>(false);
   const selfZoneIdRef = useRef<WorldZoneId>(selfZoneId);
+  const nightMarketOpenRef = useRef<boolean>(nightMarketOpen);
   const onScooterRef = useRef<boolean>(onScooter);
   const sparkleTrailRef = useRef<boolean>(sparkleTrailEnabled);
   const portalCooldownUntilRef = useRef<number>(0);
@@ -703,6 +799,11 @@ export function HangoutCanvas({
   const onLeaveBeachBoatRef = useRef(onLeaveBeachBoat);
   const onMoveBeachBoatRef = useRef(onMoveBeachBoat);
   const onOnsenCompleteRef = useRef(onOnsenComplete);
+  const onOpenNightMarketSnacksRef = useRef(onOpenNightMarketSnacks);
+  const onOpenRingTossRef = useRef(onOpenRingToss);
+  const onOpenFireworksShopRef = useRef(onOpenFireworksShop);
+  const onDiscoverCrystalCaveRef = useRef(onDiscoverCrystalCave);
+  const onNotifyRef = useRef(onNotify);
 
   onLocalMoveRef.current = onLocalMove;
   onLocalStateChangeRef.current = onLocalStateChange;
@@ -747,11 +848,17 @@ export function HangoutCanvas({
   onLeaveBeachBoatRef.current = onLeaveBeachBoat;
   onMoveBeachBoatRef.current = onMoveBeachBoat;
   onOnsenCompleteRef.current = onOnsenComplete;
+  onOpenNightMarketSnacksRef.current = onOpenNightMarketSnacks;
+  onOpenRingTossRef.current = onOpenRingToss;
+  onOpenFireworksShopRef.current = onOpenFireworksShop;
+  onDiscoverCrystalCaveRef.current = onDiscoverCrystalCave;
+  onNotifyRef.current = onNotify;
   coLivingRef.current = coLiving;
   socialRef.current = social;
   economyRef.current = economy;
   natureRef.current = nature;
   selfZoneIdRef.current = selfZoneId;
+  nightMarketOpenRef.current = nightMarketOpen;
   onScooterRef.current = onScooter;
   sparkleTrailRef.current = sparkleTrailEnabled;
 
@@ -776,7 +883,7 @@ export function HangoutCanvas({
     };
   }, [capturePhotoRef]);
 
-  // Saat berpindah zona dunia (Apartment <-> Rooftop), reset kamera, walkPlan, & pasang cooldown portal
+  // Saat berpindah zona dunia, reset kamera, walkPlan, bersihkan partikel zona lama, & pasang cooldown portal
   useEffect(() => {
     walkPlanRef.current = null;
     cameraRef.current.initialized = false;
@@ -785,6 +892,7 @@ export function HangoutCanvas({
     nearbyTargetRef.current = null;
     setHoveredTarget(null);
     setNearbyTarget(null);
+    particlesRef.current?.clear();
   }, [selfZoneId]);
 
   const [stageLayout, setStageLayout] = useState<{
@@ -1239,6 +1347,31 @@ export function HangoutCanvas({
     soundManager.playMeow(lastCatPetEvent.catId);
   }, [lastCatPetEvent]);
 
+  // Efek langit outdoor tersinkronisasi (Kembang Api & Lentera Terbang)
+  useEffect(() => {
+    if (!lastSkyEffectEvent) return;
+    if (!skyEffectsRef.current) skyEffectsRef.current = new SkyEffectSystem();
+    if (lastSkyEffectEvent.itemId === 'kembang_api') {
+      skyEffectsRef.current.spawnFirework(
+        lastSkyEffectEvent.zoneId,
+        lastSkyEffectEvent.gx,
+        lastSkyEffectEvent.gy
+      );
+      if (lastSkyEffectEvent.zoneId === selfZoneIdRef.current) {
+        soundManager.playFireworkLaunch();
+      }
+    } else {
+      skyEffectsRef.current.spawnLantern(
+        lastSkyEffectEvent.zoneId,
+        lastSkyEffectEvent.gx,
+        lastSkyEffectEvent.gy
+      );
+      if (lastSkyEffectEvent.zoneId === selfZoneIdRef.current) {
+        soundManager.playLanternRelease();
+      }
+    }
+  }, [lastSkyEffectEvent]);
+
   useEffect(() => {
     if (teleportNonce === 0 || !selfId) return;
     const targetPlayer = players.find((p) => p.id === selfId);
@@ -1314,6 +1447,8 @@ export function HangoutCanvas({
     const isSt = zId === 'street';
     const isBch = zId === 'beach';
     const isFor = zId === 'forest';
+    const isNm = zId === 'night_market';
+    const isCave = zId === 'crystal_cave';
     const spot = self.seatId
       ? isRoof
         ? ROOFTOP_SEAT_BY_ID[self.seatId]
@@ -1323,7 +1458,11 @@ export function HangoutCanvas({
             ? BEACH_SEAT_BY_ID[self.seatId]
             : isFor
               ? FOREST_SEAT_BY_ID[self.seatId]
-              : SEAT_BY_ID[self.seatId]
+              : isNm
+                ? NIGHT_MARKET_SEAT_BY_ID[self.seatId]
+                : isCave
+                  ? CAVE_SEAT_BY_ID[self.seatId]
+                  : SEAT_BY_ID[self.seatId]
       : null;
     const exit = isRoof
       ? findRooftopSeatExitTile(spot, self.renderGx, self.renderGy)
@@ -1333,7 +1472,11 @@ export function HangoutCanvas({
           ? findBeachSeatExitTile(spot, self.renderGx, self.renderGy)
           : isFor
             ? findForestSeatExitTile(spot, self.renderGx, self.renderGy)
-            : findSeatExitTile(spot, self.renderGx, self.renderGy);
+            : isNm
+              ? findNightMarketSeatExitTile(spot, self.renderGx, self.renderGy)
+              : isCave
+                ? findCaveSeatExitTile(spot, self.renderGx, self.renderGy)
+                : findSeatExitTile(spot, self.renderGx, self.renderGy);
     self.renderGx = exit.gx;
     self.renderGy = exit.gy;
     self.x = exit.gx;
@@ -1666,7 +1809,9 @@ export function HangoutCanvas({
     const cast =
       selfZoneIdRef.current === 'beach'
         ? getAdjacentBeachPierCast(self.renderGx, self.renderGy)
-        : getAdjacentFishPondCast(self.renderGx, self.renderGy);
+        : selfZoneIdRef.current === 'crystal_cave'
+          ? getAdjacentCavePoolCast(self.renderGx, self.renderGy)
+          : getAdjacentFishPondCast(self.renderGx, self.renderGy);
     if (!cast) return;
 
     self.direction = cast.direction;
@@ -1868,16 +2013,36 @@ export function HangoutCanvas({
         target.kind === 'street_beach_bus' ||
         target.kind === 'beach_street_bus' ||
         target.kind === 'forest_street_bus' ||
-        target.kind === 'beach_shipping_bin') &&
+        target.kind === 'beach_shipping_bin' ||
+        target.kind === 'street_night_market' ||
+        target.kind === 'night_market_exit' ||
+        target.kind === 'nm_snacks' ||
+        target.kind === 'nm_ringtoss' ||
+        target.kind === 'nm_fireworks' ||
+        target.kind === 'forest_cave_crevice' ||
+        target.kind === 'cave_exit') &&
       self
     ) {
       const triggerArrival = (kind: typeof target.kind) => {
         if (kind === 'rooftop_lift') onTravelZoneRef.current('rooftop');
         else if (kind === 'apartment_lift' || kind === 'apartment_gate') onTravelZoneRef.current('apartment');
-        else if (kind === 'street_gate' || kind === 'beach_street_bus' || kind === 'forest_street_bus')
+        else if (
+          kind === 'street_gate' ||
+          kind === 'beach_street_bus' ||
+          kind === 'forest_street_bus' ||
+          kind === 'night_market_exit'
+        )
           onTravelZoneRef.current('street');
-        else if (kind === 'street_forest_bus') onTravelZoneRef.current('forest');
+        else if (kind === 'street_forest_bus' || kind === 'cave_exit')
+          onTravelZoneRef.current('forest');
         else if (kind === 'street_beach_bus') onTravelZoneRef.current('beach');
+        else if (kind === 'street_night_market') {
+          if (nightMarketOpenRef.current) onTravelZoneRef.current('night_market');
+          else onNotifyRef.current('🏮 Pasar Malam buka pukul 19:00 – 03:00!');
+        } else if (kind === 'forest_cave_crevice') onDiscoverCrystalCaveRef.current('forest');
+        else if (kind === 'nm_snacks') onOpenNightMarketSnacksRef.current();
+        else if (kind === 'nm_ringtoss') onOpenRingTossRef.current();
+        else if (kind === 'nm_fireworks') onOpenFireworksShopRef.current();
         else if (kind === 'whiteboard') onOpenWhiteboardRef.current();
         else if (kind === 'mading') onOpenMadingRef.current();
         else if (kind === 'wheel') onOpenWheelRef.current();
@@ -1917,6 +2082,13 @@ export function HangoutCanvas({
         beach_street_bus: BEACH_PROPS.streetBusStop,
         forest_street_bus: FOREST_PROPS.streetBusStop,
         beach_shipping_bin: BEACH_PROPS.shippingBin,
+        street_night_market: STREET_PROPS.nightMarketGate,
+        night_market_exit: NIGHT_MARKET_PROPS.exitGate,
+        nm_snacks: NIGHT_MARKET_PROPS.snackStall,
+        nm_ringtoss: NIGHT_MARKET_PROPS.ringTossStall,
+        nm_fireworks: NIGHT_MARKET_PROPS.fireworksStall,
+        forest_cave_crevice: FOREST_PROPS.secretCaveCrevice,
+        cave_exit: CAVE_PROPS.exitPortal,
       };
       const meta = metaMap[target.kind];
       const sp = meta.interactSpot;
@@ -1933,7 +2105,11 @@ export function HangoutCanvas({
                 ? findBeachAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
                 : selfZoneIdRef.current === 'forest'
                   ? findForestAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
-                  : findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
+                  : selfZoneIdRef.current === 'night_market'
+                    ? findNightMarketAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
+                    : selfZoneIdRef.current === 'crystal_cave'
+                      ? findCaveAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy)
+                      : findAStarPath(self.renderGx, self.renderGy, sp.gx, sp.gy);
         if (path.length > 0) {
           walkPlanRef.current = {
             waypoints: path,
@@ -1941,6 +2117,53 @@ export function HangoutCanvas({
             arrivalSocialProp: target.kind,
           };
           clickMarkerRef.current = { gx: sp.gx, gy: sp.gy, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'nm_carousel' && self) {
+      const others: Array<{ gx: number; gy: number; seatId?: string | null }> = [];
+      for (const p of renderPlayersRef.current.values()) {
+        if (p.id !== self.id && (p.zoneId ?? 'apartment') === 'night_market') {
+          others.push({ gx: p.renderGx, gy: p.renderGy, seatId: p.seatId ?? null });
+        }
+      }
+      const c = NIGHT_MARKET_PROPS.carousel;
+      const free = findFreeCarouselSeat(self.renderGx, self.renderGy, performance.now() / 1000, others);
+      if (free && Math.hypot(self.renderGx - c.cx, self.renderGy - c.cy) <= c.interactRadius) {
+        const idx = Number(free.id.replace('carousel_', '')) || 0;
+        const pos = getCarouselSeatWorldPos(idx, performance.now() / 1000);
+        self.renderGx = pos.gx;
+        self.renderGy = pos.gy;
+        self.x = pos.gx;
+        self.y = pos.gy;
+        self.direction = pos.direction;
+        self.state = 'mode_relax';
+        self.seatId = free.id;
+        walkPlanRef.current = null;
+        soundManager.playUiPop();
+        onLocalMoveRef.current(pos.gx, pos.gy, pos.direction, 'mode_relax', null, free.id, null);
+      } else {
+        ensureReadyToWalk(self);
+        const path = findNightMarketAStarPath(self.renderGx, self.renderGy, c.cx, c.cy + 2.5);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalCarousel: true };
+          clickMarkerRef.current = { gx: c.cx, gy: c.cy + 2.5, createdAt: performance.now() };
+        }
+      }
+    } else if (target.kind === 'cave_pool_fish' && self) {
+      if (fishingPhaseRef.current === 'bite') {
+        startOrReelFishingNow(self);
+        return;
+      }
+      const adj = getAdjacentCavePoolCast(self.renderGx, self.renderGy);
+      if (adj) {
+        startOrReelFishingNow(self);
+      } else {
+        ensureReadyToWalk(self);
+        const standSpot = getNearestCavePoolStandSpot(self.renderGx, self.renderGy);
+        const path = findCaveAStarPath(self.renderGx, self.renderGy, standSpot.gx, standSpot.gy);
+        if (path.length > 0) {
+          walkPlanRef.current = { waypoints: path, arrivalCavePoolFish: true };
+          clickMarkerRef.current = { gx: standSpot.gx, gy: standSpot.gy, createdAt: performance.now() };
         }
       }
     } else if (target.kind === 'beach_pier_fish' && self) {
@@ -2147,6 +2370,48 @@ export function HangoutCanvas({
   }, [navigateForestCommand]);
 
   useEffect(() => {
+    if (!navigateNightMarketCommand || !selfIdRef.current) return;
+    if (selfZoneIdRef.current !== 'night_market') return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self) return;
+    ensureReadyToWalk(self);
+    const path = findNightMarketAStarPath(
+      self.renderGx,
+      self.renderGy,
+      navigateNightMarketCommand.gx,
+      navigateNightMarketCommand.gy
+    );
+    if (path.length === 0) return;
+    walkPlanRef.current = { waypoints: path };
+    clickMarkerRef.current = {
+      gx: navigateNightMarketCommand.gx,
+      gy: navigateNightMarketCommand.gy,
+      createdAt: performance.now(),
+    };
+  }, [navigateNightMarketCommand]);
+
+  useEffect(() => {
+    if (!navigateCaveCommand || !selfIdRef.current) return;
+    if (selfZoneIdRef.current !== 'crystal_cave') return;
+    const self = renderPlayersRef.current.get(selfIdRef.current);
+    if (!self) return;
+    ensureReadyToWalk(self);
+    const path = findCaveAStarPath(
+      self.renderGx,
+      self.renderGy,
+      navigateCaveCommand.gx,
+      navigateCaveCommand.gy
+    );
+    if (path.length === 0) return;
+    walkPlanRef.current = { waypoints: path };
+    clickMarkerRef.current = {
+      gx: navigateCaveCommand.gx,
+      gy: navigateCaveCommand.gy,
+      createdAt: performance.now(),
+    };
+  }, [navigateCaveCommand]);
+
+  useEffect(() => {
     if (!quickModeCommand || !selfIdRef.current) return;
     const self = renderPlayersRef.current.get(selfIdRef.current);
     if (!self) return;
@@ -2263,6 +2528,9 @@ export function HangoutCanvas({
     if (!particlesRef.current) {
       particlesRef.current = new ParticleSystem();
     }
+    if (!skyEffectsRef.current) {
+      skyEffectsRef.current = new SkyEffectSystem();
+    }
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -2273,13 +2541,17 @@ export function HangoutCanvas({
 
       const map = renderPlayersRef.current;
       const particles = particlesRef.current!;
+      const skyEffects = skyEffectsRef.current!;
       const currentSelfId = selfIdRef.current;
       const atm = atmosphereRef.current;
       const isRooftop = selfZoneIdRef.current === 'rooftop';
       const isStreet = selfZoneIdRef.current === 'street';
       const isBeach = selfZoneIdRef.current === 'beach';
       const isForest = selfZoneIdRef.current === 'forest';
-      const isApartment = !isRooftop && !isStreet && !isBeach && !isForest;
+      const isNightMarket = selfZoneIdRef.current === 'night_market';
+      const isCrystalCave = selfZoneIdRef.current === 'crystal_cave';
+      const isApartment =
+        !isRooftop && !isStreet && !isBeach && !isForest && !isNightMarket && !isCrystalCave;
       const activeZonePlayers: RenderablePlayer[] = [];
       for (const p of map.values()) {
         if ((p.zoneId ?? 'apartment') === selfZoneIdRef.current) {
@@ -2349,6 +2621,7 @@ export function HangoutCanvas({
             : null;
           const isOutdoorForScooter =
             isStreet ||
+            isNightMarket ||
             (isApartment && !currentAptZone?.isIndoor && !currentlySwimming) ||
             (isBeach &&
               !currentlySwimming &&
@@ -2392,7 +2665,11 @@ export function HangoutCanvas({
                   ? isBeachBlockedGrid(gx, gy)
                   : isForest
                     ? isForestBlockedGrid(gx, gy)
-                    : isBlockedGrid(gx, gy);
+                    : isNightMarket
+                      ? isNightMarketBlockedGrid(gx, gy)
+                      : isCrystalCave
+                        ? isCaveBlockedGrid(gx, gy)
+                        : isBlockedGrid(gx, gy);
 
           if (selfPlayer.seatId?.startsWith('beach_boat_') && isBeach) {
             const seatIdx = Math.max(
@@ -2440,6 +2717,28 @@ export function HangoutCanvas({
             selfPlayer.x = selfPlayer.renderGx;
             selfPlayer.y = selfPlayer.renderGy;
             selfPlayer.state = 'mode_relax';
+
+            // Akses Rahasia 1 Gua Kristal: mendayung rakit ke gerbang batu timur-laut!
+            if (
+              now > portalCooldownUntilRef.current &&
+              isBoatAtSecretCave(boatRenderPosRef.current.gx, boatRenderPosRef.current.gy)
+            ) {
+              portalCooldownUntilRef.current = now + 3500;
+              onDiscoverCrystalCaveRef.current('beach');
+            }
+          } else if (selfPlayer.seatId?.startsWith('carousel_') && isNightMarket) {
+            // Komidi Putar Mini: karakter ikut berputar pelan melingkar bersama wahana!
+            const slotIdx = Math.max(
+              0,
+              Math.min(5, Number(selfPlayer.seatId.replace('carousel_', '')) || 0)
+            );
+            const cpos = getCarouselSeatWorldPos(slotIdx, now / 1000);
+            selfPlayer.renderGx = cpos.gx;
+            selfPlayer.renderGy = cpos.gy;
+            selfPlayer.x = cpos.gx;
+            selfPlayer.y = cpos.gy;
+            selfPlayer.direction = cpos.direction;
+            selfPlayer.state = 'mode_relax';
           } else if (selfPlayer.seatId?.startsWith('forest_tent_') && selfPlayer.state === 'sleep') {
             const tent = FOREST_TENT_BY_ID[selfPlayer.seatId];
             if (tent) {
@@ -2457,7 +2756,11 @@ export function HangoutCanvas({
                   ? BEACH_SEAT_BY_ID[selfPlayer.seatId]
                   : isForest
                     ? FOREST_SEAT_BY_ID[selfPlayer.seatId]
-                    : SEAT_BY_ID[selfPlayer.seatId];
+                    : isNightMarket
+                      ? NIGHT_MARKET_SEAT_BY_ID[selfPlayer.seatId]
+                      : isCrystalCave
+                        ? CAVE_SEAT_BY_ID[selfPlayer.seatId]
+                        : SEAT_BY_ID[selfPlayer.seatId];
             if (spot) {
               selfPlayer.renderGx = spot.seat.gx;
               selfPlayer.renderGy = spot.seat.gy;
@@ -2503,7 +2806,24 @@ export function HangoutCanvas({
                     ? findBeachAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
                     : isForest
                       ? findForestAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions)
-                      : findAutoSitSpot(selfPlayer.renderGx, selfPlayer.renderGy, otherSeatPositions);
+                      : isNightMarket
+                        ? findNightMarketAutoSitSpot(
+                            selfPlayer.renderGx,
+                            selfPlayer.renderGy,
+                            otherSeatPositions,
+                            now / 1000
+                          )
+                        : isCrystalCave
+                          ? findCaveAutoSitSpot(
+                              selfPlayer.renderGx,
+                              selfPlayer.renderGy,
+                              otherSeatPositions
+                            )
+                          : findAutoSitSpot(
+                              selfPlayer.renderGx,
+                              selfPlayer.renderGy,
+                              otherSeatPositions
+                            );
               if (autoSpot) {
                 selfPlayer.renderGx = autoSpot.seat.gx;
                 selfPlayer.renderGy = autoSpot.seat.gy;
@@ -2543,11 +2863,21 @@ export function HangoutCanvas({
                   else if (
                     spKind === 'street_gate' ||
                     spKind === 'beach_street_bus' ||
-                    spKind === 'forest_street_bus'
+                    spKind === 'forest_street_bus' ||
+                    spKind === 'night_market_exit'
                   )
                     onTravelZoneRef.current('street');
-                  else if (spKind === 'street_forest_bus') onTravelZoneRef.current('forest');
+                  else if (spKind === 'street_forest_bus' || spKind === 'cave_exit')
+                    onTravelZoneRef.current('forest');
                   else if (spKind === 'street_beach_bus') onTravelZoneRef.current('beach');
+                  else if (spKind === 'street_night_market') {
+                    if (nightMarketOpenRef.current) onTravelZoneRef.current('night_market');
+                    else onNotifyRef.current('🏮 Pasar Malam buka pukul 19:00 – 03:00!');
+                  } else if (spKind === 'forest_cave_crevice')
+                    onDiscoverCrystalCaveRef.current('forest');
+                  else if (spKind === 'nm_snacks') onOpenNightMarketSnacksRef.current();
+                  else if (spKind === 'nm_ringtoss') onOpenRingTossRef.current();
+                  else if (spKind === 'nm_fireworks') onOpenFireworksShopRef.current();
                   else if (spKind === 'whiteboard') onOpenWhiteboardRef.current();
                   else if (spKind === 'mading') onOpenMadingRef.current();
                   else if (spKind === 'wheel') onOpenWheelRef.current();
@@ -2564,8 +2894,27 @@ export function HangoutCanvas({
                   else if (spKind === 'cafe_shop') onOpenDecorShopRef.current();
                   else if (spKind === 'minimarket_shop') onOpenMinimarketRef.current();
                   else if (spKind === 'claw_machine') onOpenClawMachineRef.current();
-                } else if (plan.arrivalBeachPierFish) {
+                } else if (plan.arrivalBeachPierFish || plan.arrivalCavePoolFish) {
                   startOrReelFishingNow(selfPlayer);
+                } else if (plan.arrivalCarousel) {
+                  const free = findFreeCarouselSeat(
+                    selfPlayer.renderGx,
+                    selfPlayer.renderGy,
+                    now / 1000,
+                    otherSeatPositions
+                  );
+                  if (free) {
+                    const idx = Number(free.id.replace('carousel_', '')) || 0;
+                    const cpos = getCarouselSeatWorldPos(idx, now / 1000);
+                    selfPlayer.renderGx = cpos.gx;
+                    selfPlayer.renderGy = cpos.gy;
+                    selfPlayer.direction = cpos.direction;
+                    selfPlayer.state = 'mode_relax';
+                    selfPlayer.seatId = free.id;
+                    soundManager.playUiPop();
+                  } else {
+                    selfPlayer.state = 'idle';
+                  }
                 } else if (plan.arrivalBeachBoat) {
                   selfPlayer.state = 'idle';
                   onBoardBeachBoatRef.current();
@@ -2662,7 +3011,11 @@ export function HangoutCanvas({
                         ? BEACH_SEAT_BY_ID[plan.arrivalSeatId]
                         : isForest
                           ? FOREST_SEAT_BY_ID[plan.arrivalSeatId]
-                          : SEAT_BY_ID[plan.arrivalSeatId];
+                          : isNightMarket
+                            ? NIGHT_MARKET_SEAT_BY_ID[plan.arrivalSeatId]
+                            : isCrystalCave
+                              ? CAVE_SEAT_BY_ID[plan.arrivalSeatId]
+                              : SEAT_BY_ID[plan.arrivalSeatId];
                   const occupied =
                     spot &&
                     otherSeatPositions.some(
@@ -2712,11 +3065,24 @@ export function HangoutCanvas({
                                   selfPlayer.renderGy,
                                   otherSeatPositions
                                 )
-                              : findAutoSitSpot(
-                                  selfPlayer.renderGx,
-                                  selfPlayer.renderGy,
-                                  otherSeatPositions
-                                )
+                              : isNightMarket
+                                ? findNightMarketAutoSitSpot(
+                                    selfPlayer.renderGx,
+                                    selfPlayer.renderGy,
+                                    otherSeatPositions,
+                                    now / 1000
+                                  )
+                                : isCrystalCave
+                                  ? findCaveAutoSitSpot(
+                                      selfPlayer.renderGx,
+                                      selfPlayer.renderGy,
+                                      otherSeatPositions
+                                    )
+                                  : findAutoSitSpot(
+                                      selfPlayer.renderGx,
+                                      selfPlayer.renderGy,
+                                      otherSeatPositions
+                                    )
                       : null;
                   if (autoEnd) {
                     selfPlayer.renderGx = autoEnd.seat.gx;
@@ -2807,6 +3173,39 @@ export function HangoutCanvas({
               portalCooldownUntilRef.current = now + 2200;
               walkPlanRef.current = null;
               onTravelZoneRef.current('street');
+            } else if (
+              isStreet &&
+              isInStreetNightMarketPad(selfPlayer.renderGx, selfPlayer.renderGy)
+            ) {
+              if (nightMarketOpenRef.current) {
+                portalCooldownUntilRef.current = now + 2200;
+                walkPlanRef.current = null;
+                onTravelZoneRef.current('night_market');
+              } else {
+                portalCooldownUntilRef.current = now + 2600;
+                onNotifyRef.current('🏮 Pasar Malam buka pukul 19:00 – 03:00!');
+              }
+            } else if (
+              isNightMarket &&
+              isInNightMarketExitPad(selfPlayer.renderGx, selfPlayer.renderGy)
+            ) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('street');
+            } else if (
+              isForest &&
+              isInForestCaveCrevice(selfPlayer.renderGx, selfPlayer.renderGy)
+            ) {
+              portalCooldownUntilRef.current = now + 3000;
+              walkPlanRef.current = null;
+              onDiscoverCrystalCaveRef.current('forest');
+            } else if (
+              isCrystalCave &&
+              isInCaveExitPortalPad(selfPlayer.renderGx, selfPlayer.renderGy)
+            ) {
+              portalCooldownUntilRef.current = now + 2200;
+              walkPlanRef.current = null;
+              onTravelZoneRef.current('forest');
             }
           }
 
@@ -2837,9 +3236,10 @@ export function HangoutCanvas({
                 soundManager.playScooterRoll();
                 footstepTimerRef.current = 0.24;
               } else {
-                const surf = isRooftop || isStreet
-                  ? 'wood'
-                  : isBeach
+                const surf =
+                  isRooftop || isStreet || isNightMarket || isCrystalCave
+                    ? 'wood'
+                    : isBeach
                     ? isInBeachShallowWater(selfPlayer.renderGx, selfPlayer.renderGy)
                       ? 'water'
                       : isOnBeachPier(selfPlayer.renderGx, selfPlayer.renderGy)
@@ -3069,6 +3469,22 @@ export function HangoutCanvas({
                 icon: '🚌',
                 color: '#06b6d4',
               };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.nightMarketGate.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.nightMarketGate.interactSpot.gy
+              ) <= STREET_PROPS.nightMarketGate.interactRadius
+            ) {
+              nextContext = {
+                kind: 'street_night_market',
+                id: 'street_night_market',
+                open: nightMarketOpenRef.current,
+                label: nightMarketOpenRef.current
+                  ? 'Masuk Pasar Malam 🏮'
+                  : 'Pasar Malam (Buka 19:00 – 03:00)',
+                icon: '🏮',
+                color: nightMarketOpenRef.current ? '#f97316' : '#94a3b8',
+              };
             } else {
               let nearFriend: RenderablePlayer | null = null;
               let nearFriendDist = 2.6;
@@ -3204,6 +3620,19 @@ export function HangoutCanvas({
                 icon: '🚌',
                 color: '#fb923c',
               };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - FOREST_PROPS.secretCaveCrevice.interactSpot.gx,
+                selfPlayer.renderGy - FOREST_PROPS.secretCaveCrevice.interactSpot.gy
+              ) <= FOREST_PROPS.secretCaveCrevice.interactRadius
+            ) {
+              nextContext = {
+                kind: 'forest_cave_crevice',
+                id: 'forest_cave_crevice',
+                label: 'Masuk Celah Batu Bercahaya 💎',
+                icon: '💎',
+                color: '#38bdf8',
+              };
             } else {
               const nearTent = FOREST_TENTS.find(
                 (t) =>
@@ -3276,6 +3705,159 @@ export function HangoutCanvas({
                 }
               }
             }
+          } else if (isNightMarket) {
+            if (selfPlayer.seatId?.startsWith('carousel_')) {
+              nextContext = null;
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - NIGHT_MARKET_PROPS.exitGate.interactSpot.gx,
+                selfPlayer.renderGy - NIGHT_MARKET_PROPS.exitGate.interactSpot.gy
+              ) <= NIGHT_MARKET_PROPS.exitGate.interactRadius
+            ) {
+              nextContext = {
+                kind: 'night_market_exit',
+                id: 'night_market_exit',
+                label: 'Keluar ke Jalan Kompleks 🚪',
+                icon: '🚪',
+                color: '#fb923c',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - NIGHT_MARKET_PROPS.snackStall.interactSpot.gx,
+                selfPlayer.renderGy - NIGHT_MARKET_PROPS.snackStall.interactSpot.gy
+              ) <= NIGHT_MARKET_PROPS.snackStall.interactRadius
+            ) {
+              nextContext = {
+                kind: 'nm_snacks',
+                id: 'nm_snacks',
+                label: 'Gerobak Jajanan Pasar Malam',
+                icon: '🍢',
+                color: '#f97316',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - NIGHT_MARKET_PROPS.ringTossStall.interactSpot.gx,
+                selfPlayer.renderGy - NIGHT_MARKET_PROPS.ringTossStall.interactSpot.gy
+              ) <= NIGHT_MARKET_PROPS.ringTossStall.interactRadius
+            ) {
+              nextContext = {
+                kind: 'nm_ringtoss',
+                id: 'nm_ringtoss',
+                label: 'Stand Lempar Gelang (15 🪙)',
+                icon: '🎯',
+                color: '#fde047',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - NIGHT_MARKET_PROPS.fireworksStall.interactSpot.gx,
+                selfPlayer.renderGy - NIGHT_MARKET_PROPS.fireworksStall.interactSpot.gy
+              ) <= NIGHT_MARKET_PROPS.fireworksStall.interactRadius
+            ) {
+              nextContext = {
+                kind: 'nm_fireworks',
+                id: 'nm_fireworks',
+                label: 'Penjual Kembang Api & Lentera',
+                icon: '🎆',
+                color: '#38bdf8',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - NIGHT_MARKET_PROPS.carousel.cx,
+                selfPlayer.renderGy - NIGHT_MARKET_PROPS.carousel.cy
+              ) <= NIGHT_MARKET_PROPS.carousel.interactRadius
+            ) {
+              nextContext = {
+                kind: 'nm_carousel',
+                id: 'nm_carousel',
+                label: 'Naik Komidi Putar Mini 🎠',
+                icon: '🎠',
+                color: '#f472b6',
+              };
+            } else {
+              let nearFriend: RenderablePlayer | null = null;
+              let nearFriendDist = 2.6;
+              for (const other of activeZonePlayers) {
+                if (other.id === currentSelfId) continue;
+                const d = Math.hypot(
+                  selfPlayer.renderGx - other.renderGx,
+                  selfPlayer.renderGy - other.renderGy
+                );
+                if (d < nearFriendDist) {
+                  nearFriendDist = d;
+                  nearFriend = other;
+                }
+              }
+              if (nearFriend) {
+                nextContext = {
+                  kind: 'player',
+                  id: nearFriend.id,
+                  nickname: nearFriend.nickname,
+                  label: `Interaksi ${nearFriend.nickname}`,
+                  icon: '🤝',
+                  color: '#67e8f9',
+                };
+              }
+            }
+          } else if (isCrystalCave) {
+            if (selfPlayer.state === 'fishing') {
+              nextContext = {
+                kind: 'cave_pool_fish',
+                id: 'cave_pool_fish',
+                phase: fishingPhaseRef.current,
+                label:
+                  fishingPhaseRef.current === 'bite'
+                    ? 'Tarik Spesies Gua! 💎'
+                    : 'Menunggu Kolam Misterius...',
+                icon: fishingPhaseRef.current === 'bite' ? '💎' : '🎣',
+                color: fishingPhaseRef.current === 'bite' ? '#facc15' : '#38bdf8',
+              };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - CAVE_PROPS.exitPortal.interactSpot.gx,
+                selfPlayer.renderGy - CAVE_PROPS.exitPortal.interactSpot.gy
+              ) <= CAVE_PROPS.exitPortal.interactRadius
+            ) {
+              nextContext = {
+                kind: 'cave_exit',
+                id: 'cave_exit',
+                label: 'Keluar ke Hutan Pinus 🌲',
+                icon: '🚪',
+                color: '#fbbf24',
+              };
+            } else if (getAdjacentCavePoolCast(selfPlayer.renderGx, selfPlayer.renderGy)) {
+              nextContext = {
+                kind: 'cave_pool_fish',
+                id: 'cave_pool_fish',
+                phase: 'idle',
+                label: 'Mancing di Kolam Bawah Tanah 💎',
+                icon: '🎣',
+                color: '#38bdf8',
+              };
+            } else {
+              let nearFriend: RenderablePlayer | null = null;
+              let nearFriendDist = 2.6;
+              for (const other of activeZonePlayers) {
+                if (other.id === currentSelfId) continue;
+                const d = Math.hypot(
+                  selfPlayer.renderGx - other.renderGx,
+                  selfPlayer.renderGy - other.renderGy
+                );
+                if (d < nearFriendDist) {
+                  nearFriendDist = d;
+                  nearFriend = other;
+                }
+              }
+              if (nearFriend) {
+                nextContext = {
+                  kind: 'player',
+                  id: nearFriend.id,
+                  nickname: nearFriend.nickname,
+                  label: `Interaksi ${nearFriend.nickname}`,
+                  icon: '🤝',
+                  color: '#67e8f9',
+                };
+              }
+            }
           } else if (selfPlayer.state === 'sleep' && selfPlayer.sleepBedId) {
             const b = BED_SPOTS[selfPlayer.sleepBedId];
             nextContext = {
@@ -3307,19 +3889,22 @@ export function HangoutCanvas({
                 kind: 'dining_table',
                 id: 'dining_table',
                 action: 'place',
-                recipeId: selfPlayer.heldItem as RecipeId,
+                recipeId: selfPlayer.heldItem as TableDishId,
                 label: `Taruh ${heldDishMeta.name} di Meja`,
                 icon: '🍲',
                 color: '#fbbf24',
               };
             } else if (nearTable && firstEdibleSlot && firstEdibleSlot.dishId) {
-              const rec = RECIPE_BY_ID[firstEdibleSlot.dishId];
+              const dishName =
+                ITEM_CATALOG[firstEdibleSlot.dishId]?.name ??
+                RECIPE_BY_ID[firstEdibleSlot.dishId as RecipeId]?.name ??
+                'dari Meja';
               nextContext = {
                 kind: 'dining_table',
                 id: 'dining_table',
                 action: 'eat',
                 slotIndex: firstEdibleSlot.slotIndex,
-                label: `Makan ${rec?.name ?? 'dari Meja'} (${firstEdibleSlot.portionsLeft})`,
+                label: `Makan ${dishName} (${firstEdibleSlot.portionsLeft})`,
                 icon: '🍽️',
                 color: '#fbbf24',
               };
@@ -3747,17 +4332,19 @@ export function HangoutCanvas({
       }
 
       // 2. Efek partikel, pemain lain, ayam, kucing AI & audio spasial
-      particles.emitAmbientPharmacyBubble(dt);
-      if (atm.campfireOn) particles.emitAmbientCampfireEmber(dt);
-      if (bgmPlayingRef.current) particles.emitRadioNote(dt);
+      if (isApartment) {
+        particles.emitAmbientPharmacyBubble(dt);
+        if (atm.campfireOn) particles.emitAmbientCampfireEmber(dt);
+        if (bgmPlayingRef.current) particles.emitRadioNote(dt);
 
-      if (coLivingRef.current?.diningTable) {
-        for (const slot of coLivingRef.current.diningTable) {
-          if (slot.dishId && slot.portionsLeft > 0) {
-            const pPos = DINING_PLATE_SLOTS[slot.slotIndex];
-            if (pPos) {
-              const pIso = gridToIso(pPos.gx, pPos.gy, 13);
-              particles.emitDiningPlateSteam(slot.slotIndex, pIso.x, pIso.y, dt);
+        if (coLivingRef.current?.diningTable) {
+          for (const slot of coLivingRef.current.diningTable) {
+            if (slot.dishId && slot.portionsLeft > 0) {
+              const pPos = DINING_PLATE_SLOTS[slot.slotIndex];
+              if (pPos) {
+                const pIso = gridToIso(pPos.gx, pPos.gy, 13);
+                particles.emitDiningPlateSteam(slot.slotIndex, pIso.x, pIso.y, dt);
+              }
             }
           }
         }
@@ -3774,6 +4361,15 @@ export function HangoutCanvas({
             const off = BEACH_PROPS.boatSeatOffsets[seatIdx] ?? BEACH_PROPS.boatSeatOffsets[0];
             p.renderGx = boatRenderPosRef.current.gx + off.dx;
             p.renderGy = boatRenderPosRef.current.gy + off.dy;
+          } else if (
+            (p.zoneId ?? 'apartment') === 'night_market' &&
+            p.seatId?.startsWith('carousel_')
+          ) {
+            const cIdx = Math.max(0, Math.min(5, Number(p.seatId.replace('carousel_', '')) || 0));
+            const cpos = getCarouselSeatWorldPos(cIdx, now / 1000);
+            p.renderGx = cpos.gx;
+            p.renderGy = cpos.gy;
+            p.direction = cpos.direction;
           } else {
             const dgx = p.x - p.renderGx;
             const dgy = p.y - p.renderGy;
@@ -3825,23 +4421,25 @@ export function HangoutCanvas({
         const pz = getZoneAtGrid(p.renderGx, p.renderGy);
         if (pz && pz.isIndoor) occupiedRooms.add(pz.id);
 
-        if (p.state === 'sleep') {
-          const isoPt = gridToIso(p.renderGx, p.renderGy, 8);
-          particles.emitSleepZzz(p.id, isoPt.x, isoPt.y, dt);
-        } else if (p.state === 'swim' || nowInPool) {
-          const isoPt = gridToIso(p.renderGx, p.renderGy, -4);
-          particles.emitSwimSplash(p.id, isoPt.x, isoPt.y, dt);
-        } else if (p.state === 'shower') {
-          const isoPt = gridToIso(p.renderGx, p.renderGy, 4);
-          particles.emitShowerFoam(p.id, isoPt.x, isoPt.y, dt);
-        } else if (p.state === 'cooking') {
-          const stovePt = gridToIso(18.05, 20.65, 16);
-          particles.emitCookingSteam(stovePt.x, stovePt.y, dt);
-        }
+        if (pZone === selfZoneIdRef.current) {
+          if (p.state === 'sleep') {
+            const isoPt = gridToIso(p.renderGx, p.renderGy, 8);
+            particles.emitSleepZzz(p.id, isoPt.x, isoPt.y, dt);
+          } else if (p.state === 'swim' || nowInPool) {
+            const isoPt = gridToIso(p.renderGx, p.renderGy, -4);
+            particles.emitSwimSplash(p.id, isoPt.x, isoPt.y, dt);
+          } else if (p.state === 'shower') {
+            const isoPt = gridToIso(p.renderGx, p.renderGy, 4);
+            particles.emitShowerFoam(p.id, isoPt.x, isoPt.y, dt);
+          } else if (p.state === 'cooking') {
+            const stovePt = gridToIso(18.05, 20.65, 16);
+            particles.emitCookingSteam(stovePt.x, stovePt.y, dt);
+          }
 
-        if ((p.hygiene ?? 85) < 25) {
-          const isoPt = gridToIso(p.renderGx, p.renderGy, p.state === 'sleep' ? 6 : 0);
-          particles.emitStinkCloud(p.id, isoPt.x, isoPt.y, dt);
+          if ((p.hygiene ?? 85) < 25) {
+            const isoPt = gridToIso(p.renderGx, p.renderGy, p.state === 'sleep' ? 6 : 0);
+            particles.emitStinkCloud(p.id, isoPt.x, isoPt.y, dt);
+          }
         }
 
         // Lv. 8 Jejak Kilau Bintang (Sparkle Trail) untuk pemain yang bergerak / melompat
@@ -3866,7 +4464,7 @@ export function HangoutCanvas({
           ch.renderGy += dy * chLerp;
         }
       }
-      if (selfPlayer) {
+      if (isApartment && selfPlayer) {
         const dCoop = Math.hypot(selfPlayer.renderGx - 20.0, selfPlayer.renderGy - 30.0);
         if (dCoop < 5.5) {
           chickenCluckTimerRef.current -= dt;
@@ -3909,7 +4507,7 @@ export function HangoutCanvas({
             );
           }
           if (cPath.length > 0) cat.state = 'walk';
-        } else if (cat.state === 'sleep') {
+        } else if (isApartment && cat.state === 'sleep') {
           const catIso = gridToIso(cat.renderGx, cat.renderGy, 6);
           particles.emitSleepZzz(`cat_${cat.id}`, catIso.x, catIso.y + 8, dt);
         }
@@ -3967,22 +4565,25 @@ export function HangoutCanvas({
         dims[rid] += (targetDim - dims[rid]) * dimLerp;
       }
 
-      for (const act of activeInteractionsRef.current) {
-        if (act.expiresAt <= now) continue;
-        const st = ROOM_STATIONS[act.stationId];
-        const effPt = gridToIso(st.effectOrigin.gx, st.effectOrigin.gy, st.effectOrigin.gz);
-        particles.emitStationInteraction(
-          `${act.playerId}_${act.stationId}`,
-          st.particleKind,
-          effPt.x,
-          effPt.y,
-          dt
-        );
+      if (isApartment) {
+        for (const act of activeInteractionsRef.current) {
+          if (act.expiresAt <= now) continue;
+          const st = ROOM_STATIONS[act.stationId];
+          const effPt = gridToIso(st.effectOrigin.gx, st.effectOrigin.gy, st.effectOrigin.gz);
+          particles.emitStationInteraction(
+            `${act.playerId}_${act.stationId}`,
+            st.particleKind,
+            effPt.x,
+            effPt.y,
+            dt
+          );
+        }
       }
 
       particles.update(dt);
+      skyEffects.update(dt);
 
-      // 3. Smooth Follow Camera + Clamp (Apartment 48x48, Rooftop 26x22, Street 36x28, Beach/Forest 34x28)
+      // 3. Smooth Follow Camera + Clamp (7 Zona Full-Bleed)
       const cam = cameraRef.current;
       const targetDims = viewDimsRef.current;
       cam.w = targetDims.w;
@@ -3991,8 +4592,30 @@ export function HangoutCanvas({
       const focusPos = selfPlayer
         ? gridToIso(selfPlayer.renderGx, selfPlayer.renderGy, 12)
         : gridToIso(
-            isRooftop ? 13 : isStreet ? 18 : isBeach || isForest ? 17 : 23,
-            isRooftop ? 10 : isStreet ? 12 : isBeach ? 11 : isForest ? 14 : 17,
+            isRooftop
+              ? 13
+              : isStreet
+                ? 18
+                : isBeach || isForest
+                  ? 17
+                  : isNightMarket
+                    ? 16
+                    : isCrystalCave
+                      ? 14
+                      : 23,
+            isRooftop
+              ? 10
+              : isStreet
+                ? 12
+                : isBeach
+                  ? 11
+                  : isForest
+                    ? 14
+                    : isNightMarket
+                      ? 12
+                      : isCrystalCave
+                        ? 13
+                        : 17,
             12
           );
 
@@ -4002,7 +4625,11 @@ export function HangoutCanvas({
           ? STREET_CAM_CENTER_BOUNDS
           : isBeach || isForest
             ? NATURE_CAM_CENTER_BOUNDS
-            : CAM_CENTER_BOUNDS;
+            : isNightMarket
+              ? NIGHT_MARKET_CAM_CENTER_BOUNDS
+              : isCrystalCave
+                ? CAVE_CAM_CENTER_BOUNDS
+                : CAM_CENTER_BOUNDS;
       const minCamY = isApartment ? Math.max(camBounds.minY, cam.h / 2 + 14) : camBounds.minY;
       const maxCamY = isApartment ? Math.min(camBounds.maxY, 748 - cam.h / 2) : camBounds.maxY;
       const clampedX = Math.max(camBounds.minX, Math.min(camBounds.maxX, focusPos.x));
@@ -4126,6 +4753,28 @@ export function HangoutCanvas({
             color: '#4ade80',
           };
         }
+      } else if (promptTarget?.kind === 'street_night_market') {
+        highlightBox = { box: STREET_PROPS.nightMarketGate.portalPad, color: promptTarget.color };
+      } else if (promptTarget?.kind === 'night_market_exit') {
+        highlightBox = { box: NIGHT_MARKET_PROPS.exitGate.portalPad, color: '#fb923c' };
+      } else if (promptTarget?.kind === 'nm_snacks') {
+        highlightBox = { box: NIGHT_MARKET_PROPS.snackStall.footprint, color: '#f97316' };
+      } else if (promptTarget?.kind === 'nm_ringtoss') {
+        highlightBox = { box: NIGHT_MARKET_PROPS.ringTossStall.footprint, color: '#fde047' };
+      } else if (promptTarget?.kind === 'nm_fireworks') {
+        highlightBox = { box: NIGHT_MARKET_PROPS.fireworksStall.footprint, color: '#38bdf8' };
+      } else if (promptTarget?.kind === 'nm_carousel') {
+        const c = NIGHT_MARKET_PROPS.carousel;
+        highlightBox = {
+          box: { minX: c.cx - 2.0, maxX: c.cx + 2.0, minY: c.cy - 2.0, maxY: c.cy + 2.0 },
+          color: '#f472b6',
+        };
+      } else if (promptTarget?.kind === 'forest_cave_crevice') {
+        highlightBox = { box: FOREST_PROPS.secretCaveCrevice.footprint, color: '#38bdf8' };
+      } else if (promptTarget?.kind === 'cave_exit') {
+        highlightBox = { box: CAVE_PROPS.exitPortal.portalPad, color: '#fbbf24' };
+      } else if (promptTarget?.kind === 'cave_pool_fish') {
+        highlightBox = { box: CAVE_PROPS.undergroundPool.waterBounds, color: '#38bdf8' };
       }
 
       // 4. Render World
@@ -4170,7 +4819,8 @@ export function HangoutCanvas({
           particles,
           highlightBox,
           clickMarkerRef.current,
-          now
+          now,
+          skyEffects
         );
       } else if (isStreet) {
         renderStreetWorldFrame(
@@ -4186,7 +4836,9 @@ export function HangoutCanvas({
           particles,
           highlightBox,
           clickMarkerRef.current,
-          now
+          now,
+          nightMarketOpenRef.current,
+          skyEffects
         );
       } else if (isBeach) {
         renderBeachWorldFrame(
@@ -4208,7 +4860,8 @@ export function HangoutCanvas({
           particles,
           highlightBox,
           clickMarkerRef.current,
-          now
+          now,
+          skyEffects
         );
       } else if (isForest) {
         renderForestWorldFrame(
@@ -4222,6 +4875,39 @@ export function HangoutCanvas({
           natureRef.current?.forageSpots ?? [],
           atm,
           weatherRef.current,
+          particles,
+          highlightBox,
+          clickMarkerRef.current,
+          now,
+          skyEffects
+        );
+      } else if (isNightMarket) {
+        renderNightMarketWorldFrame(
+          offCtx,
+          floorCamX,
+          floorCamY,
+          offW,
+          offH,
+          activeZonePlayers,
+          currentSelfId,
+          atm,
+          weatherRef.current,
+          particles,
+          skyEffects,
+          highlightBox,
+          clickMarkerRef.current,
+          now
+        );
+      } else if (isCrystalCave) {
+        renderCrystalCaveWorldFrame(
+          offCtx,
+          floorCamX,
+          floorCamY,
+          offW,
+          offH,
+          activeZonePlayers,
+          currentSelfId,
+          biteSet,
           particles,
           highlightBox,
           clickMarkerRef.current,
@@ -4250,7 +4936,8 @@ export function HangoutCanvas({
           clickMarkerRef.current,
           now,
           socialRef.current,
-          economyRef.current
+          economyRef.current,
+          skyEffects
         );
       }
       offCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -4548,6 +5235,32 @@ export function HangoutCanvas({
         } else if (promptTarget.kind === 'forest_firefly') {
           const c = getForestCritterPositions(now / 1000).find((x) => x.id === promptTarget.id);
           if (c) anchor = gridToIso(c.gx, c.gy, c.gz + 10);
+        } else if (promptTarget.kind === 'street_night_market') {
+          const ap = STREET_PROPS.nightMarketGate.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'night_market_exit') {
+          const ap = NIGHT_MARKET_PROPS.exitGate.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'nm_snacks') {
+          const ap = NIGHT_MARKET_PROPS.snackStall.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'nm_ringtoss') {
+          const ap = NIGHT_MARKET_PROPS.ringTossStall.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'nm_fireworks') {
+          const ap = NIGHT_MARKET_PROPS.fireworksStall.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'nm_carousel') {
+          anchor = gridToIso(NIGHT_MARKET_PROPS.carousel.cx, NIGHT_MARKET_PROPS.carousel.cy, 44);
+        } else if (promptTarget.kind === 'forest_cave_crevice') {
+          const ap = FOREST_PROPS.secretCaveCrevice.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'cave_exit') {
+          const ap = CAVE_PROPS.exitPortal.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'cave_pool_fish') {
+          const ap = CAVE_PROPS.undergroundPool.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
         } else if (promptTarget.kind === 'cat') {
           const c = renderCatsRef.current.get(promptTarget.id);
           if (c) anchor = gridToIso(c.renderGx, c.renderGy, 20);
@@ -4590,6 +5303,8 @@ export function HangoutCanvas({
     const isSt = selfZoneIdRef.current === 'street';
     const isBch = selfZoneIdRef.current === 'beach';
     const isFor = selfZoneIdRef.current === 'forest';
+    const isNm = selfZoneIdRef.current === 'night_market';
+    const isCave = selfZoneIdRef.current === 'crystal_cave';
 
     if (self) {
       let bestFriend: RenderablePlayer | null = null;
@@ -4660,6 +5375,21 @@ export function HangoutCanvas({
       if (inBox(STREET_PROPS.beachBusStop.footprint, 0.35) || inBox(STREET_PROPS.beachBusStop.portalPad, 0.15)) {
         return { kind: 'street_beach_bus', id: 'street_beach_bus', label: 'Ke Pantai & Dermaga 🏖️', icon: '🚌', color: '#06b6d4' };
       }
+      if (
+        inBox(STREET_PROPS.nightMarketGate.footprint, 0.35) ||
+        inBox(STREET_PROPS.nightMarketGate.portalPad, 0.15)
+      ) {
+        return {
+          kind: 'street_night_market',
+          id: 'street_night_market',
+          open: nightMarketOpenRef.current,
+          label: nightMarketOpenRef.current
+            ? 'Masuk Pasar Malam 🏮'
+            : 'Pasar Malam (Buka 19:00 – 03:00)',
+          icon: '🏮',
+          color: nightMarketOpenRef.current ? '#f97316' : '#94a3b8',
+        };
+      }
       return null;
     }
 
@@ -4693,6 +5423,18 @@ export function HangoutCanvas({
       if (inBox(FOREST_PROPS.streetBusStop.footprint, 0.35) || inBox(FOREST_PROPS.streetBusStop.portalPad, 0.15)) {
         return { kind: 'forest_street_bus', id: 'forest_street_bus', label: 'Kembali ke Jalan Kompleks 🚌', icon: '🚌', color: '#fb923c' };
       }
+      if (
+        inBox(FOREST_PROPS.secretCaveCrevice.footprint, 0.35) ||
+        inBox(FOREST_PROPS.secretCaveCrevice.portalPad, 0.12)
+      ) {
+        return {
+          kind: 'forest_cave_crevice',
+          id: 'forest_cave_crevice',
+          label: 'Masuk Celah Batu Bercahaya 💎',
+          icon: '💎',
+          color: '#38bdf8',
+        };
+      }
       if (atmosphereRef.current.outdoorLampsOn) {
         for (const c of getForestCritterPositions(performance.now() / 1000)) {
           const cp = gridToIso(c.gx, c.gy, c.gz);
@@ -4725,6 +5467,91 @@ export function HangoutCanvas({
           icon: isMyTent ? '☀️' : '⛺',
           color: '#fb923c',
           isWake: isMyTent,
+        };
+      }
+      return null;
+    }
+
+    if (isNm) {
+      if (
+        inBox(NIGHT_MARKET_PROPS.exitGate.footprint, 0.35) ||
+        inBox(NIGHT_MARKET_PROPS.exitGate.portalPad, 0.15)
+      ) {
+        return {
+          kind: 'night_market_exit',
+          id: 'night_market_exit',
+          label: 'Keluar ke Jalan Kompleks 🚪',
+          icon: '🚪',
+          color: '#fb923c',
+        };
+      }
+      if (inBox(NIGHT_MARKET_PROPS.snackStall.footprint, 0.35)) {
+        return {
+          kind: 'nm_snacks',
+          id: 'nm_snacks',
+          label: 'Gerobak Jajanan Pasar Malam',
+          icon: '🍢',
+          color: '#f97316',
+        };
+      }
+      if (inBox(NIGHT_MARKET_PROPS.ringTossStall.footprint, 0.35)) {
+        return {
+          kind: 'nm_ringtoss',
+          id: 'nm_ringtoss',
+          label: 'Stand Lempar Gelang (15 🪙)',
+          icon: '🎯',
+          color: '#fde047',
+        };
+      }
+      if (inBox(NIGHT_MARKET_PROPS.fireworksStall.footprint, 0.35)) {
+        return {
+          kind: 'nm_fireworks',
+          id: 'nm_fireworks',
+          label: 'Penjual Kembang Api & Lentera',
+          icon: '🎆',
+          color: '#38bdf8',
+        };
+      }
+      const cMid = gridToIso(NIGHT_MARKET_PROPS.carousel.cx, NIGHT_MARKET_PROPS.carousel.cy, 12);
+      if (
+        Math.hypot(wx - cMid.x, wy - cMid.y) <= 34 ||
+        Math.hypot(gx - NIGHT_MARKET_PROPS.carousel.cx, gy - NIGHT_MARKET_PROPS.carousel.cy) <= 2.2
+      ) {
+        return {
+          kind: 'nm_carousel',
+          id: 'nm_carousel',
+          label: 'Naik Komidi Putar Mini 🎠',
+          icon: '🎠',
+          color: '#f472b6',
+        };
+      }
+      return null;
+    }
+
+    if (isCave) {
+      if (
+        inBox(CAVE_PROPS.exitPortal.footprint, 0.35) ||
+        inBox(CAVE_PROPS.exitPortal.portalPad, 0.15)
+      ) {
+        return {
+          kind: 'cave_exit',
+          id: 'cave_exit',
+          label: 'Keluar ke Hutan Pinus 🌲',
+          icon: '🚪',
+          color: '#fbbf24',
+        };
+      }
+      if (inBox(CAVE_PROPS.undergroundPool.waterBounds, 0.25)) {
+        return {
+          kind: 'cave_pool_fish',
+          id: 'cave_pool_fish',
+          phase: fishingPhaseRef.current,
+          label:
+            fishingPhaseRef.current === 'bite'
+              ? 'Tarik Spesies Gua! 💎'
+              : 'Mancing di Kolam Bawah Tanah 💎',
+          icon: fishingPhaseRef.current === 'bite' ? '💎' : '🎣',
+          color: '#38bdf8',
         };
       }
       return null;
@@ -4841,20 +5668,23 @@ export function HangoutCanvas({
           kind: 'dining_table',
           id: 'dining_table',
           action: 'place',
-          recipeId: self!.heldItem as RecipeId,
+          recipeId: self!.heldItem as TableDishId,
           label: `Taruh ${heldMeta.name} di Meja`,
           icon: '🍲',
           color: '#fbbf24',
         };
       }
       if (edibleSlot && edibleSlot.dishId) {
-        const rec = RECIPE_BY_ID[edibleSlot.dishId];
+        const dishName =
+          ITEM_CATALOG[edibleSlot.dishId]?.name ??
+          RECIPE_BY_ID[edibleSlot.dishId as RecipeId]?.name ??
+          'dari Meja';
         return {
           kind: 'dining_table',
           id: 'dining_table',
           action: 'eat',
           slotIndex: edibleSlot.slotIndex,
-          label: `Makan ${rec?.name ?? 'dari Meja'}`,
+          label: `Makan ${dishName}`,
           icon: '🍽️',
           color: '#fbbf24',
         };
@@ -5020,6 +5850,8 @@ export function HangoutCanvas({
     const isSt = selfZoneIdRef.current === 'street';
     const isBch = selfZoneIdRef.current === 'beach';
     const isFor = selfZoneIdRef.current === 'forest';
+    const isNm = selfZoneIdRef.current === 'night_market';
+    const isCave = selfZoneIdRef.current === 'crystal_cave';
     const pathFinder = isRoof
       ? findRooftopAStarPath
       : isSt
@@ -5028,7 +5860,11 @@ export function HangoutCanvas({
           ? findBeachAStarPath
           : isFor
             ? findForestAStarPath
-            : findAStarPath;
+            : isNm
+              ? findNightMarketAStarPath
+              : isCave
+                ? findCaveAStarPath
+                : findAStarPath;
 
     const spot = isRoof
       ? findRooftopClickableSpotAtGrid(gx, gy)
@@ -5038,7 +5874,11 @@ export function HangoutCanvas({
           ? findBeachClickableSpotAtGrid(gx, gy)
           : isFor
             ? findForestClickableSpotAtGrid(gx, gy)
-            : findClickableSpotAtGrid(gx, gy);
+            : isNm
+              ? findNightMarketClickableSpotAtGrid(gx, gy, performance.now() / 1000)
+              : isCave
+                ? findCaveClickableSpotAtGrid(gx, gy)
+                : findClickableSpotAtGrid(gx, gy);
     if (spot) {
       if (self.seatId === spot.id) return;
       let occupied = false;

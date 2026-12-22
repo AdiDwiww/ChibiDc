@@ -14,6 +14,7 @@ import { getItemSpriteCanvas } from './itemSprite';
 import { renderTwoPassLightmap, type LightSource } from './lightmap';
 import type { ParticleSystem } from './particles';
 import type { ClickMarker, RenderablePlayer } from './roomRenderer';
+import type { SkyEffectSystem } from './skyEffects';
 import { drawPixelScooter } from './streetRenderer';
 
 function drawDiamond(
@@ -112,7 +113,8 @@ export function renderForestWorldFrame(
   particles: ParticleSystem,
   highlightBox: { box: GridBox; color: string } | null,
   clickMarker: ClickMarker | null,
-  nowMs: number
+  nowMs: number,
+  skyEffects?: SkyEffectSystem
 ): void {
   const timeSec = nowMs / 1000;
   ctx.imageSmoothingEnabled = false;
@@ -375,9 +377,26 @@ export function renderForestWorldFrame(
     },
   });
 
+  // Celah Batu Kristal Bercahaya tersembunyi di pojok kiri atas Hutan (akses rahasia ke Gua Kristal!)
+  drawList.push({
+    depthKey: 4.8 + 5.6,
+    tieBreak: 3,
+    draw: () => {
+      drawBox(ctx, 4.4, 4.9, 1.35, 1.15, 0, 17, '#475569', '#334155', '#1e293b', 0.22);
+      const cr = gridToIso(5.1, 5.7, 7);
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(Math.round(cr.x) - 5, Math.round(cr.y) - 7, 10, 10);
+      const glowA = 0.55 + (Math.sin(timeSec * 4.0) + 1) * 0.22;
+      ctx.fillStyle = `rgba(34, 211, 238, ${glowA.toFixed(2)})`;
+      ctx.fillRect(Math.round(cr.x) - 3, Math.round(cr.y) - 5, 2, 6);
+      ctx.fillStyle = `rgba(192, 132, 252, ${glowA.toFixed(2)})`;
+      ctx.fillRect(Math.round(cr.x) + 1, Math.round(cr.y) - 4, 2, 5);
+    },
+  });
+
   // Pohon Pinus Rimbun (interior + border perimeter penuh!)
   const pines: Array<[number, number]> = [
-    [5.6, 6.6],
+    [6.25, 7.05],
     [16.6, 6.4],
     [19.6, 6.8],
     [28.8, 13.4],
@@ -514,6 +533,7 @@ export function renderForestWorldFrame(
   }
 
   particles.renderParticles(ctx);
+  if (skyEffects) skyEffects.renderInWorld(ctx, 'forest', nowMs);
 
   if (weather === 'rain') {
     ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
@@ -553,6 +573,9 @@ export function renderForestWorldFrame(
       { gx: 28.0, gy: 12.1, gz: 15, cutR: 62, cutAlpha: 0.85, glowR: 54, glowRgb: [254, 224, 130], glowAlpha: 0.16 },
       // Halte Bus Hutan
       { gx: 17.0, gy: 23.6, gz: 20, cutR: 84, cutAlpha: 0.85, glowR: 72, glowRgb: [134, 239, 172], glowAlpha: 0.15 },
+      // Pendaran kristal cyan-ungu halus dari Celah Batu Gua Rahasia di pojok kiri atas!
+      { gx: 5.1, gy: 5.6, gz: 9, cutR: 58, cutAlpha: 0.78, glowR: 48, glowRgb: [34, 211, 238], glowAlpha: 0.22 },
+      ...(skyEffects ? skyEffects.getLightSources('forest') : []),
     ];
     // Setiap Kunang-Kunang malam ikut melubangi gelap lightmap dengan pendaran hijau-kuning lembut!
     for (const c of critters) {

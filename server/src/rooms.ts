@@ -35,6 +35,9 @@ import type {
   ItemId,
   MadingColor,
   NatureWorldState,
+  NightMarketPlushieId,
+  NightMarketSnackId,
+  NightMarketToyId,
   OccupiedSlotsMap,
   OutfitStyle,
   PersistedRoomData,
@@ -49,6 +52,8 @@ import type {
   SlotProgressState,
   SocialActionKind,
   SocialWorldState,
+  SpecialZonesState,
+  TableDishId,
   WeatherMode,
   WorldZoneId,
 } from './types.js';
@@ -174,6 +179,9 @@ const AQUARIUM_FISH_SET = new Set<AquariumFishId>([
   'cumi_cumi',
   'kepiting_merah',
   'kerang_mutiara',
+  'ikan_kristal',
+  'axolotl_cahaya',
+  'mutiara_gua',
 ]);
 const FORAGE_ITEMS: ForageItemId[] = ['jamur_hutan', 'madu_liar', 'daun_herbal', 'buah_beri'];
 const FOREST_FORAGE_ANCHORS: Array<{ id: string; gx: number; gy: number }> = [
@@ -193,7 +201,8 @@ const BOAT_SEAT_OFFSETS: Array<{ dx: number; dy: number }> = [
   { dx: 0.58, dy: 0.42 },
 ];
 const RARE_PLUSHIE_LIST: RarePlushieId[] = ['plush_bebek', 'plush_dino', 'plush_panda', 'plush_alien'];
-const RARE_PLUSHIE_SET = new Set<ItemId>([...RARE_PLUSHIE_LIST, 'toples_kunang']);
+const NIGHT_MARKET_PLUSHIES: NightMarketPlushieId[] = ['plush_lampion', 'plush_kucing_emas'];
+const RARE_PLUSHIE_SET = new Set<ItemId>([...RARE_PLUSHIE_LIST, ...NIGHT_MARKET_PLUSHIES, 'toples_kunang']);
 const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'tomat',
   'bayam',
@@ -208,6 +217,9 @@ const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'cumi_cumi',
   'kepiting_merah',
   'kerang_mutiara',
+  'ikan_kristal',
+  'axolotl_cahaya',
+  'mutiara_gua',
   'jamur_hutan',
   'madu_liar',
   'daun_herbal',
@@ -215,7 +227,25 @@ const PRODUCE_SELL_ALL_SET = new Set<ItemId>([
   'sepatu_bot',
 ]);
 const CLAW_COST = 25;
+const RING_TOSS_COST = 15;
 const STARTING_COINS = 100;
+
+export const SERVER_NIGHT_MARKET_SNACKS: Record<
+  NightMarketSnackId,
+  { id: NightMarketSnackId; name: string; icon: string; price: number; hungerRestore: number }
+> = {
+  sate_ayam: { id: 'sate_ayam', name: 'Sate Ayam', icon: '🍢', price: 25, hungerRestore: 54 },
+  martabak_manis: { id: 'martabak_manis', name: 'Martabak Manis', icon: '🥞', price: 32, hungerRestore: 64 },
+  jagung_keju: { id: 'jagung_keju', name: 'Jagung Bakar Keju', icon: '🌽', price: 20, hungerRestore: 42 },
+};
+
+export const SERVER_NIGHT_MARKET_TOYS: Record<
+  NightMarketToyId,
+  { id: NightMarketToyId; name: string; icon: string; price: number }
+> = {
+  kembang_api: { id: 'kembang_api', name: 'Kembang Api', icon: '🎆', price: 20 },
+  lentera_terbang: { id: 'lentera_terbang', name: 'Lentera Terbang', icon: '🏮', price: 15 },
+};
 
 export const SERVER_SELL_PRICES: Partial<Record<ItemId, number>> = {
   tomat: 10,
@@ -255,6 +285,14 @@ export const SERVER_SELL_PRICES: Partial<Record<ItemId, number>> = {
   plush_dino: 35,
   plush_panda: 35,
   plush_alien: 45,
+  plush_lampion: 50,
+  plush_kucing_emas: 60,
+  sate_ayam: 16,
+  martabak_manis: 20,
+  jagung_keju: 13,
+  ikan_kristal: 75,
+  axolotl_cahaya: 95,
+  mutiara_gua: 110,
 };
 
 export const SERVER_GROCERY_PRICES: Record<GroceryIngredientId, number> = {
@@ -280,6 +318,8 @@ export const SERVER_DECOR_RULES: Record<
   plush_panda: { name: 'Boneka Panda Langka', icon: '🐼', price: 0, anchors: ['corner_a', 'corner_b'] },
   plush_alien: { name: 'Boneka Alien Langka', icon: '👽', price: 0, anchors: ['corner_a', 'corner_b'] },
   toples_kunang: { name: 'Toples Kunang-Kunang', icon: '✨', price: 0, anchors: ['corner_a', 'corner_b'] },
+  plush_lampion: { name: 'Boneka Lampion Pasar', icon: '🏮', price: 0, anchors: ['corner_a', 'corner_b'] },
+  plush_kucing_emas: { name: 'Kucing Hoki Emas', icon: '🐱', price: 0, anchors: ['corner_a', 'corner_b'] },
 };
 
 const VALID_DECOR_ANCHORS = new Set<DecorAnchorId>(['wall', 'corner_a', 'corner_b', 'rug', 'aquarium']);
@@ -340,6 +380,16 @@ export const SERVER_ITEMS: Record<ItemId, ServerItemInfo> = {
   plush_dino: { id: 'plush_dino', name: 'Boneka Dino Langka', icon: '🦖' },
   plush_panda: { id: 'plush_panda', name: 'Boneka Panda Langka', icon: '🐼' },
   plush_alien: { id: 'plush_alien', name: 'Boneka Alien Langka', icon: '👽' },
+  plush_lampion: { id: 'plush_lampion', name: 'Boneka Lampion Pasar', icon: '🏮' },
+  plush_kucing_emas: { id: 'plush_kucing_emas', name: 'Kucing Hoki Emas', icon: '🐱' },
+  sate_ayam: { id: 'sate_ayam', name: 'Sate Ayam', icon: '🍢', edible: true, hungerRestore: 54, isCookedDish: true },
+  martabak_manis: { id: 'martabak_manis', name: 'Martabak Manis', icon: '🥞', edible: true, hungerRestore: 64, isCookedDish: true },
+  jagung_keju: { id: 'jagung_keju', name: 'Jagung Bakar Keju', icon: '🌽', edible: true, hungerRestore: 42, isCookedDish: true },
+  kembang_api: { id: 'kembang_api', name: 'Kembang Api', icon: '🎆' },
+  lentera_terbang: { id: 'lentera_terbang', name: 'Lentera Terbang', icon: '🏮' },
+  ikan_kristal: { id: 'ikan_kristal', name: 'Ikan Kristal', icon: '💎', isRawFish: true, hungerRestore: 14 },
+  axolotl_cahaya: { id: 'axolotl_cahaya', name: 'Axolotl Bercahaya', icon: '🦎', isRawFish: true, hungerRestore: 14 },
+  mutiara_gua: { id: 'mutiara_gua', name: 'Mutiara Gua', icon: '🐚' },
   major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾' },
   major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️' },
   major_ilkom_3: { id: 'major_ilkom_3', name: 'Boba Lavender', icon: '🧋', edible: true, hungerRestore: 22 },
@@ -465,7 +515,15 @@ export const SERVER_RECIPES: Record<RecipeId, ServerRecipeRule> = {
   },
 };
 
-const PLAYABLE_ZONES = new Set<WorldZoneId>(['apartment', 'rooftop', 'street', 'beach', 'forest']);
+const PLAYABLE_ZONES = new Set<WorldZoneId>([
+  'apartment',
+  'rooftop',
+  'street',
+  'beach',
+  'forest',
+  'night_market',
+  'crystal_cave',
+]);
 const WHITEBOARD_W = 64;
 const WHITEBOARD_H = 40;
 const WHITEBOARD_LEN = WHITEBOARD_W * WHITEBOARD_H;
@@ -783,11 +841,29 @@ function cloneNatureState(n: NatureWorldState): NatureWorldState {
   };
 }
 
+function createInitialSpecialState(): SpecialZonesState {
+  return {
+    crystalCaveDiscovered: false,
+    adminForceNightMarketOpen: false,
+  };
+}
+
+function cloneSpecialState(s: SpecialZonesState): SpecialZonesState {
+  return { ...s };
+}
+
+function isNightMarketScheduleOpen(gameMinutes: number, adminForceOpen: boolean): boolean {
+  if (adminForceOpen) return true;
+  const m = ((Math.floor(gameMinutes) % 1440) + 1440) % 1440;
+  return m >= 19 * 60 || m < 3 * 60;
+}
+
 interface RoomWorldRuntime {
   coLiving: CoLivingState;
   social: SocialWorldState;
   economy: EconomyWorldState;
   nature: NatureWorldState;
+  special: SpecialZonesState;
   whiteboardHistory: string[];
   lastStapleRestockAt: number;
   gameDay: number;
@@ -1001,6 +1077,7 @@ export class RoomManager {
   private rpsChallenges = new Map<string, PendingRpsChallenge>();
   private rpsMatches = new Map<string, ActiveRpsMatch>();
   private clawSessions = new Map<string, { playerId: string; roomId: string; expiresAt: number }>();
+  private ringTossSessions = new Map<string, { playerId: string; roomId: string; expiresAt: number }>();
   private fireflyCooldown = new Map<string, number>();
 
   constructor() {
@@ -1094,11 +1171,18 @@ export class RoomManager {
             },
           }
         : createInitialNatureState();
+      const savedSpecial = saved.special;
+      const mergedSpecial: SpecialZonesState = {
+        crystalCaveDiscovered: Boolean(savedSpecial?.crystalCaveDiscovered),
+        discoveredBy: typeof savedSpecial?.discoveredBy === 'string' ? savedSpecial.discoveredBy : undefined,
+        adminForceNightMarketOpen: Boolean(savedSpecial?.adminForceNightMarketOpen),
+      };
       this.worlds.set(roomId, {
         coLiving: mergedCo,
         social: mergedSocial,
         economy: mergedEcon,
         nature: mergedNature,
+        special: mergedSpecial,
         whiteboardHistory: [],
         lastStapleRestockAt: Date.now(),
         gameDay: typeof saved.gameDay === 'number' && saved.gameDay >= 1 ? saved.gameDay : 1,
@@ -1123,6 +1207,7 @@ export class RoomManager {
         social: cloneSocialState(w.social),
         economy: cloneEconomyState(w.economy),
         nature: cloneNatureState(w.nature),
+        special: cloneSpecialState(w.special),
         gameDay: w.gameDay,
         gameMinutes: w.gameMinutes,
         weather: w.weather,
@@ -1149,6 +1234,7 @@ export class RoomManager {
         social: createInitialSocialState(),
         economy: createInitialEconomyState(),
         nature: createInitialNatureState(),
+        special: createInitialSpecialState(),
         whiteboardHistory: [],
         lastStapleRestockAt: Date.now(),
         gameDay: 1,
@@ -1224,6 +1310,10 @@ export class RoomManager {
 
   getRoomNature(roomId: string): NatureWorldState {
     return cloneNatureState(this.ensureWorld(roomId).nature);
+  }
+
+  getRoomSpecial(roomId: string): SpecialZonesState {
+    return cloneSpecialState(this.ensureWorld(roomId).special);
   }
 
   private removePlayerFromBoat(w: RoomWorldRuntime, playerId: string): boolean {
@@ -1432,6 +1522,12 @@ export class RoomManager {
       } else if (destZone === 'forest') {
         destX = roundCoord(Math.max(5.0, Math.min(29.0, friend.x + 0.75)));
         destY = roundCoord(Math.max(5.6, Math.min(23.0, friend.y + 0.45)));
+      } else if (destZone === 'night_market') {
+        destX = roundCoord(Math.max(5.5, Math.min(26.5, friend.x + 0.75)));
+        destY = roundCoord(Math.max(5.8, Math.min(18.6, friend.y + 0.45)));
+      } else if (destZone === 'crystal_cave') {
+        destX = roundCoord(Math.max(5.0, Math.min(23.2, friend.x + 0.75)));
+        destY = roundCoord(Math.max(6.2, Math.min(19.0, friend.y + 0.45)));
       } else {
         destX = roundCoord(Math.max(6.2, Math.min(42.5, friend.x + 0.75)));
         destY = roundCoord(Math.max(6.2, Math.min(41.5, friend.y + 0.45)));
@@ -1439,6 +1535,16 @@ export class RoomManager {
       destDir = 'down_left';
     } else {
       if (!PLAYABLE_ZONES.has(destZone)) return null;
+      const wCheck = this.ensureWorld(player.roomId);
+      if (
+        destZone === 'night_market' &&
+        !isNightMarketScheduleOpen(wCheck.gameMinutes, wCheck.special.adminForceNightMarketOpen)
+      ) {
+        return null;
+      }
+      if (destZone === 'crystal_cave' && !wCheck.special.crystalCaveDiscovered) {
+        return null;
+      }
       if (destZone === 'rooftop') {
         destX = 13.0;
         destY = 6.35;
@@ -1451,6 +1557,14 @@ export class RoomManager {
         destX = 17.0;
         destY = 21.4;
         destDir = 'up_left';
+      } else if (destZone === 'night_market') {
+        destX = 6.8;
+        destY = 12.2;
+        destDir = 'down_right';
+      } else if (destZone === 'crystal_cave') {
+        destX = 14.0;
+        destY = 17.8;
+        destDir = 'up_right';
       } else if (destZone === 'street') {
         if (player.zoneId === 'beach') {
           destX = 28.5;
@@ -1460,6 +1574,10 @@ export class RoomManager {
           destX = 7.5;
           destY = 18.15;
           destDir = 'down_right';
+        } else if (player.zoneId === 'night_market') {
+          destX = 28.6;
+          destY = 15.2;
+          destDir = 'down_left';
         } else {
           destX = 18.0;
           destY = 6.45;
@@ -1986,6 +2104,7 @@ export class RoomManager {
       wokenPlayers: Array<{ playerId: string; x: number; y: number }>;
       expAwards: ExpAwardResult[];
     };
+    evictedNightMarket?: PlayerState[];
   }> {
     const results: Array<{
       roomId: string;
@@ -2000,6 +2119,7 @@ export class RoomManager {
         wokenPlayers: Array<{ playerId: string; x: number; y: number }>;
         expAwards: ExpAwardResult[];
       };
+      evictedNightMarket?: PlayerState[];
     }> = [];
     const now = Date.now();
 
@@ -2102,6 +2222,7 @@ export class RoomManager {
         sleepVote: morningSkip ? this.getSleepVoteState(roomId) : vote,
         tableCleaned: tableDirty ? cloneCoLiving(w.coLiving) : undefined,
         morningSkip,
+        evictedNightMarket: this.evictClosedNightMarket(roomId, w, room),
       });
     }
 
@@ -2540,6 +2661,23 @@ export class RoomManager {
         label = 'Kerang Mutiara';
         icon = '🐚';
         weightKg = Math.round((0.3 + Math.random() * 0.8) * 10) / 10;
+      }
+    } else if (player.zoneId === 'crystal_cave') {
+      if (r < 0.42) {
+        catchId = 'ikan_kristal';
+        label = 'Ikan Kristal';
+        icon = '💎';
+        weightKg = Math.round((1.2 + Math.random() * 3.0) * 10) / 10;
+      } else if (r < 0.78) {
+        catchId = 'axolotl_cahaya';
+        label = 'Axolotl Bercahaya';
+        icon = '🦎';
+        weightKg = Math.round((0.5 + Math.random() * 1.4) * 10) / 10;
+      } else {
+        catchId = 'mutiara_gua';
+        label = 'Mutiara Gua';
+        icon = '🐚';
+        weightKg = Math.round((0.4 + Math.random() * 0.9) * 10) / 10;
       }
     } else if (r < 0.38) {
       catchId = 'ikan_nila';
@@ -2987,10 +3125,20 @@ export class RoomManager {
     };
   }
 
-  // Meja Makan 8 Slot Piring & Wastafel Dapur
+  // Meja Makan 8 Slot Piring & Wastafel Dapur (mendukung Masakan Kompor + Jajanan Pasar Malam!)
+  private getTableDishInfo(
+    dishId: TableDishId
+  ): { id: TableDishId; name: string; icon: string; hungerRestore: number; minLevel?: number } | null {
+    const rec = SERVER_RECIPES[dishId as RecipeId];
+    if (rec) return rec;
+    const snack = SERVER_NIGHT_MARKET_SNACKS[dishId as NightMarketSnackId];
+    if (snack) return snack;
+    return null;
+  }
+
   placeDishOnTable(
     socketId: string,
-    recipeId: RecipeId,
+    recipeId: TableDishId,
     fromFridge = false,
     dishUid?: string
   ): {
@@ -2998,13 +3146,13 @@ export class RoomManager {
     roomId: string;
     player: PlayerState;
     slotIndex: number;
-    recipe: ServerRecipeRule;
+    recipe: { id: TableDishId; name: string; icon: string; hungerRestore: number };
     coLiving: CoLivingState;
     inventory: InventoryItem[];
     notice: string;
   } | { ok: false; message: string } | null {
     const player = this.getPlayer(socketId);
-    const recipe = SERVER_RECIPES[recipeId];
+    const recipe = this.getTableDishInfo(recipeId);
     if (!player || !recipe) return null;
     if (recipe.minLevel && player.level < recipe.minLevel) {
       return {
@@ -3060,7 +3208,7 @@ export class RoomManager {
   ): {
     roomId: string;
     player: PlayerState;
-    recipe: ServerRecipeRule;
+    recipe: { id: TableDishId; name: string; icon: string; hungerRestore: number };
     cookedBy: string;
     portionsLeft: number;
     coLiving: CoLivingState;
@@ -3075,7 +3223,7 @@ export class RoomManager {
         : w.coLiving.diningTable.find((s) => s.dishId && s.portionsLeft > 0);
     if (!slot || !slot.dishId) return null;
 
-    const recipe = SERVER_RECIPES[slot.dishId];
+    const recipe = this.getTableDishInfo(slot.dishId);
     if (!recipe) return null;
 
     slot.portionsLeft = Math.max(0, slot.portionsLeft - 1);
@@ -3476,15 +3624,21 @@ export class RoomManager {
     const isStreet = player.zoneId === 'street';
     const isBeach = player.zoneId === 'beach';
     const isForest = player.zoneId === 'forest';
+    const isMarket = player.zoneId === 'night_market';
+    const isCave = player.zoneId === 'crystal_cave';
     if (Number.isFinite(x)) {
       player.x = roundCoord(
         isRooftop
           ? Math.max(1.5, Math.min(24.5, x))
           : isStreet
             ? Math.max(4.2, Math.min(31.8, x))
-            : isBeach || isForest
-              ? Math.max(4.2, Math.min(29.8, x))
-              : Math.max(3.6, Math.min(44.8, x))
+            : isMarket
+              ? Math.max(4.8, Math.min(27.2, x))
+              : isCave
+                ? Math.max(4.2, Math.min(24.0, x))
+                : isBeach || isForest
+                  ? Math.max(4.2, Math.min(29.8, x))
+                  : Math.max(3.6, Math.min(44.8, x))
       );
     }
     if (Number.isFinite(y)) {
@@ -3493,9 +3647,13 @@ export class RoomManager {
           ? Math.max(3.2, Math.min(20.5, y))
           : isStreet
             ? Math.max(4.5, Math.min(24.6, y))
-            : isBeach || isForest
-              ? Math.max(4.4, Math.min(24.6, y))
-              : Math.max(3.6, Math.min(43.8, y))
+            : isMarket
+              ? Math.max(5.0, Math.min(19.4, y))
+              : isCave
+                ? Math.max(5.4, Math.min(19.8, y))
+                : isBeach || isForest
+                  ? Math.max(4.4, Math.min(24.6, y))
+                  : Math.max(3.6, Math.min(43.8, y))
       );
     }
     if (VALID_DIRECTIONS.has(direction)) {
@@ -4312,6 +4470,381 @@ export class RoomManager {
       roomId: player.roomId,
       nature: cloneNatureState(w.nature),
       passengers,
+    };
+  }
+
+  // =========================================================================
+  // PASAR MALAM (19:00–03:00, JAJANAN, RING TOSS, KEMBANG API) & GUA KRISTAL RAHASIA
+  // =========================================================================
+  private evictClosedNightMarket(
+    _roomId: string,
+    w: RoomWorldRuntime,
+    room: Map<string, PlayerState>
+  ): PlayerState[] {
+    if (isNightMarketScheduleOpen(w.gameMinutes, w.special.adminForceNightMarketOpen)) {
+      return [];
+    }
+    const evicted: PlayerState[] = [];
+    for (const p of room.values()) {
+      if (p.zoneId === 'night_market') {
+        p.zoneId = 'street';
+        p.x = 28.6;
+        p.y = 15.2;
+        p.direction = 'down_left';
+        p.state = 'idle';
+        p.seatId = null;
+        p.lastUpdated = Date.now();
+        evicted.push(p);
+      }
+    }
+    return evicted;
+  }
+
+  toggleAdminNightMarket(
+    socketId: string,
+    open: boolean
+  ): {
+    roomId: string;
+    special: SpecialZonesState;
+    evicted: PlayerState[];
+    notice: string;
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player || player.avatar.slot !== 'ilkom_1') return null;
+    const w = this.ensureWorld(player.roomId);
+    w.special.adminForceNightMarketOpen = Boolean(open);
+    const room = this.rooms.get(player.roomId);
+    const evicted = room ? this.evictClosedNightMarket(player.roomId, w, room) : [];
+    this.markDirty();
+    return {
+      roomId: player.roomId,
+      special: cloneSpecialState(w.special),
+      evicted,
+      notice: open
+        ? `👑 Admin ${player.nickname} membuka Gerbang Pasar Malam (Mode Tes)! 🏮`
+        : `👑 Admin ${player.nickname} mengembalikan jadwal normal Pasar Malam (19:00–03:00).`,
+    };
+  }
+
+  discoverAndEnterCrystalCave(
+    socketId: string,
+    from: 'beach' | 'forest'
+  ): {
+    roomId: string;
+    player: PlayerState;
+    fromZoneId: WorldZoneId;
+    firstTime: boolean;
+    special: SpecialZonesState;
+    nature: NatureWorldState;
+    expAward: ExpAwardResult | null;
+    notice?: string;
+  } | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    if (from === 'beach' && player.zoneId !== 'beach') return null;
+    if (from === 'forest' && player.zoneId !== 'forest') return null;
+    const w = this.ensureWorld(player.roomId);
+    this.removePlayerFromBoat(w, player.id);
+
+    const firstTime = !w.special.crystalCaveDiscovered;
+    let expAward: ExpAwardResult | null = null;
+    if (firstTime) {
+      w.special.crystalCaveDiscovered = true;
+      w.special.discoveredBy = player.nickname;
+      expAward = this.awardExp(player.roomId, player, 35);
+    }
+
+    const fromZoneId = player.zoneId;
+    player.zoneId = 'crystal_cave';
+    player.x = 14.0;
+    player.y = 17.8;
+    player.direction = 'up_right';
+    player.state = 'idle';
+    player.seatId = null;
+    player.sleepBedId = null;
+    player.fishingBobber = null;
+    player.onScooter = false;
+    player.lastUpdated = Date.now();
+    this.markDirty();
+
+    return {
+      roomId: player.roomId,
+      player,
+      fromZoneId,
+      firstTime,
+      special: cloneSpecialState(w.special),
+      nature: cloneNatureState(w.nature),
+      expAward,
+      notice: firstTime
+        ? `💎 RAHASIA TERUNGKAP! ${player.nickname} menemukan Gua Kristal Rahasia! Kini terbuka di Peta Dunia!`
+        : undefined,
+    };
+  }
+
+  buyNightMarketSnack(
+    socketId: string,
+    snackId: NightMarketSnackId
+  ):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        player: PlayerState;
+        coins: number;
+        inventory: InventoryItem[];
+        economy: EconomyWorldState;
+        floatText: string;
+        notice: string;
+      }
+    | null {
+    const player = this.getPlayer(socketId);
+    const snack = SERVER_NIGHT_MARKET_SNACKS[snackId];
+    if (!player || !snack) return null;
+    const w = this.ensureWorld(player.roomId);
+    const bag = this.ensureSlotInventory(w, player.avatar.slot);
+    if (!this.canAddToInventory(bag, snackId)) {
+      return { ok: false, message: 'Tas penuh! Kosongkan 1 slot dulu.' };
+    }
+    const curCoins = this.ensureSlotCoins(w, player.avatar.slot);
+    if (curCoins < snack.price) {
+      return { ok: false, message: `Koin tidak cukup! Butuh ${snack.price} 🪙 (Saldo: ${curCoins} 🪙).` };
+    }
+    const nextCoins = curCoins - snack.price;
+    w.economy.coins[player.avatar.slot] = nextCoins;
+    player.coins = nextCoins;
+    this.addToInventory(bag, snackId, 1);
+    this.markDirty();
+    return {
+      ok: true,
+      roomId: player.roomId,
+      player,
+      coins: nextCoins,
+      inventory: bag.map((it) => ({ ...it })),
+      economy: cloneEconomyState(w.economy),
+      floatText: `+1 ${snack.icon} ${snack.name}`,
+      notice: `${snack.icon} ${player.nickname} jajan ${snack.name} di Pasar Malam!`,
+    };
+  }
+
+  buyNightMarketToy(
+    socketId: string,
+    toyId: NightMarketToyId
+  ):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        player: PlayerState;
+        coins: number;
+        inventory: InventoryItem[];
+        economy: EconomyWorldState;
+        floatText: string;
+        notice: string;
+      }
+    | null {
+    const player = this.getPlayer(socketId);
+    const toy = SERVER_NIGHT_MARKET_TOYS[toyId];
+    if (!player || !toy) return null;
+    const w = this.ensureWorld(player.roomId);
+    const bag = this.ensureSlotInventory(w, player.avatar.slot);
+    if (!this.canAddToInventory(bag, toyId)) {
+      return { ok: false, message: 'Tas penuh! Kosongkan 1 slot dulu.' };
+    }
+    const curCoins = this.ensureSlotCoins(w, player.avatar.slot);
+    if (curCoins < toy.price) {
+      return { ok: false, message: `Koin tidak cukup! Butuh ${toy.price} 🪙 (Saldo: ${curCoins} 🪙).` };
+    }
+    const nextCoins = curCoins - toy.price;
+    w.economy.coins[player.avatar.slot] = nextCoins;
+    player.coins = nextCoins;
+    this.addToInventory(bag, toyId, 1);
+    this.markDirty();
+    return {
+      ok: true,
+      roomId: player.roomId,
+      player,
+      coins: nextCoins,
+      inventory: bag.map((it) => ({ ...it })),
+      economy: cloneEconomyState(w.economy),
+      floatText: `+1 ${toy.icon} ${toy.name}`,
+      notice: `${toy.icon} ${player.nickname} membeli ${toy.name} di Pasar Malam!`,
+    };
+  }
+
+  startRingToss(socketId: string):
+    | { ok: false; message: string }
+    | { ok: true; roomId: string; sessionId: string; coins: number; economy: EconomyWorldState }
+    | null {
+    const player = this.getPlayer(socketId);
+    if (!player) return null;
+    const w = this.ensureWorld(player.roomId);
+    const curCoins = this.ensureSlotCoins(w, player.avatar.slot);
+    if (curCoins < RING_TOSS_COST) {
+      return { ok: false, message: `Butuh ${RING_TOSS_COST} 🪙 untuk main Lempar Gelang!` };
+    }
+    const nextCoins = curCoins - RING_TOSS_COST;
+    w.economy.coins[player.avatar.slot] = nextCoins;
+    player.coins = nextCoins;
+    const sessionId = `rt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.ringTossSessions.set(sessionId, {
+      playerId: player.id,
+      roomId: player.roomId,
+      expiresAt: Date.now() + 30_000,
+    });
+    this.markDirty();
+    return {
+      ok: true,
+      roomId: player.roomId,
+      sessionId,
+      coins: nextCoins,
+      economy: cloneEconomyState(w.economy),
+    };
+  }
+
+  resolveRingToss(
+    socketId: string,
+    sessionId: string,
+    accuracy: number
+  ): {
+    roomId: string;
+    player: PlayerState;
+    tier: 'jackpot' | 'prize' | 'exp' | 'miss';
+    coinsWon: number;
+    prizeId?: NightMarketPlushieId;
+    prizeName?: string;
+    icon?: string;
+    coins: number;
+    inventory: InventoryItem[];
+    economy: EconomyWorldState;
+    expAward: ExpAwardResult | null;
+    notice?: string;
+  } | null {
+    const player = this.getPlayer(socketId);
+    const sess = this.ringTossSessions.get(sessionId);
+    if (!player || !sess || sess.playerId !== player.id) return null;
+    this.ringTossSessions.delete(sessionId);
+    if (Date.now() > sess.expiresAt) return null;
+
+    const w = this.ensureWorld(player.roomId);
+    const bag = this.ensureSlotInventory(w, player.avatar.slot);
+    const acc = Math.max(0, Math.min(1, Number.isFinite(accuracy) ? accuracy : 0));
+
+    if (acc >= 0.84) {
+      const chosen = NIGHT_MARKET_PLUSHIES[Math.floor(Math.random() * NIGHT_MARKET_PLUSHIES.length)];
+      const info = SERVER_ITEMS[chosen];
+      if (this.canAddToInventory(bag, chosen)) this.addToInventory(bag, chosen, 1);
+      const owned = this.ensureSlotOwnedDecor(w, player.avatar.slot);
+      if (!owned.includes(chosen)) owned.push(chosen);
+      const expAward = this.awardExp(player.roomId, player, 25);
+      const curCoins = this.ensureSlotCoins(w, player.avatar.slot);
+      this.markDirty();
+      return {
+        roomId: player.roomId,
+        player,
+        tier: 'jackpot',
+        coinsWon: 0,
+        prizeId: chosen,
+        prizeName: info.name,
+        icon: info.icon,
+        coins: curCoins,
+        inventory: bag.map((it) => ({ ...it })),
+        economy: cloneEconomyState(w.economy),
+        expAward,
+        notice: `🎯 JACKPOT Lempar Gelang! ${player.nickname} dapat ${info.icon} ${info.name} +25 EXP!`,
+      };
+    }
+
+    if (acc >= 0.56) {
+      const bonus = 30;
+      const nextCoins = this.ensureSlotCoins(w, player.avatar.slot) + bonus;
+      w.economy.coins[player.avatar.slot] = nextCoins;
+      player.coins = nextCoins;
+      const expAward = this.awardExp(player.roomId, player, 25);
+      this.markDirty();
+      return {
+        roomId: player.roomId,
+        player,
+        tier: 'prize',
+        coinsWon: bonus,
+        coins: nextCoins,
+        inventory: bag.map((it) => ({ ...it })),
+        economy: cloneEconomyState(w.economy),
+        expAward,
+        notice: `🎯 ${player.nickname} tepat sasaran Lempar Gelang! +${bonus} 🪙 & +25 EXP!`,
+      };
+    }
+
+    if (acc >= 0.34) {
+      const expAward = this.awardExp(player.roomId, player, 25);
+      const curCoins = this.ensureSlotCoins(w, player.avatar.slot);
+      this.markDirty();
+      return {
+        roomId: player.roomId,
+        player,
+        tier: 'exp',
+        coinsWon: 0,
+        coins: curCoins,
+        inventory: bag.map((it) => ({ ...it })),
+        economy: cloneEconomyState(w.economy),
+        expAward,
+      };
+    }
+
+    const curCoins = this.ensureSlotCoins(w, player.avatar.slot);
+    return {
+      roomId: player.roomId,
+      player,
+      tier: 'miss',
+      coinsWon: 0,
+      coins: curCoins,
+      inventory: bag.map((it) => ({ ...it })),
+      economy: cloneEconomyState(w.economy),
+      expAward: null,
+    };
+  }
+
+  useOutdoorToy(
+    socketId: string,
+    itemId: NightMarketToyId,
+    gx: number,
+    gy: number
+  ):
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        roomId: string;
+        zoneId: WorldZoneId;
+        player: PlayerState;
+        itemId: NightMarketToyId;
+        gx: number;
+        gy: number;
+        inventory: InventoryItem[];
+      }
+    | null {
+    const player = this.getPlayer(socketId);
+    if (!player || (itemId !== 'kembang_api' && itemId !== 'lentera_terbang')) return null;
+    if (player.zoneId === 'crystal_cave') {
+      return { ok: false, message: 'Tidak bisa menyalakan Kembang Api / Lentera di dalam gua tertutup!' };
+    }
+    const w = this.ensureWorld(player.roomId);
+    const bag = this.ensureSlotInventory(w, player.avatar.slot);
+    if (!this.removeFromInventory(bag, itemId, 1)) {
+      return { ok: false, message: 'Stok habis! Beli lagi di Penjual Kembang Api Pasar Malam.' };
+    }
+    if (player.heldItem === itemId && !bag.some((it) => it.itemId === itemId)) {
+      player.heldItem = null;
+      player.heldItemId = null;
+    }
+    this.markDirty();
+    return {
+      ok: true,
+      roomId: player.roomId,
+      zoneId: player.zoneId,
+      player,
+      itemId,
+      gx: Number.isFinite(gx) ? roundCoord(gx) : player.x,
+      gy: Number.isFinite(gy) ? roundCoord(gy) : player.y,
+      inventory: bag.map((it) => ({ ...it })),
     };
   }
 

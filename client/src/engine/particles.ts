@@ -78,6 +78,11 @@ function drawGlyph(
 export class ParticleSystem {
   private particles: PixelParticle[] = [];
   private projectiles: FlyingProjectile[] = [];
+
+  public clear(): void {
+    this.particles.length = 0;
+    this.projectiles.length = 0;
+  }
   private timers = new Map<string, number>();
 
   private tickTimer(key: string, dt: number, interval: number): boolean {

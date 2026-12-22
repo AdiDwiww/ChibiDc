@@ -64,6 +64,14 @@ export const STREET_PROPS = {
     promptAnchor: { gx: 30.9, gy: 18.0, gz: 34 },
     interactRadius: 2.0,
   },
+  nightMarketGate: {
+    // Gerbang Lampion Pasar Malam di ujung kanan jalan (buka 19:00 – 03:00!)
+    footprint: { minX: 30.75, maxX: 31.8, minY: 13.6, maxY: 16.8 } as GridBox,
+    portalPad: { minX: 29.55, maxX: 30.7, minY: 14.0, maxY: 16.4 } as GridBox,
+    interactSpot: { gx: 29.6, gy: 15.2, direction: 'down_right' as Direction },
+    promptAnchor: { gx: 31.2, gy: 15.2, gz: 38 },
+    interactRadius: 2.25,
+  },
   cafeBounds: { minX: 4.5, maxX: 14.8, minY: 4.5, maxY: 11.8 } as GridBox,
   martBounds: { minX: 21.2, maxX: 31.5, minY: 4.5, maxY: 11.8 } as GridBox,
   roadBounds: { minX: 0, maxX: 36, minY: 13.0, maxY: 17.4 } as GridBox,
@@ -91,6 +99,7 @@ export const STREET_OBSTACLES: GridBox[] = [
   STREET_PROPS.fountainBounds,
   STREET_PROPS.forestBusStop.footprint,
   STREET_PROPS.beachBusStop.footprint,
+  STREET_PROPS.nightMarketGate.footprint,
   { minX: 5.2, maxX: 6.1, minY: 22.6, maxY: 23.5 },
   { minX: 29.8, maxX: 30.7, minY: 22.6, maxY: 23.5 },
 ];
@@ -199,6 +208,11 @@ export function isInStreetForestBusPad(gx: number, gy: number): boolean {
 
 export function isInStreetBeachBusPad(gx: number, gy: number): boolean {
   const p = STREET_PROPS.beachBusStop.portalPad;
+  return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
+}
+
+export function isInStreetNightMarketPad(gx: number, gy: number): boolean {
+  const p = STREET_PROPS.nightMarketGate.portalPad;
   return gx >= p.minX && gx <= p.maxX && gy >= p.minY && gy <= p.maxY;
 }
 

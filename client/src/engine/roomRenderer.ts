@@ -65,6 +65,7 @@ import {
 } from './isoPrimitives';
 import { getItemSpriteCanvas } from './itemSprite';
 import type { ParticleSystem } from './particles';
+import type { SkyEffectSystem } from './skyEffects';
 import { drawPixelScooter, drawSwimFloatie } from './streetRenderer';
 
 export interface RenderablePlayer extends PlayerState {
@@ -2432,6 +2433,19 @@ function buildLayer3StandingObjects(
               const fy = pos.gy + Math.cos(phase * 0.7) * 0.14;
               const fz = 12.5 + idx * 2.3 + Math.sin(phase * 2) * 0.8;
               const pt = gridToIso(fx, fy, fz);
+              const isGlowingCave =
+                f.catchId === 'ikan_kristal' ||
+                f.catchId === 'axolotl_cahaya' ||
+                f.catchId === 'mutiara_gua';
+              if (isGlowingCave) {
+                ctx.fillStyle =
+                  f.catchId === 'ikan_kristal'
+                    ? 'rgba(34, 211, 238, 0.35)'
+                    : f.catchId === 'axolotl_cahaya'
+                      ? 'rgba(244, 114, 182, 0.35)'
+                      : 'rgba(250, 204, 21, 0.35)';
+                ctx.fillRect(Math.round(pt.x) - 4, Math.round(pt.y) - 3, 8, 6);
+              }
               ctx.fillStyle =
                 f.catchId === 'ikan_mas'
                   ? '#facc15'
@@ -2445,7 +2459,13 @@ function buildLayer3StandingObjects(
                           ? '#ef4444'
                           : f.catchId === 'kerang_mutiara'
                             ? '#e9d5ff'
-                            : '#e2e8f0';
+                            : f.catchId === 'ikan_kristal'
+                              ? '#67e8f9'
+                              : f.catchId === 'axolotl_cahaya'
+                                ? '#f472b6'
+                                : f.catchId === 'mutiara_gua'
+                                  ? '#fde047'
+                                  : '#e2e8f0';
               ctx.fillRect(Math.round(pt.x) - 2, Math.round(pt.y) - 1, 4, 2);
               ctx.fillStyle = '#0f172a';
               ctx.fillRect(Math.round(pt.x) + (Math.cos(phase) >= 0 ? 1 : -2), Math.round(pt.y) - 1, 1, 1);
@@ -3013,7 +3033,8 @@ export function renderApartmentWorldFrame(
   clickMarker: ClickMarker | null,
   nowMs: number,
   social: SocialWorldState | null = null,
-  economy: EconomyWorldState | null = null
+  economy: EconomyWorldState | null = null,
+  skyEffects?: SkyEffectSystem
 ): void {
   const atlas = getTileAtlas();
   const timeSec = nowMs / 1000;
@@ -3805,7 +3826,29 @@ export function renderApartmentWorldFrame(
       if (!dec) continue;
       if (dec.aquarium === 'akuarium') {
         const ap = ROOM_DECOR_ANCHORS[sm.id].aquarium;
-        lights.push({ gx: ap.gx, gy: ap.gy, gz: 14, cutoutRadius: 46, cutoutStrength: 0.72, glowRadius: 40, glowRgb: [56, 189, 248], glowAlpha: 0.18 * boost });
+        const aqFish = economy.aquariums?.[sm.id] ?? [];
+        const hasCaveGlow = aqFish.some(
+          (f) => f.catchId === 'ikan_kristal' || f.catchId === 'axolotl_cahaya' || f.catchId === 'mutiara_gua'
+        );
+        const hasAxo = aqFish.some((f) => f.catchId === 'axolotl_cahaya');
+        lights.push({
+          gx: ap.gx,
+          gy: ap.gy,
+          gz: 14,
+          cutoutRadius: hasCaveGlow ? 72 : 46,
+          cutoutStrength: hasCaveGlow ? 0.88 : 0.72,
+          glowRadius: hasCaveGlow ? 64 : 40,
+          glowRgb: hasAxo ? [244, 114, 182] : hasCaveGlow ? [34, 211, 238] : [56, 189, 248],
+          glowAlpha: (hasCaveGlow ? 0.26 : 0.18) * boost,
+        });
+      }
+      if (dec.corner_a === 'plush_lampion') {
+        const ca = ROOM_DECOR_ANCHORS[sm.id].corner_a;
+        lights.push({ gx: ca.gx, gy: ca.gy, gz: 12, cutoutRadius: 58, cutoutStrength: 0.76, glowRadius: 50, glowRgb: [251, 113, 133], glowAlpha: 0.19 * boost });
+      }
+      if (dec.corner_b === 'plush_lampion') {
+        const cb = ROOM_DECOR_ANCHORS[sm.id].corner_b;
+        lights.push({ gx: cb.gx, gy: cb.gy, gz: 12, cutoutRadius: 58, cutoutStrength: 0.76, glowRadius: 50, glowRgb: [251, 113, 133], glowAlpha: 0.19 * boost });
       }
       if (dec.wall === 'lampu_neon') {
         const wp = ROOM_DECOR_ANCHORS[sm.id].wall;
@@ -3884,6 +3927,22 @@ export function renderApartmentWorldFrame(
       lights.push({ gx: px, gy: py, gz: -2, cutoutRadius: 90, cutoutStrength: 0.82, glowRadius: 82, glowRgb: [45, 212, 238], glowAlpha: 0.16 });
     }
     lights.push({ gx: 14.2, gy: 38.1, gz: -2, cutoutRadius: 84, cutoutStrength: 0.65, glowRadius: 74, glowRgb: [45, 212, 191], glowAlpha: 0.13 });
+  }
+
+  if (skyEffects) {
+    skyEffects.renderInWorld(ctx, 'apartment', nowMs);
+    for (const sl of skyEffects.getLightSources('apartment')) {
+      lights.push({
+        gx: sl.gx,
+        gy: sl.gy,
+        gz: sl.gz,
+        cutoutRadius: sl.cutR,
+        cutoutStrength: sl.cutAlpha,
+        glowRadius: sl.glowR,
+        glowRgb: sl.glowRgb,
+        glowAlpha: sl.glowAlpha,
+      });
+    }
   }
 
   // Pass 1: Cutout Darkness

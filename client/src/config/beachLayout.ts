@@ -31,6 +31,12 @@ export const BEACH_PROPS = {
   },
   shallowWaterY: { min: 15.25, max: 18.55 },
   boatBounds: { minX: 6.6, maxX: 27.4, minY: 19.1, maxY: 23.9 },
+  secretCaveArch: {
+    // Gerbang Batu Gua Rahasia di ujung timur-laut laut Pantai (sentuh dengan Rakit!)
+    gx: 28.2,
+    gy: 19.7,
+    triggerBox: { minX: 26.1, maxX: 27.6, minY: 19.0, maxY: 21.1 } as GridBox,
+  },
   boatSeatOffsets: [
     { dx: -0.58, dy: -0.35 },
     { dx: 0.58, dy: -0.35 },
@@ -163,6 +169,12 @@ export function getAdjacentBeachPierCast(
     return { direction: 'down_right', bobber: { gx: 19.9, gy: Math.round((gy + 0.4) * 10) / 10 } };
   }
   return null;
+}
+
+/** Cek apakah posisi rakit laut menyentuh gerbang batu Gua Kristal Rahasia di ujung timur laut! */
+export function isBoatAtSecretCave(gx: number, gy: number): boolean {
+  const b = BEACH_PROPS.secretCaveArch.triggerBox;
+  return gx >= b.minX && gx <= b.maxX && gy >= b.minY && gy <= b.maxY;
 }
 
 /** Cek apakah posisi rakit laut valid di dalam batas pelampung & tidak menabrak dermaga */

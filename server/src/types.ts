@@ -1,5 +1,12 @@
 export type Direction = 'down_left' | 'down_right' | 'up_left' | 'up_right';
-export type WorldZoneId = 'apartment' | 'rooftop' | 'street' | 'beach' | 'forest';
+export type WorldZoneId =
+  | 'apartment'
+  | 'rooftop'
+  | 'street'
+  | 'beach'
+  | 'forest'
+  | 'night_market'
+  | 'crystal_cave';
 
 export type SlotId =
   | 'ilkom_1'
@@ -67,6 +74,10 @@ export interface CatState {
 export type CropId = 'tomat' | 'bayam' | 'jagung' | 'stroberi' | 'cabai';
 export type GroceryIngredientId = 'bumbu_ramen' | 'daging_sapi' | 'tepung_kue' | 'es_krim';
 export type OceanCatchId = 'ikan_tuna' | 'cumi_cumi' | 'kepiting_merah' | 'kerang_mutiara';
+export type CaveCatchId = 'ikan_kristal' | 'axolotl_cahaya' | 'mutiara_gua';
+export type NightMarketSnackId = 'sate_ayam' | 'martabak_manis' | 'jagung_keju';
+export type NightMarketToyId = 'kembang_api' | 'lentera_terbang';
+export type NightMarketPlushieId = 'plush_lampion' | 'plush_kucing_emas';
 export type ForageItemId = 'jamur_hutan' | 'madu_liar' | 'daun_herbal' | 'buah_beri';
 export type IngredientId =
   | 'mie'
@@ -80,8 +91,14 @@ export type IngredientId =
   | OceanCatchId
   | ForageItemId
   | GroceryIngredientId;
-export type FishCatchId = 'ikan_nila' | 'ikan_mas' | 'udang' | 'sepatu_bot' | OceanCatchId;
-export type AquariumFishId = 'ikan_nila' | 'ikan_mas' | 'udang' | OceanCatchId;
+export type FishCatchId =
+  | 'ikan_nila'
+  | 'ikan_mas'
+  | 'udang'
+  | 'sepatu_bot'
+  | OceanCatchId
+  | CaveCatchId;
+export type AquariumFishId = 'ikan_nila' | 'ikan_mas' | 'udang' | OceanCatchId | CaveCatchId;
 export type RecipeId =
   | 'mie_telur'
   | 'nasi_goreng'
@@ -98,6 +115,7 @@ export type RecipeId =
   | 'sup_jamur'
   | 'teh_madu';
 
+export type TableDishId = RecipeId | NightMarketSnackId;
 export type RarePlushieId = 'plush_bebek' | 'plush_dino' | 'plush_panda' | 'plush_alien';
 export type ShopDecorId =
   | 'plush_kucing'
@@ -107,7 +125,7 @@ export type ShopDecorId =
   | 'poster_retro'
   | 'gramofon'
   | 'akuarium';
-export type DecorItemId = ShopDecorId | RarePlushieId | 'toples_kunang';
+export type DecorItemId = ShopDecorId | RarePlushieId | NightMarketPlushieId | 'toples_kunang';
 export type DecorAnchorId = 'wall' | 'corner_a' | 'corner_b' | 'rug' | 'aquarium';
 
 export type MajorItemId =
@@ -122,6 +140,10 @@ export type MajorItemId =
 
 export type ItemId =
   | IngredientId
+  | CaveCatchId
+  | NightMarketSnackId
+  | NightMarketToyId
+  | NightMarketPlushieId
   | 'sepatu_bot'
   | RecipeId
   | MajorItemId
@@ -135,7 +157,7 @@ export interface InventoryItem {
 
 export interface DiningTableSlot {
   slotIndex: number;
-  dishId: RecipeId | null;
+  dishId: TableDishId | null;
   cookedBy: string;
   portionsLeft: number;
   placedAt: number;
@@ -299,11 +321,18 @@ export interface NatureWorldState {
   boat: BeachBoatState;
 }
 
+export interface SpecialZonesState {
+  crystalCaveDiscovered: boolean;
+  discoveredBy?: string;
+  adminForceNightMarketOpen: boolean;
+}
+
 export interface PersistedRoomData {
   coLiving: CoLivingState;
   social?: SocialWorldState;
   economy?: EconomyWorldState;
   nature?: NatureWorldState;
+  special?: SpecialZonesState;
   gameDay: number;
   gameMinutes: number;
   weather: WeatherMode;
@@ -450,7 +479,7 @@ export interface FridgeTransferPayload {
 }
 
 export interface TablePlacePayload {
-  recipeId: RecipeId;
+  recipeId: TableDishId;
   fromFridge?: boolean;
   dishUid?: string;
 }
@@ -564,4 +593,31 @@ export interface BeachBoatMovePayload {
   gx: number;
   gy: number;
   direction: Direction;
+}
+
+export interface NightMarketBuySnackPayload {
+  snackId: NightMarketSnackId;
+}
+
+export interface NightMarketBuyToyPayload {
+  toyId: NightMarketToyId;
+}
+
+export interface RingTossThrowPayload {
+  sessionId: string;
+  accuracy: number;
+}
+
+export interface OutdoorEffectUsePayload {
+  itemId: NightMarketToyId;
+  gx: number;
+  gy: number;
+}
+
+export interface CaveDiscoverPayload {
+  from: 'beach' | 'forest';
+}
+
+export interface AdminToggleNightMarketPayload {
+  open: boolean;
 }

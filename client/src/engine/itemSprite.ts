@@ -627,6 +627,129 @@ function drawItemPixels(ctx: CanvasRenderingContext2D, id: SpriteItemKey): void 
       break;
     }
 
+    // ================= PASAR MALAM: JAJANAN, KEMBANG API, LENTERA, & BONEKA =================
+    case 'sate_ayam': {
+      // Piring putih + 3 tusuk sate ayam bumbu kacang & lontong
+      px(ctx, 2, 10, 12, 4, '#f8fafc');
+      px(ctx, 3, 9, 10, 3, '#92400e'); // saus kacang
+      px(ctx, 3, 4, 2, 8, '#d97706'); // tusuk 1
+      px(ctx, 7, 3, 2, 9, '#d97706'); // tusuk 2
+      px(ctx, 11, 4, 2, 8, '#d97706'); // tusuk 3
+      px(ctx, 3, 5, 2, 2, '#78350f');
+      px(ctx, 7, 4, 2, 2, '#78350f');
+      px(ctx, 11, 5, 2, 2, '#78350f');
+      px(ctx, 4, 11, 3, 2, '#fef9c3'); // lontong
+      px(ctx, 10, 11, 2, 1, '#ef4444'); // sambal
+      break;
+    }
+    case 'martabak_manis': {
+      // Lipatan martabak manis tebal keemasan + cokelat, meses & keju
+      px(ctx, 2, 6, 12, 7, '#f59e0b');
+      px(ctx, 3, 5, 10, 2, '#fde047'); // kulit hangat atas
+      px(ctx, 3, 8, 10, 3, '#5c2d16'); // isian cokelat lumer
+      px(ctx, 4, 9, 2, 1, '#f472b6'); // meses pink
+      px(ctx, 7, 8, 2, 1, '#fef08a'); // keju parut
+      px(ctx, 10, 9, 2, 1, '#38bdf8'); // meses biru
+      px(ctx, 5, 10, 3, 1, '#fde047'); // parutan keju
+      break;
+    }
+    case 'jagung_keju': {
+      // Jagung bakar keemasan bertusuk kayu + lelehan keju kuning + parsley
+      px(ctx, 7, 11, 2, 4, '#b45309'); // tusuk pegangan
+      px(ctx, 5, 3, 6, 8, '#facc15'); // tongkol jagung
+      px(ctx, 6, 4, 4, 6, '#fbbf24');
+      px(ctx, 5, 5, 6, 2, '#fef08a'); // lelehan keju lumer
+      px(ctx, 6, 7, 2, 2, '#fef08a');
+      px(ctx, 9, 7, 2, 1, '#b45309'); // bekas bakar
+      px(ctx, 7, 5, 1, 1, '#22c55e'); // taburan parsley
+      px(ctx, 9, 6, 1, 1, '#22c55e');
+      break;
+    }
+    case 'kembang_api': {
+      // Roket kembang api merah-emas dengan sumbu percikan
+      px(ctx, 6, 2, 4, 3, '#ef4444'); // ujung kerucut merah
+      px(ctx, 7, 1, 2, 2, '#f87171');
+      px(ctx, 5, 5, 6, 7, '#dc2626'); // badan tabung
+      px(ctx, 5, 7, 6, 2, '#fde047'); // garis emas
+      px(ctx, 5, 10, 6, 1, '#f8fafc'); // garis putih
+      px(ctx, 7, 12, 2, 2, '#92400e'); // stik bawah
+      px(ctx, 9, 13, 2, 2, '#fef08a'); // percikan sumbu
+      px(ctx, 11, 12, 1, 1, '#fb923c');
+      break;
+    }
+    case 'lentera_terbang': {
+      // Lentera kertas oranye-merah bercahaya kuning terang di bagian tengah
+      px(ctx, 5, 2, 6, 2, '#dc2626'); // atas lentera
+      px(ctx, 4, 4, 8, 7, '#f97316'); // badan oranye hangat
+      px(ctx, 5, 5, 6, 5, '#fbbf24'); // sinar dalam
+      px(ctx, 6, 7, 4, 3, '#fef9c3'); // inti api terang
+      px(ctx, 5, 11, 6, 2, '#92400e'); // rangka bawah
+      px(ctx, 7, 11, 2, 2, '#fde047'); // nyala bawah
+      break;
+    }
+    case 'plush_lampion': {
+      // Boneka maskot Lampion Merah-Emas lucu
+      px(ctx, 6, 2, 4, 2, '#facc15'); // mahkota atas
+      px(ctx, 4, 4, 8, 8, '#ef4444'); // tubuh lampion bulat
+      px(ctx, 5, 5, 6, 6, '#f87171');
+      px(ctx, 5, 7, 2, 2, '#1e1b2e'); // mata kiri
+      px(ctx, 9, 7, 2, 2, '#1e1b2e'); // mata kanan
+      px(ctx, 7, 9, 2, 1, '#fef08a'); // senyum
+      px(ctx, 6, 12, 4, 2, '#facc15'); // rumbai emas
+      break;
+    }
+    case 'plush_kucing_emas': {
+      // Boneka Maneki-Neko (Kucing Hoki Emas Pasar Malam)
+      px(ctx, 4, 3, 2, 2, '#f59e0b'); // telinga kiri
+      px(ctx, 10, 3, 2, 2, '#f59e0b'); // telinga kanan
+      px(ctx, 4, 5, 8, 8, '#facc15'); // badan emas
+      px(ctx, 5, 6, 6, 5, '#fef08a'); // wajah terang
+      px(ctx, 5, 7, 1, 2, '#1e1b2e'); // mata
+      px(ctx, 10, 7, 1, 2, '#1e1b2e');
+      px(ctx, 5, 10, 6, 2, '#ef4444'); // kalung merah
+      px(ctx, 7, 10, 2, 2, '#f59e0b'); // lonceng emas
+      px(ctx, 11, 5, 2, 3, '#fde047'); // tangan melambai
+      break;
+    }
+
+    // ================= GUA KRISTAL RAHASIA: 3 SPESIES BERCAHAYA =================
+    case 'ikan_kristal': {
+      // Ikan prismatik cyan bening berkilau seperti berlian
+      px(ctx, 2, 6, 3, 4, '#38bdf8'); // ekor kristal
+      px(ctx, 5, 4, 7, 7, '#06b6d4'); // badan prisma
+      px(ctx, 6, 5, 5, 4, '#67e8f9'); // sisi terang
+      px(ctx, 7, 5, 2, 2, '#ecfeff'); // kilau berlian
+      px(ctx, 12, 6, 2, 3, '#22d3ee'); // moncong
+      px(ctx, 10, 6, 1, 1, '#0f172a'); // mata
+      px(ctx, 7, 2, 2, 2, '#a5f3fc'); // sirip atas kristal
+      break;
+    }
+    case 'axolotl_cahaya': {
+      // Axolotl chibi pink-magenta bercahaya + 6 insang bulu neon
+      px(ctx, 2, 4, 2, 2, '#f43f5e'); // insang kiri atas
+      px(ctx, 2, 7, 2, 2, '#ec4899'); // insang kiri bawah
+      px(ctx, 12, 4, 2, 2, '#f43f5e'); // insang kanan atas
+      px(ctx, 12, 7, 2, 2, '#ec4899'); // insang kanan bawah
+      px(ctx, 4, 4, 8, 7, '#f9a8d4'); // kepala/tubuh pink bercahaya
+      px(ctx, 5, 5, 6, 5, '#fbcfe8');
+      px(ctx, 5, 6, 2, 2, '#1e1b2e'); // mata kiri besar
+      px(ctx, 9, 6, 2, 2, '#1e1b2e'); // mata kanan besar
+      px(ctx, 7, 8, 2, 1, '#be185d'); // senyum imut
+      px(ctx, 5, 11, 6, 2, '#f472b6'); // kaki/ekor mungil
+      break;
+    }
+    case 'mutiara_gua': {
+      // Kerang batu gua gelap terbuka memancarkan mutiara ungu-emas bercahaya
+      px(ctx, 3, 4, 10, 4, '#4c1d95'); // cangkang atas ungu gelap
+      px(ctx, 2, 8, 12, 5, '#3b0764'); // cangkang bawah
+      px(ctx, 4, 9, 8, 3, '#6d28d9');
+      px(ctx, 6, 6, 4, 4, '#f5d0fe'); // mutiara mistis bercahaya
+      px(ctx, 7, 6, 2, 2, '#fef08a'); // kilau emas
+      px(ctx, 5, 5, 1, 1, '#38bdf8'); // percikan kristal
+      px(ctx, 10, 5, 1, 1, '#fde047');
+      break;
+    }
+
     case 'empty_plate': {
       // Piring kosong menunggu dibersihkan di Wastafel
       px(ctx, 2, 8, 12, 5, '#e2e8f0');

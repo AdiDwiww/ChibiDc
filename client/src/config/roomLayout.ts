@@ -18,6 +18,8 @@ import type {
   MajorItemId,
   MapZoneDef,
   MapZoneId,
+  NightMarketSnackId,
+  NightMarketToyId,
   OutfitStyle,
   QuickMode,
   RecipeId,
@@ -78,6 +80,14 @@ export interface WorldZoneInfo {
   desc: string;
   color: string;
   playable: boolean;
+  nightOnly?: boolean;
+  secret?: boolean;
+}
+
+export function isNightMarketScheduleOpen(gameMinutes: number, adminForceOpen = false): boolean {
+  if (adminForceOpen) return true;
+  const m = ((Math.floor(gameMinutes) % 1440) + 1440) % 1440;
+  return m >= 19 * 60 || m < 3 * 60; // 19:00 – 03:00
 }
 
 export const WORLD_ZONES: WorldZoneInfo[] = [
@@ -120,6 +130,24 @@ export const WORLD_ZONES: WorldZoneInfo[] = [
     desc: 'Foraging bahan liar, kunang-kunang malam, tenda camping & Onsen hangat',
     color: '#4ade80',
     playable: true,
+  },
+  {
+    id: 'night_market',
+    name: 'Pasar Malam Lampion',
+    icon: '🏮',
+    desc: 'Buka 19:00–03:00 • Jajanan, Lempar Gelang, Komidi Putar & Kembang Api',
+    color: '#f43f5e',
+    playable: true,
+    nightOnly: true,
+  },
+  {
+    id: 'crystal_cave',
+    name: 'Gua Kristal Rahasia',
+    icon: '💎',
+    desc: 'Kolam bawah tanah spesies bercahaya & Markas Rahasia Geng Ber-8',
+    color: '#22d3ee',
+    playable: true,
+    secret: true,
   },
 ];
 
@@ -202,12 +230,79 @@ export const ITEM_SELL_PRICES: Partial<Record<ItemId, number>> = {
   kepiting_padang: 76,
   sup_jamur: 52,
   teh_madu: 46,
-  // Boneka Mesin Capit
+  // Boneka Mesin Capit & Pasar Malam
   plush_bebek: 35,
   plush_dino: 35,
   plush_panda: 35,
   plush_alien: 45,
+  plush_lampion: 50,
+  plush_kucing_emas: 60,
+  // Jajanan Pasar Malam
+  sate_ayam: 16,
+  martabak_manis: 20,
+  jagung_keju: 13,
+  // Spesies Eksklusif Gua Kristal Rahasia (Nilai jual tinggi!)
+  ikan_kristal: 75,
+  axolotl_cahaya: 95,
+  mutiara_gua: 110,
 };
+
+export const NIGHT_MARKET_SNACKS: Array<{
+  id: NightMarketSnackId;
+  name: string;
+  icon: string;
+  price: number;
+  hungerRestore: number;
+  desc: string;
+}> = [
+  {
+    id: 'sate_ayam',
+    name: 'Sate Ayam Madura',
+    icon: '🍢',
+    price: 25,
+    hungerRestore: 54,
+    desc: '3 tusuk sate bakar bumbu kacang gurih + lontong, bisa ditaruh di Meja Makan!',
+  },
+  {
+    id: 'martabak_manis',
+    name: 'Martabak Manis Cokelat Keju',
+    icon: '🥞',
+    price: 32,
+    hungerRestore: 64,
+    desc: 'Tebal, lembut, lumer cokelat meses & keju parut — favorit nongkrong malam!',
+  },
+  {
+    id: 'jagung_keju',
+    name: 'Jagung Bakar Keju',
+    icon: '🌽',
+    price: 20,
+    hungerRestore: 42,
+    desc: 'Jagung manis bakar mentega + lelehan keju gurih hangat.',
+  },
+];
+
+export const NIGHT_MARKET_TOYS: Array<{
+  id: NightMarketToyId;
+  name: string;
+  icon: string;
+  price: number;
+  desc: string;
+}> = [
+  {
+    id: 'kembang_api',
+    name: 'Kembang Api',
+    icon: '🎆',
+    price: 20,
+    desc: 'Nyalakan dari Tas di area outdoor mana pun — meledak bintang warna-warni di langit!',
+  },
+  {
+    id: 'lentera_terbang',
+    name: 'Lentera Terbang',
+    icon: '🏮',
+    price: 15,
+    desc: 'Lepaskan lentera oranye bercahaya hangat yang melayang pelan ke langit malam.',
+  },
+];
 
 export const MINIMARKET_CATALOG: Array<{
   id: GroceryIngredientId;
@@ -332,6 +427,22 @@ export const DECOR_CATALOG: Record<DecorItemId, DecorCatalogEntry> = {
     price: 0,
     allowedAnchors: ['corner_a', 'corner_b'],
     desc: 'Lampu hias malam alami bercahaya hijau-kuning dari Hutan Pinus!',
+  },
+  plush_lampion: {
+    id: 'plush_lampion',
+    name: 'Boneka Lampion Pasar',
+    icon: '🏮',
+    price: 0,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Hadiah eksklusif Lempar Gelang Pasar Malam — bercahaya merah-emas hangat!',
+  },
+  plush_kucing_emas: {
+    id: 'plush_kucing_emas',
+    name: 'Kucing Hoki Emas',
+    icon: '🐱',
+    price: 0,
+    allowedAnchors: ['corner_a', 'corner_b'],
+    desc: 'Hadiah jackpot Lempar Gelang Pasar Malam — Maneki-Neko pembawa hoki!',
   },
 };
 
@@ -634,6 +745,7 @@ export interface ItemMeta {
   isRawFish?: boolean;
   isCookedDish?: boolean;
   isRawMaterial?: boolean; // Masuk tombol "Simpan Semua Bahan Mentah" ke Kulkas
+  isOutdoorToy?: boolean; // Bisa dipakai langsung di area outdoor (Kembang Api / Lentera Terbang)
   accentColor?: string;
 }
 
@@ -693,6 +805,18 @@ export const ITEM_CATALOG: Record<ItemId, ItemMeta> = {
   plush_dino: { id: 'plush_dino', name: 'Boneka Dino', icon: '🦖', category: 'boneka' },
   plush_panda: { id: 'plush_panda', name: 'Boneka Panda', icon: '🐼', category: 'boneka' },
   plush_alien: { id: 'plush_alien', name: 'Boneka Alien', icon: '👽', category: 'boneka' },
+  // Item Pasar Malam (Jajanan, Mainan Langit, & Boneka Eksklusif Lempar Gelang)
+  sate_ayam: { id: 'sate_ayam', name: 'Sate Ayam', icon: '🍢', category: 'pasar', edible: true, hungerRestore: 54, isCookedDish: true },
+  martabak_manis: { id: 'martabak_manis', name: 'Martabak Manis', icon: '🥞', category: 'pasar', edible: true, hungerRestore: 64, isCookedDish: true },
+  jagung_keju: { id: 'jagung_keju', name: 'Jagung Bakar Keju', icon: '🌽', category: 'pasar', edible: true, hungerRestore: 42, isCookedDish: true },
+  kembang_api: { id: 'kembang_api', name: 'Kembang Api', icon: '🎆', category: 'pasar', isOutdoorToy: true },
+  lentera_terbang: { id: 'lentera_terbang', name: 'Lentera Terbang', icon: '🏮', category: 'pasar', isOutdoorToy: true },
+  plush_lampion: { id: 'plush_lampion', name: 'Boneka Lampion', icon: '🏮', category: 'boneka' },
+  plush_kucing_emas: { id: 'plush_kucing_emas', name: 'Kucing Hoki Emas', icon: '🐱', category: 'boneka' },
+  // 3 Spesies Eksklusif Gua Kristal Rahasia (Bercahaya di Akuarium Kamar!)
+  ikan_kristal: { id: 'ikan_kristal', name: 'Ikan Kristal', icon: '💎', category: 'gua', isRawFish: true, hungerRestore: 14 },
+  axolotl_cahaya: { id: 'axolotl_cahaya', name: 'Axolotl Bercahaya', icon: '🦎', category: 'gua', isRawFish: true, hungerRestore: 14 },
+  mutiara_gua: { id: 'mutiara_gua', name: 'Mutiara Gua', icon: '🐚', category: 'gua' },
   // 8 Item Jurusan
   major_ilkom_1: { id: 'major_ilkom_1', name: 'Flashdisk Debug', icon: '💾', category: 'jurusan', accentColor: '#38bdf8' },
   major_ilkom_2: { id: 'major_ilkom_2', name: 'Cartridge Retro', icon: '🕹️', category: 'jurusan', accentColor: '#fb923c' },
