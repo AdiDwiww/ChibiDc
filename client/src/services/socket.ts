@@ -36,6 +36,8 @@ export interface RoomStateEvent {
   roomId: string;
   players: PlayerState[];
   occupiedSlots: OccupiedSlotsMap;
+  isOwnerAdmin?: boolean;
+  joinNotice?: string;
   weather?: WeatherMode;
   cats?: CatState[];
   coLiving?: CoLivingState;
@@ -431,6 +433,7 @@ class CloudflareWsSocket implements HangoutSocket {
   private lastJoinPayload: Record<string, unknown> | null = null;
   private reconnectTimer: number | null = null;
   private heartbeatTimer: number | null = null;
+  private lastActivityAt = 0;
   private reconnectAttempt = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private listeners = new Map<string, Set<(...args: any[]) => void>>();
@@ -461,13 +464,20 @@ class CloudflareWsSocket implements HangoutSocket {
     if (this.closed) return this;
 
     if (event === 'room:join' && payload && typeof payload === 'object') {
-      this.lastJoinPayload = payload as Record<string, unknown>;
+      this.lastJoinPayload = { ...(payload as Record<string, unknown>) };
       const roomId =
         typeof this.lastJoinPayload.roomId === 'string' && this.lastJoinPayload.roomId.trim()
           ? this.lastJoinPayload.roomId.trim()
           : 'room-1';
       this.openSocket(roomId);
       return this;
+    }
+
+    if (event === 'player:avatar' && payload && typeof payload === 'object' && this.lastJoinPayload) {
+      const av = (payload as { avatar?: unknown }).avatar;
+      if (av && typeof av === 'object') {
+        this.lastJoinPayload = { ...this.lastJoinPayload, avatar: av };
+      }
     }
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -525,24 +535,40 @@ class CloudflareWsSocket implements HangoutSocket {
       if (this.closed || this.ws !== ws) return;
       this.connected = true;
       this.reconnectAttempt = 0;
+      this.lastActivityAt = Date.now();
       if (this.lastJoinPayload) {
         ws.send(JSON.stringify({ type: 'room:join', payload: this.lastJoinPayload }));
       }
       this.heartbeatTimer = window.setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ping' }));
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (Date.now() - this.lastActivityAt > 55_000) {
+          // Koneksi half-open/macet tanpa balasan pong -> tutup bersih agar langsung reconnect
+          try {
+            ws.close(4000, 'Heartbeat timeout');
+          } catch {
+            // Abaikan
+          }
+          return;
         }
-      }, 25000);
+        ws.send(JSON.stringify({ type: 'ping' }));
+      }, 20_000);
     };
 
     ws.onmessage = (ev) => {
       if (this.closed || typeof ev.data !== 'string') return;
+      this.lastActivityAt = Date.now();
       try {
         const msg = JSON.parse(ev.data) as { type?: string; data?: unknown };
         if (!msg.type || msg.type === 'pong') return;
         if (msg.type === 'room:state' && msg.data && typeof msg.data === 'object') {
-          const selfId = (msg.data as { selfId?: string }).selfId;
-          if (selfId) this.id = selfId;
+          const stateData = msg.data as { selfId?: string; players?: Array<{ id?: string; avatar?: unknown }> };
+          if (stateData.selfId) {
+            this.id = stateData.selfId;
+            const me = stateData.players?.find((p) => p.id === stateData.selfId);
+            if (me?.avatar && this.lastJoinPayload && !this.lastJoinPayload.discordUserId) {
+              this.lastJoinPayload = { ...this.lastJoinPayload, avatar: me.avatar };
+            }
+          }
         }
         this.dispatch(msg.type, msg.data);
       } catch {
@@ -550,11 +576,17 @@ class CloudflareWsSocket implements HangoutSocket {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.closed || this.ws !== ws) return;
       this.connected = false;
       this.clearTimers();
       this.dispatch('disconnect');
+
+      // Jangan auto-reconnect bila dikick Admin (4001) atau digantikan sesi perangkat/tab baru (4002)!
+      if (ev.code === 4001 || ev.code === 4002) {
+        this.closed = true;
+        return;
+      }
 
       if (this.lastJoinPayload && this.reconnectAttempt < 20) {
         this.reconnectAttempt++;

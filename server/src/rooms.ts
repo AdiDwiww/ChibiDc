@@ -1108,6 +1108,20 @@ export interface ExpAwardResult {
   leveledUp: boolean;
 }
 
+export type ReclaimedSlotEvent =
+  | {
+      kind: 'moved';
+      player: PlayerState;
+      inventory: InventoryItem[];
+      notice: string;
+    }
+  | {
+      kind: 'kicked';
+      playerId: string;
+      nickname: string;
+      notice: string;
+    };
+
 export type JoinRoomResult =
   | {
       ok: true;
@@ -1117,6 +1131,10 @@ export type JoinRoomResult =
       inventory: InventoryItem[];
       clock: GameClockState;
       sleepVote: SleepVoteState;
+      isOwnerAdmin: boolean;
+      joinNotice?: string;
+      replacedSocketIds: string[];
+      reclaimed?: ReclaimedSlotEvent;
     }
   | {
       ok: false;
@@ -1132,6 +1150,7 @@ export type AvatarUpdateResult =
       slotChanged: boolean;
       occupiedSlots: OccupiedSlotsMap;
       inventory: InventoryItem[];
+      reclaimed?: ReclaimedSlotEvent;
     }
   | {
       ok: false;
@@ -1999,7 +2018,7 @@ export class RoomManager {
     const idx = w.social.mading.findIndex((n) => n.id === noteId);
     if (idx === -1) return null;
     const note = w.social.mading[idx];
-    if (note.authorSlot !== player.avatar.slot && player.avatar.slot !== 'ilkom_1') {
+    if (note.authorSlot !== player.avatar.slot && !this.isPlayerAdmin(player)) {
       return { ok: false, message: 'Hanya penulis catatan atau Admin [ILKOM 1] yang dapat menghapus.' };
     }
     w.social.mading.splice(idx, 1);
@@ -3632,7 +3651,111 @@ export class RoomManager {
     };
   }
 
-  // Hak Admin Eksklusif untuk slot ilkom_1 (Kick Pemain)
+  private getConfiguredAdminIds(): Set<string> {
+    const raw = [process.env.ADMIN_DISCORD_IDS, process.env.ADMIN_DISCORD_ID]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .join(',');
+    const ids = new Set<string>();
+    for (const part of raw.split(/[\s,;]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) ids.add(trimmed);
+    }
+    return ids;
+  }
+
+  private hasConfiguredOwnerAdmin(): boolean {
+    return this.getConfiguredAdminIds().size > 0;
+  }
+
+  public isOwnerAdminDiscordId(discordUserId?: string): boolean {
+    if (!discordUserId) return false;
+    return this.getConfiguredAdminIds().has(discordUserId.trim());
+  }
+
+  private isPlayerAdmin(player: PlayerState): boolean {
+    return player.avatar.slot === 'ilkom_1' || this.isOwnerAdminDiscordId(player.discordUserId);
+  }
+
+  private vacateSlotForOwnerAdmin(
+    roomId: string,
+    targetSlot: SlotId,
+    requesterSocketId: string
+  ): ReclaimedSlotEvent | undefined {
+    const room = this.rooms.get(roomId);
+    const slotMap = this.roomSlots.get(roomId);
+    if (!room || !slotMap) return undefined;
+    const occId = slotMap.get(targetSlot);
+    if (!occId || occId === requesterSocketId) return undefined;
+    const occ = room.get(occId);
+    if (!occ) {
+      slotMap.delete(targetSlot);
+      return undefined;
+    }
+    if (this.isOwnerAdminDiscordId(occ.discordUserId)) return undefined;
+
+    const freeSlot = ALL_SLOTS.find((s) => s !== targetSlot && !slotMap.has(s));
+    if (!freeSlot) {
+      const nick = occ.nickname;
+      this.leaveRoom(occId);
+      return {
+        kind: 'kicked',
+        playerId: occId,
+        nickname: nick,
+        notice: `👑 Slot [ILKOM 1] diambil alih kembali oleh Admin saat apartemen penuh (8/8).`,
+      };
+    }
+
+    const world = this.ensureWorld(roomId);
+    const oldVit = this.ensureSlotVitals(world, targetSlot);
+    oldVit.hunger = occ.hunger;
+    oldVit.hygiene = occ.hygiene;
+    oldVit.sparkleTrail = occ.sparkleTrail;
+
+    slotMap.delete(targetSlot);
+    slotMap.set(freeSlot, occId);
+    const spawn = SLOT_SPAWN_SPOTS[freeSlot];
+    const prog = this.ensureSlotProgress(world, freeSlot);
+    const vit = this.ensureSlotVitals(world, freeSlot);
+    occ.avatar = { ...occ.avatar, slot: freeSlot };
+    occ.zoneId = 'apartment';
+    occ.x = roundCoord(spawn.x);
+    occ.y = roundCoord(spawn.y);
+    occ.direction = spawn.dir;
+    occ.state = 'idle';
+    occ.sleepBedId = null;
+    occ.seatId = null;
+    occ.heldItem = null;
+    occ.heldItemId = null;
+    occ.onScooter = false;
+    occ.level = prog.level;
+    occ.exp = prog.exp;
+    occ.coins = this.ensureSlotCoins(world, freeSlot);
+    occ.hunger = vit.hunger;
+    occ.hygiene = vit.hygiene;
+    occ.sparkleTrail = prog.level >= 8 && vit.sparkleTrail !== false;
+    occ.lastUpdated = Date.now();
+
+    if (occ.discordUserId) {
+      const pk = `dc_${occ.discordUserId}`;
+      if (!world.userProfiles[pk] || world.userProfiles[pk].slot === targetSlot) {
+        world.userProfiles[pk] = {
+          slot: freeSlot,
+          avatar: { ...occ.avatar },
+          nickname: occ.nickname,
+          updatedAt: Date.now(),
+        };
+      }
+    }
+    this.markDirty();
+    return {
+      kind: 'moved',
+      player: occ,
+      inventory: this.ensureSlotInventory(world, freeSlot).map((it) => ({ ...it })),
+      notice: `👑 Slot [ILKOM 1] dikembalikan ke Admin; ${occ.nickname} dipindahkan ke ${SLOT_DISPLAY_NAMES[freeSlot]}.`,
+    };
+  }
+
+  // Hak Admin Eksklusif untuk slot ilkom_1 atau Owner Admin (Kick Pemain)
   adminKickPlayer(
     adminSocketId: string,
     targetPlayerId: string
@@ -3647,7 +3770,7 @@ export class RoomManager {
         sleepVote: SleepVoteState;
       } {
     const admin = this.getPlayer(adminSocketId);
-    if (!admin || admin.avatar.slot !== 'ilkom_1') {
+    if (!admin || !this.isPlayerAdmin(admin)) {
       return { ok: false, message: 'Hanya Admin [ILKOM 1] yang dapat mengeluarkan pemain.' };
     }
     if (targetPlayerId === adminSocketId) {
@@ -3720,8 +3843,37 @@ export class RoomManager {
 
     const world = this.ensureWorld(roomId);
     const cleanDiscordId = discordUserId ? String(discordUserId).trim().slice(0, 64) : undefined;
+    const replacedSocketIds: string[] = [];
+
+    // Ganti sesi lama akun Discord yang sama secara otomatis agar reconnect / pindah HP<->Laptop TIDAK PERNAH jadi ghost clone!
+    if (cleanDiscordId) {
+      const dupIds: string[] = [];
+      for (const [sid, p] of room.entries()) {
+        if (sid !== socketId && p.discordUserId === cleanDiscordId) {
+          dupIds.push(sid);
+        }
+      }
+      for (const dupId of dupIds) {
+        this.leaveRoom(dupId);
+        replacedSocketIds.push(dupId);
+      }
+      // leaveRoom menghapus map jika room menjadi kosong, pastikan map tersedia lagi
+      room = this.rooms.get(roomId);
+      slotMap = this.roomSlots.get(roomId);
+      if (!room) {
+        room = new Map<string, PlayerState>();
+        this.rooms.set(roomId, room);
+      }
+      if (!slotMap) {
+        slotMap = new Map<SlotId, string>();
+        this.roomSlots.set(roomId, slotMap);
+      }
+    }
+
     const profileKey = cleanDiscordId ? `dc_${cleanDiscordId}` : null;
     const savedProfile = profileKey ? world.userProfiles[profileKey] : undefined;
+    const isOwnerAdmin = this.isOwnerAdminDiscordId(cleanDiscordId);
+    const hasOwnerAdmin = this.hasConfiguredOwnerAdmin();
 
     // Jika akun Discord ini pernah bermain di ruangan ini, pulihkan avatar & slot terakhirnya otomatis (sync HP <-> Laptop)!
     if (autoPickIfTaken && savedProfile?.avatar) {
@@ -3746,6 +3898,42 @@ export class RoomManager {
     }
 
     let assignedSlot: SlotId | null = avatar.slot;
+    const preferredSlot: SlotId = assignedSlot;
+    let wasAutoBumped = false;
+    let joinNotice: string | undefined;
+    let reclaimed: ReclaimedSlotEvent | undefined;
+
+    if (isOwnerAdmin && assignedSlot === 'ilkom_1') {
+      reclaimed = this.vacateSlotForOwnerAdmin(roomId, 'ilkom_1', socketId);
+    }
+
+    const isSlotAllowed = (s: SlotId) => !(hasOwnerAdmin && !isOwnerAdmin && s === 'ilkom_1');
+
+    if (!isSlotAllowed(assignedSlot)) {
+      if (!autoPickIfTaken) {
+        return {
+          ok: false,
+          code: 'SLOT_TAKEN',
+          message: 'Slot 👑 Ilkom 1 khusus untuk Admin pemilik ruangan.',
+          occupiedSlots: this.getOccupiedSlots(roomId),
+        };
+      }
+      const alt =
+        ALL_SLOTS.find((s) => isSlotAllowed(s) && !slotMap!.has(s) && !claimedByOtherDiscord.has(s)) ??
+        ALL_SLOTS.find((s) => isSlotAllowed(s) && !slotMap!.has(s)) ??
+        null;
+      if (!alt) {
+        return {
+          ok: false,
+          code: 'ROOM_FULL',
+          message: 'Ruangan sudah penuh (kamar lain sedang terisi).',
+          occupiedSlots: this.getOccupiedSlots(roomId),
+        };
+      }
+      assignedSlot = alt;
+      wasAutoBumped = true;
+    }
+
     const existingOwnerId = slotMap.get(assignedSlot);
     if (
       autoPickIfTaken &&
@@ -3754,16 +3942,18 @@ export class RoomManager {
       claimedByOtherDiscord.has(assignedSlot)
     ) {
       const unclaimedFree = ALL_SLOTS.find(
-        (s) => !slotMap!.has(s) && !claimedByOtherDiscord.has(s)
+        (s) => isSlotAllowed(s) && !slotMap!.has(s) && !claimedByOtherDiscord.has(s)
       );
       if (unclaimedFree) assignedSlot = unclaimedFree;
     }
 
-    if (existingOwnerId && existingOwnerId !== socketId) {
+    const finalOwnerId = slotMap.get(assignedSlot);
+    if (finalOwnerId && finalOwnerId !== socketId) {
+      const owner = room.get(finalOwnerId);
       if (autoPickIfTaken) {
         assignedSlot =
-          ALL_SLOTS.find((s) => !slotMap!.has(s) && !claimedByOtherDiscord.has(s)) ??
-          ALL_SLOTS.find((s) => !slotMap!.has(s)) ??
+          ALL_SLOTS.find((s) => isSlotAllowed(s) && !slotMap!.has(s) && !claimedByOtherDiscord.has(s)) ??
+          ALL_SLOTS.find((s) => isSlotAllowed(s) && !slotMap!.has(s)) ??
           null;
         if (!assignedSlot) {
           return {
@@ -3773,8 +3963,9 @@ export class RoomManager {
             occupiedSlots: this.getOccupiedSlots(roomId),
           };
         }
+        wasAutoBumped = true;
+        joinNotice = `Slot ${SLOT_DISPLAY_NAMES[preferredSlot]} sedang dipakai ${owner?.nickname ?? 'pemain lain'}, kamu sementara masuk ke ${SLOT_DISPLAY_NAMES[assignedSlot]}.`;
       } else {
-        const owner = room.get(existingOwnerId);
         return {
           ok: false,
           code: 'SLOT_TAKEN',
@@ -3788,12 +3979,20 @@ export class RoomManager {
     slotMap.set(assignedSlot, socketId);
 
     if (profileKey) {
-      world.userProfiles[profileKey] = {
-        slot: assignedSlot,
-        avatar: { ...avatar },
-        nickname,
-        updatedAt: Date.now(),
-      };
+      if (!wasAutoBumped || !savedProfile) {
+        world.userProfiles[profileKey] = {
+          slot: assignedSlot,
+          avatar: { ...avatar },
+          nickname,
+          updatedAt: Date.now(),
+        };
+      } else {
+        world.userProfiles[profileKey] = {
+          ...savedProfile,
+          nickname,
+          updatedAt: Date.now(),
+        };
+      }
     }
 
     const slotInv = this.ensureSlotInventory(world, assignedSlot);
@@ -3842,6 +4041,10 @@ export class RoomManager {
       inventory: slotInv.map((it) => ({ ...it })),
       clock: this.getRoomClock(roomId),
       sleepVote,
+      isOwnerAdmin,
+      joinNotice,
+      replacedSocketIds,
+      reclaimed,
     };
   }
 
@@ -4110,9 +4313,24 @@ export class RoomManager {
     const oldSlot = player.avatar.slot;
     const newSlot = sanitized.slot;
     let slotChanged = false;
+    let reclaimed: ReclaimedSlotEvent | undefined;
     const world = this.ensureWorld(player.roomId);
 
     if (newSlot !== oldSlot) {
+      const isOwner = this.isOwnerAdminDiscordId(player.discordUserId);
+      if (newSlot === 'ilkom_1' && this.hasConfiguredOwnerAdmin() && !isOwner) {
+        return {
+          ok: false,
+          slot: newSlot,
+          ownerNickname: 'Admin',
+          message: 'Slot 👑 Ilkom 1 khusus untuk Admin pemilik ruangan.',
+          occupiedSlots: this.getOccupiedSlots(player.roomId),
+        };
+      }
+      if (newSlot === 'ilkom_1' && isOwner) {
+        reclaimed = this.vacateSlotForOwnerAdmin(player.roomId, 'ilkom_1', socketId);
+      }
+
       const ownerId = slotMap.get(newSlot);
       if (ownerId && ownerId !== socketId) {
         const owner = room.get(ownerId);
@@ -4125,6 +4343,11 @@ export class RoomManager {
           occupiedSlots: this.getOccupiedSlots(player.roomId),
         };
       }
+
+      const oldVit = this.ensureSlotVitals(world, oldSlot);
+      oldVit.hunger = player.hunger;
+      oldVit.hygiene = player.hygiene;
+      oldVit.sparkleTrail = player.sparkleTrail;
 
       if (slotMap.get(oldSlot) === socketId) {
         slotMap.delete(oldSlot);
@@ -4171,6 +4394,7 @@ export class RoomManager {
       slotChanged,
       occupiedSlots: this.getOccupiedSlots(player.roomId),
       inventory: inv,
+      reclaimed,
     };
   }
 
@@ -4925,7 +5149,7 @@ export class RoomManager {
     notice: string;
   } | null {
     const player = this.getPlayer(socketId);
-    if (!player || player.avatar.slot !== 'ilkom_1') return null;
+    if (!player || !this.isPlayerAdmin(player)) return null;
     const w = this.ensureWorld(player.roomId);
     w.special.adminForceNightMarketOpen = Boolean(open);
     const room = this.rooms.get(player.roomId);
@@ -5421,7 +5645,7 @@ export class RoomManager {
     if (!player) return null;
     const w = this.ensureWorld(player.roomId);
     if (!w.hideSeek?.active) return null;
-    if (w.hideSeek.startedByPlayerId !== player.id && player.avatar.slot !== 'ilkom_1') {
+    if (w.hideSeek.startedByPlayerId !== player.id && !this.isPlayerAdmin(player)) {
       return { ok: false, message: 'Hanya pemulai game atau Admin [ILKOM 1] yang dapat menghentikan Petak Umpet.' };
     }
     w.hideSeek.active = false;
@@ -5638,7 +5862,7 @@ export class RoomManager {
     if (!player) return null;
     const w = this.ensureWorld(player.roomId);
     if (!w.gartic?.active) return null;
-    if (w.gartic.drawerId !== player.id && player.avatar.slot !== 'ilkom_1') return null;
+    if (w.gartic.drawerId !== player.id && !this.isPlayerAdmin(player)) return null;
     const revealed = w.gartic.secretWord;
     w.gartic.active = false;
     w.gartic.lastRevealedWord = revealed;

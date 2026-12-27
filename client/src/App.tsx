@@ -203,6 +203,8 @@ export default function App() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [slotError, setSlotError] = useState<string | null>(null);
   const [kickedMessage, setKickedMessage] = useState<string | null>(null);
+  const [sessionReplacedMessage, setSessionReplacedMessage] = useState<string | null>(null);
+  const [isOwnerAdmin, setIsOwnerAdmin] = useState<boolean>(false);
   const [session, setSession] = useState<ActiveSession | null>(null);
 
   const [connected, setConnected] = useState(false);
@@ -429,7 +431,7 @@ export default function App() {
   const selfZoneId: WorldZoneId = selfPlayer?.zoneId ?? 'apartment';
   const selfSlot: SlotId = selfPlayer?.avatar.slot ?? avatar.slot;
   const selfCoins: number = economy?.coins?.[selfSlot] ?? selfPlayer?.coins ?? 100;
-  const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1';
+  const isAdmin = selfPlayer?.avatar.slot === 'ilkom_1' || isOwnerAdmin;
   const activeBandInstrument = getBandInstrumentFromSeatId(selfPlayer?.seatId);
   const nearbyRacersCount = useMemo(() => {
     const start = RACE_TRACKS[activeRaceModalTrack].startSpot;
@@ -703,6 +705,14 @@ export default function App() {
       setSession(null);
     });
 
+    socket.on('session:replaced', (data: { message?: string }) => {
+      setSessionReplacedMessage(
+        data?.message || 'Sesi lamamu digantikan karena kamu masuk dari perangkat atau tab baru.'
+      );
+      setActiveOverlay('none');
+      setSession(null);
+    });
+
     socket.on('admin:error', (data: { message?: string }) => {
       if (data?.message) pushToast(data.message);
     });
@@ -712,6 +722,9 @@ export default function App() {
       setJoinError(null);
       setSlotError(null);
       setKickedMessage(null);
+      setSessionReplacedMessage(null);
+      setIsOwnerAdmin(Boolean(data.isOwnerAdmin));
+      if (data.joinNotice) pushToast(data.joinNotice);
       setSelfId(data.selfId);
       setPlayers(data.players);
       setOccupiedSlots(data.occupiedSlots || {});
@@ -1352,6 +1365,7 @@ export default function App() {
       setConnected(false);
       setPlayers([]);
       setSelfId(null);
+      setIsOwnerAdmin(false);
       setActiveInteractions([]);
       setIsMicSimulated(false);
       setSelfSpeaking(false);
@@ -1460,17 +1474,27 @@ export default function App() {
   const handleAvatarChange = useCallback(
     (next: AvatarConfig) => {
       setSlotError(null);
-      setAvatar(next);
-      saveAvatar(next);
+      const slotChanging = next.slot !== avatarRef.current.slot;
+      if (!slotChanging || !socketRef.current?.connected) {
+        setAvatar(next);
+        saveAvatar(next);
+      }
       if (socketRef.current?.connected) {
         socketRef.current.emit('player:avatar', { avatar: next });
       }
-      if (selfId) {
+      if (selfId && !slotChanging) {
         setPlayers((prev) => prev.map((p) => (p.id === selfId ? { ...p, avatar: next } : p)));
       }
     },
     [selfId]
   );
+
+  const handleReclaimIlkom1 = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('player:avatar', {
+      avatar: { ...avatarRef.current, slot: 'ilkom_1' },
+    });
+  }, []);
 
   const handleLocalMove = useCallback(
     (
@@ -2276,6 +2300,37 @@ export default function App() {
           </ModalShell>
         )}
 
+        {sessionReplacedMessage && !kickedMessage && (
+          <ModalShell
+            title="📱 Sesi Dipindahkan ke Perangkat Lain"
+            ariaLabel="Sesi Digantikan"
+            maxWidth={420}
+            hideClose
+            footer={
+              <button
+                type="button"
+                className="ui-btn ui-btn-primary full-width"
+                onClick={() => {
+                  setSessionReplacedMessage(null);
+                  if (discordSessionRef.current) {
+                    const dc = discordSessionRef.current;
+                    setSession({
+                      runMode: 'discord',
+                      roomId: dc.roomId,
+                      nickname: dc.nickname,
+                      discordUserId: dc.userId,
+                    });
+                  }
+                }}
+              >
+                🔄 Sambungkan Kembali di Sini
+              </button>
+            }
+          >
+            <p className="kicked-message-body">{sessionReplacedMessage}</p>
+          </ModalShell>
+        )}
+
         <LocalLoginScreen
           initialNickname={localProfile.nickname}
           initialRoomId={localProfile.roomId}
@@ -2591,6 +2646,7 @@ export default function App() {
           occupiedSlots={occupiedSlots}
           selfId={selfId}
           selfLevel={selfLevel}
+          isOwnerAdmin={isOwnerAdmin}
           slotError={slotError}
           onChange={handleAvatarChange}
           onOpenLevelRewards={handleOpenLevelRewards}
@@ -2602,6 +2658,7 @@ export default function App() {
         <SettingsModal
           runMode={session.runMode}
           roomId={session.roomId}
+          discordUserId={session.discordUserId}
           players={players}
           selfId={selfId}
           isAdmin={isAdmin}
@@ -2629,10 +2686,13 @@ export default function App() {
         <AdminModal
           players={players}
           selfId={selfId}
+          selfSlot={selfSlot}
+          isOwnerAdmin={isOwnerAdmin}
           special={special}
           nightMarketOpen={nightMarketOpen}
           onToggleAdminNightMarket={handleToggleAdminNightMarket}
           onAdminKick={handleAdminKick}
+          onReclaimIlkom1={handleReclaimIlkom1}
           onClose={closeOverlay}
         />
       )}

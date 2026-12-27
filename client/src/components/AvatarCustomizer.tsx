@@ -20,6 +20,7 @@ interface AvatarCustomizerProps {
   occupiedSlots: OccupiedSlotsMap;
   selfId: string | null;
   selfLevel?: number;
+  isOwnerAdmin?: boolean;
   slotError?: string | null;
   onChange: (next: AvatarConfig) => void;
   onOpenLevelRewards?: () => void;
@@ -38,6 +39,7 @@ export function AvatarCustomizer({
   occupiedSlots,
   selfId,
   selfLevel,
+  isOwnerAdmin = false,
   slotError,
   onChange,
   onOpenLevelRewards,
@@ -76,7 +78,8 @@ export function AvatarCustomizer({
 
   const handleSelectSlot = (slotId: SlotId) => {
     const owner = occupiedSlots[slotId];
-    if (owner && owner.playerId !== selfId) return;
+    const canReclaim = isOwnerAdmin && slotId === 'ilkom_1';
+    if (owner && owner.playerId !== selfId && !canReclaim) return;
     const meta = SLOTS[slotId];
     onChange({
       ...avatar,
@@ -166,24 +169,30 @@ export function AvatarCustomizer({
               {SLOT_LIST.map((s) => {
                 const owner = occupiedSlots[s.id];
                 const isTakenByOther = Boolean(owner && owner.playerId !== selfId);
+                const canReclaim = Boolean(isTakenByOther && isOwnerAdmin && s.id === 'ilkom_1');
+                const isLocked = isTakenByOther && !canReclaim;
                 const isSelected = avatar.slot === s.id;
 
                 return (
                   <button
                     key={s.id}
                     type="button"
-                    disabled={isTakenByOther}
-                    className={`ui-btn major-option-btn ${isSelected ? 'active' : ''} ${isTakenByOther ? 'locked-slot' : ''}`}
+                    disabled={isLocked}
+                    className={`ui-btn major-option-btn ${isSelected ? 'active' : ''} ${isLocked ? 'locked-slot' : ''}`}
                     style={isSelected ? { borderColor: s.color } : undefined}
                     onClick={() => handleSelectSlot(s.id)}
                   >
-                    <span className="major-opt-icon">{isTakenByOther ? '🔒' : s.icon}</span>
+                    <span className="major-opt-icon">{isLocked ? '🔒' : s.icon}</span>
                     <span className="major-opt-text">
                       <span className="major-opt-name">
                         {s.id === 'ilkom_1' ? '👑 ' : ''}
                         {s.name} <small className="gender-pill">{s.genderHint}</small>
                       </span>
-                      {isTakenByOther ? (
+                      {canReclaim ? (
+                        <span className="slot-taken-tag" style={{ color: '#fde047' }}>
+                          👑 Ambil Alih (Dipakai {owner?.nickname})
+                        </span>
+                      ) : isLocked ? (
                         <span className="slot-taken-tag">Dipakai {owner?.nickname}</span>
                       ) : (
                         <span className="major-opt-tag" style={{ color: s.color }}>

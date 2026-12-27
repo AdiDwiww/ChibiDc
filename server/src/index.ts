@@ -233,7 +233,81 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const { player, players, occupiedSlots, inventory, clock, sleepVote } = result;
+    const {
+      player,
+      players,
+      occupiedSlots,
+      inventory,
+      clock,
+      sleepVote,
+      isOwnerAdmin,
+      joinNotice,
+      replacedSocketIds,
+      reclaimed,
+    } = result;
+
+    for (const oldSid of replacedSocketIds) {
+      const oldSock = io.sockets.sockets.get(oldSid);
+      if (oldSock) {
+        oldSock.emit('session:replaced', {
+          message: 'Sesi lamamu digantikan karena kamu masuk dari perangkat atau tab baru.',
+        });
+        oldSock.leave(player.roomId);
+        setTimeout(() => oldSock.disconnect(true), 60);
+      }
+      io.to(player.roomId).emit('player:left', { playerId: oldSid });
+    }
+
+    if (reclaimed) {
+      if (reclaimed.kind === 'kicked') {
+        const ks = io.sockets.sockets.get(reclaimed.playerId);
+        if (ks) {
+          ks.emit('admin:kicked', { message: reclaimed.notice });
+          ks.leave(player.roomId);
+          setTimeout(() => ks.disconnect(true), 60);
+        }
+        io.to(player.roomId).emit('player:left', { playerId: reclaimed.playerId });
+      } else {
+        const mp = reclaimed.player;
+        io.to(player.roomId).emit('player:avatar_updated', {
+          playerId: mp.id,
+          avatar: mp.avatar,
+          level: mp.level,
+          exp: mp.exp,
+          coins: mp.coins,
+        });
+        io.to(mp.id).emit('inventory:updated', { inventory: reclaimed.inventory });
+        io.to(player.roomId).emit('player:stats_updated', {
+          playerId: mp.id,
+          hunger: mp.hunger,
+          hygiene: mp.hygiene,
+        });
+        io.to(player.roomId).emit('player:held_updated', { playerId: mp.id, heldItem: null });
+        io.to(player.roomId).emit('player:zone_changed', {
+          playerId: mp.id,
+          nickname: mp.nickname,
+          zoneId: mp.zoneId,
+          x: mp.x,
+          y: mp.y,
+          direction: mp.direction,
+        });
+        io.to(player.roomId).emit('player:updated', {
+          playerId: mp.id,
+          x: mp.x,
+          y: mp.y,
+          direction: mp.direction,
+          state: mp.state,
+          sleepBedId: null,
+          seatId: null,
+          teleported: true,
+        });
+      }
+      io.to(player.roomId).emit('coliving:updated', {
+        coLiving: roomManager.getRoomCoLiving(player.roomId),
+        notice: reclaimed.notice,
+      });
+    }
+
     socket.join(player.roomId);
 
     socket.emit('room:state', {
@@ -241,6 +315,8 @@ io.on('connection', (socket) => {
       roomId: player.roomId,
       players,
       occupiedSlots,
+      isOwnerAdmin,
+      joinNotice,
       weather: roomManager.getRoomWeather(player.roomId),
       cats: roomManager.getRoomCats(player.roomId),
       coLiving: roomManager.getRoomCoLiving(player.roomId),
@@ -315,7 +391,56 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const { player, slotChanged, occupiedSlots, inventory } = result;
+    const { player, slotChanged, occupiedSlots, inventory, reclaimed } = result;
+    if (reclaimed) {
+      if (reclaimed.kind === 'kicked') {
+        const ks = io.sockets.sockets.get(reclaimed.playerId);
+        if (ks) {
+          ks.emit('admin:kicked', { message: reclaimed.notice });
+          ks.leave(player.roomId);
+          setTimeout(() => ks.disconnect(true), 60);
+        }
+        io.to(player.roomId).emit('player:left', { playerId: reclaimed.playerId });
+      } else {
+        const mp = reclaimed.player;
+        io.to(player.roomId).emit('player:avatar_updated', {
+          playerId: mp.id,
+          avatar: mp.avatar,
+          level: mp.level,
+          exp: mp.exp,
+          coins: mp.coins,
+        });
+        io.to(mp.id).emit('inventory:updated', { inventory: reclaimed.inventory });
+        io.to(player.roomId).emit('player:stats_updated', {
+          playerId: mp.id,
+          hunger: mp.hunger,
+          hygiene: mp.hygiene,
+        });
+        io.to(player.roomId).emit('player:held_updated', { playerId: mp.id, heldItem: null });
+        io.to(player.roomId).emit('player:zone_changed', {
+          playerId: mp.id,
+          nickname: mp.nickname,
+          zoneId: mp.zoneId,
+          x: mp.x,
+          y: mp.y,
+          direction: mp.direction,
+        });
+        io.to(player.roomId).emit('player:updated', {
+          playerId: mp.id,
+          x: mp.x,
+          y: mp.y,
+          direction: mp.direction,
+          state: mp.state,
+          sleepBedId: null,
+          seatId: null,
+          teleported: true,
+        });
+      }
+      io.to(player.roomId).emit('coliving:updated', {
+        coLiving: roomManager.getRoomCoLiving(player.roomId),
+        notice: reclaimed.notice,
+      });
+    }
     io.to(player.roomId).emit('player:avatar_updated', {
       playerId: player.id,
       avatar: player.avatar,

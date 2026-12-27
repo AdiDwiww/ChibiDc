@@ -451,6 +451,7 @@ type OccupiedSlotsMap = Partial<Record<SlotId, SlotOwnerInfo>>;
 interface SocketAttachment {
   playerId: string;
   player: PlayerState | null;
+  lastSeenAt?: number;
 }
 
 interface Env {
@@ -458,7 +459,11 @@ interface Env {
   ASSETS: Fetcher;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  ADMIN_DISCORD_ID?: string;
+  ADMIN_DISCORD_IDS?: string;
 }
+
+const STALE_SOCKET_MS = 65_000;
 
 const MAX_INVENTORY_SLOTS = 16;
 
@@ -1615,15 +1620,19 @@ export class HangoutRoom extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    const w = await this.ensureWorld();
+    const pruned = await this.pruneStaleSockets(w);
     const socks = this.ctx.getWebSockets();
     const activeEntries: Array<{ ws: WebSocket; att: SocketAttachment; p: PlayerState }> = [];
     for (const ws of socks) {
       const att = this.getAttachment(ws);
       if (att?.player) activeEntries.push({ ws, att, p: att.player });
     }
-    if (activeEntries.length === 0) return;
+    if (activeEntries.length === 0) {
+      if (pruned) await this.saveWorld(w);
+      return;
+    }
 
-    const w = await this.ensureWorld();
     const now = Date.now();
 
     // 1. Cek selesai hitung mundur tidur bersama 5 detik!
@@ -1785,7 +1794,259 @@ export class HangoutRoom extends DurableObject<Env> {
     }
   }
   private setAttachment(ws: WebSocket, att: SocketAttachment): void {
+    att.lastSeenAt = Date.now();
     ws.serializeAttachment(att);
+  }
+  private getConfiguredAdminIds(): Set<string> {
+    const raw = [this.env.ADMIN_DISCORD_IDS, this.env.ADMIN_DISCORD_ID]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .join(',');
+    const ids = new Set<string>();
+    for (const part of raw.split(/[\s,;]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) ids.add(trimmed);
+    }
+    return ids;
+  }
+  private hasConfiguredOwnerAdmin(): boolean {
+    return this.getConfiguredAdminIds().size > 0;
+  }
+  private isOwnerAdminDiscordId(discordUserId?: string): boolean {
+    if (!discordUserId) return false;
+    return this.getConfiguredAdminIds().has(discordUserId.trim());
+  }
+  private isPlayerAdmin(player: PlayerState): boolean {
+    return player.avatar.slot === 'ilkom_1' || this.isOwnerAdminDiscordId(player.discordUserId);
+  }
+  private async evictSocket(
+    w: WorkerWorldState,
+    targetWs: WebSocket,
+    targetAtt: SocketAttachment,
+    code: number,
+    reason: string,
+    clientEvent?: { type: string; data: unknown }
+  ): Promise<boolean> {
+    const leavingPlayer = targetAtt.player;
+    if (!leavingPlayer) return false;
+    const leftId = leavingPlayer.id;
+
+    if (clientEvent) {
+      this.sendTo(targetWs, clientEvent.type, clientEvent.data);
+    }
+
+    const vit = this.ensureVitals(w, leavingPlayer.avatar.slot);
+    vit.hunger = leavingPlayer.hunger;
+    vit.hygiene = leavingPlayer.hygiene;
+    vit.sparkleTrail = leavingPlayer.sparkleTrail;
+
+    targetAtt.player = null;
+    this.setAttachment(targetWs, targetAtt);
+    try {
+      targetWs.close(code, reason);
+    } catch {
+      /* already closed */
+    }
+
+    this.broadcast('player:left', { playerId: leftId }, targetWs);
+    if (this.removeFromBoat(w, leftId)) {
+      this.broadcast('nature:updated', { nature: this.getNature(w) }, targetWs);
+    }
+    let mgDirty = false;
+    let mgNotice: string | undefined;
+    if (this.hideSeek?.active) {
+      if (this.hideSeek.seekerId === leftId) {
+        this.hideSeek.active = false;
+        this.hideSeek.phase = 'ended';
+        this.hideSeek.winner = null;
+        mgDirty = true;
+        mgNotice = '🙈 Petak Umpet dibatalkan karena Pencari meninggalkan ruangan.';
+      } else if (this.hideSeek.hiderIds.includes(leftId)) {
+        this.hideSeek.hiderIds = this.hideSeek.hiderIds.filter((id) => id !== leftId);
+        this.hideSeek.foundIds = this.hideSeek.foundIds.filter((id) => id !== leftId);
+        mgDirty = true;
+        const rem = this.hideSeek.hiderIds.filter((id) => !this.hideSeek!.foundIds.includes(id));
+        if (rem.length === 0) {
+          this.hideSeek.active = false;
+          this.hideSeek.phase = 'ended';
+          this.hideSeek.winner = 'seeker';
+          mgNotice = `🎉 Petak Umpet selesai! Pencari ${this.hideSeek.seekerNickname} MENANG!`;
+        }
+      }
+    }
+    if (this.gartic?.active && this.gartic.drawerId === leftId) {
+      const rev = this.gartic.secretWord;
+      this.gartic.active = false;
+      this.gartic.lastRevealedWord = rev;
+      mgDirty = true;
+      mgNotice = mgNotice ?? `🎨 Penggambar keluar! Jawaban ronde tadi: ${rev.toUpperCase()}.`;
+    }
+    for (const tk of ['street', 'beach'] as RaceTrackId[]) {
+      const r = this.activeRaces[tk];
+      if (r && r.participantIds.includes(leftId)) {
+        r.participantIds = r.participantIds.filter((id) => id !== leftId);
+        if (r.participantIds.length === 0 || r.participantIds.every((id) => r.finished.some((f) => f.playerId === id))) {
+          delete this.activeRaces[tk];
+        }
+        mgDirty = true;
+      }
+    }
+    if (mgDirty) {
+      this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w), notice: mgNotice }, targetWs);
+    }
+    return true;
+  }
+  private async pruneStaleSockets(w: WorkerWorldState, excludeWs?: WebSocket): Promise<boolean> {
+    const now = Date.now();
+    let pruned = false;
+    for (const client of this.ctx.getWebSockets()) {
+      if (excludeWs && client === excludeWs) continue;
+      const ca = this.getAttachment(client);
+      if (!ca?.player) continue;
+      if (typeof ca.lastSeenAt !== 'number') {
+        ca.lastSeenAt = now;
+        this.setAttachment(client, ca);
+        continue;
+      }
+      if (now - ca.lastSeenAt > STALE_SOCKET_MS) {
+        const ok = await this.evictSocket(w, client, ca, 4003, 'Connection timed out');
+        if (ok) pruned = true;
+      }
+    }
+    if (pruned) {
+      this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
+      await this.evaluateSleepAndSchedule(w);
+    }
+    return pruned;
+  }
+  private async evictDuplicateDiscordUser(
+    w: WorkerWorldState,
+    discordUserId: string,
+    excludeWs: WebSocket
+  ): Promise<boolean> {
+    let evicted = false;
+    for (const client of this.ctx.getWebSockets()) {
+      if (client === excludeWs) continue;
+      const ca = this.getAttachment(client);
+      if (ca?.player?.discordUserId === discordUserId) {
+        const ok = await this.evictSocket(w, client, ca, 4002, 'Replaced by newer session', {
+          type: 'session:replaced',
+          data: { message: 'Sesi lamamu digantikan karena kamu masuk dari perangkat atau tab baru.' },
+        });
+        if (ok) evicted = true;
+      }
+    }
+    if (evicted) {
+      this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
+    }
+    return evicted;
+  }
+  private async vacateSlotForOwnerAdmin(
+    w: WorkerWorldState,
+    targetSlot: SlotId,
+    requesterWs: WebSocket
+  ): Promise<boolean> {
+    let occWs: WebSocket | null = null;
+    let occAtt: SocketAttachment | null = null;
+    for (const client of this.ctx.getWebSockets()) {
+      if (client === requesterWs) continue;
+      const ca = this.getAttachment(client);
+      if (ca?.player?.avatar.slot === targetSlot) {
+        occWs = client;
+        occAtt = ca;
+        break;
+      }
+    }
+    if (!occWs || !occAtt?.player) return true;
+    const occ = occAtt.player;
+    if (this.isOwnerAdminDiscordId(occ.discordUserId)) return false;
+
+    const occupied = this.getOccupiedSlots(occ.id);
+    const freeSlot = ALL_SLOTS.find((s) => s !== targetSlot && !occupied[s]);
+    if (!freeSlot) {
+      await this.evictSocket(w, occWs, occAtt, 4001, 'Reclaimed by Owner Admin', {
+        type: 'admin:kicked',
+        data: { message: 'Slot [ILKOM 1] diambil alih kembali oleh Admin pemilik saat apartemen penuh (8/8).' },
+      });
+      return true;
+    }
+
+    const oldVit = this.ensureVitals(w, targetSlot);
+    oldVit.hunger = occ.hunger;
+    oldVit.hygiene = occ.hygiene;
+    oldVit.sparkleTrail = occ.sparkleTrail;
+
+    const spawn = SLOT_SPAWN_SPOTS[freeSlot];
+    const prog = this.ensureProg(w, freeSlot);
+    const vit = this.ensureVitals(w, freeSlot);
+    occ.avatar = { ...occ.avatar, slot: freeSlot };
+    occ.zoneId = 'apartment';
+    occ.x = spawn.x;
+    occ.y = spawn.y;
+    occ.direction = spawn.dir;
+    occ.state = 'idle';
+    occ.sleepBedId = null;
+    occ.seatId = null;
+    occ.heldItem = null;
+    occ.heldItemId = null;
+    occ.onScooter = false;
+    occ.level = prog.level;
+    occ.exp = prog.exp;
+    occ.coins = this.ensureCoins(w, freeSlot);
+    occ.hunger = vit.hunger;
+    occ.hygiene = vit.hygiene;
+    occ.sparkleTrail = prog.level >= 8 && vit.sparkleTrail !== false;
+    this.setAttachment(occWs, occAtt);
+
+    if (occ.discordUserId) {
+      if (!w.userProfiles) w.userProfiles = {};
+      const pk = `dc_${occ.discordUserId}`;
+      if (!w.userProfiles[pk] || w.userProfiles[pk].slot === targetSlot) {
+        w.userProfiles[pk] = {
+          slot: freeSlot,
+          avatar: { ...occ.avatar },
+          nickname: occ.nickname,
+          updatedAt: Date.now(),
+        };
+      }
+    }
+
+    this.broadcast('player:avatar_updated', {
+      playerId: occ.id,
+      avatar: occ.avatar,
+      level: occ.level,
+      exp: occ.exp,
+      coins: occ.coins,
+    });
+    this.sendTo(occWs, 'inventory:updated', { inventory: this.ensureInv(w, freeSlot) });
+    this.broadcast('player:stats_updated', {
+      playerId: occ.id,
+      hunger: occ.hunger,
+      hygiene: occ.hygiene,
+    });
+    this.broadcast('player:held_updated', { playerId: occ.id, heldItem: null });
+    this.broadcast('player:zone_changed', {
+      playerId: occ.id,
+      nickname: occ.nickname,
+      zoneId: occ.zoneId,
+      x: occ.x,
+      y: occ.y,
+      direction: occ.direction,
+    });
+    this.broadcast('player:updated', {
+      playerId: occ.id,
+      x: occ.x,
+      y: occ.y,
+      direction: occ.direction,
+      state: occ.state,
+      sleepBedId: null,
+      seatId: null,
+      teleported: true,
+    });
+    this.broadcast('coliving:updated', {
+      coLiving: w.coLiving,
+      notice: `👑 Slot [ILKOM 1] dikembalikan ke Admin; ${occ.nickname} dipindahkan ke ${SLOT_DISPLAY_NAMES[freeSlot]}.`,
+    });
+    return true;
   }
   private getActivePlayers(): PlayerState[] {
     const list: PlayerState[] = [];
@@ -1835,13 +2096,15 @@ export class HangoutRoom extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/slots') {
+      const w = await this.ensureWorld();
+      await this.pruneStaleSockets(w);
       return jsonResponse({ occupiedSlots: this.getOccupiedSlots() });
     }
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
-      this.setAttachment(server, { playerId: crypto.randomUUID().slice(0, 12), player: null });
+      this.setAttachment(server, { playerId: crypto.randomUUID().slice(0, 12), player: null, lastSeenAt: Date.now() });
       return new Response(null, { status: 101, webSocket: client });
     }
     return new Response('Expected WebSocket upgrade', { status: 426 });
@@ -1857,10 +2120,14 @@ export class HangoutRoom extends DurableObject<Env> {
     const type = parsed.type;
     const payload = (parsed.payload ?? {}) as Record<string, unknown>;
     if (!type) return;
-    if (type === 'ping') { this.sendTo(ws, 'pong', { t: Date.now() }); return; }
 
     const att = this.getAttachment(ws);
     if (!att) return;
+    if (type === 'ping') {
+      this.setAttachment(ws, att);
+      this.sendTo(ws, 'pong', { t: Date.now() });
+      return;
+    }
 
     if (type === 'room:join') {
       const roomId = sanitizeRoomId(payload.roomId);
@@ -1871,12 +2138,20 @@ export class HangoutRoom extends DurableObject<Env> {
         typeof payload.discordUserId === 'string' && payload.discordUserId.trim()
           ? payload.discordUserId.trim().slice(0, 64)
           : undefined;
-      const occupied = this.getOccupiedSlots(att.playerId);
 
       const w = await this.ensureWorld();
       if (!w.userProfiles) w.userProfiles = {};
+
+      // 1. Bersihkan koneksi zombie/mati (>65s tanpa heartbeat) & ganti sesi lama akun Discord yang sama (anti ghost clone!)
+      await this.pruneStaleSockets(w, ws);
+      if (cleanDiscordId) {
+        await this.evictDuplicateDiscordUser(w, cleanDiscordId, ws);
+      }
+
       const profileKey = cleanDiscordId ? `dc_${cleanDiscordId}` : null;
       const savedProfile = profileKey ? w.userProfiles[profileKey] : undefined;
+      const isOwnerAdmin = this.isOwnerAdminDiscordId(cleanDiscordId);
+      const hasOwnerAdmin = this.hasConfiguredOwnerAdmin();
 
       // Pulihkan avatar & slot terakhir akun Discord ini secara otomatis (sync HP <-> Laptop!)
       if (autoPickIfTaken && savedProfile?.avatar) {
@@ -1900,6 +2175,42 @@ export class HangoutRoom extends DurableObject<Env> {
       }
 
       let chosenSlot: SlotId = avatar.slot;
+      const preferredSlot: SlotId = chosenSlot;
+      let wasAutoBumped = false;
+      let joinNotice: string | undefined;
+
+      // Jika Owner Admin dikonfigurasi, lindungi [ILKOM 1] khusus untuknya
+      if (isOwnerAdmin && chosenSlot === 'ilkom_1') {
+        await this.vacateSlotForOwnerAdmin(w, 'ilkom_1', ws);
+      }
+
+      const occupied = this.getOccupiedSlots(att.playerId);
+      const isSlotAllowed = (s: SlotId) => !(hasOwnerAdmin && !isOwnerAdmin && s === 'ilkom_1');
+
+      if (!isSlotAllowed(chosenSlot)) {
+        if (!autoPickIfTaken) {
+          this.sendTo(ws, 'room:join_error', {
+            code: 'SLOT_TAKEN',
+            message: 'Slot 👑 Ilkom 1 khusus untuk Admin pemilik ruangan.',
+            occupiedSlots: occupied,
+          });
+          return;
+        }
+        const alt =
+          ALL_SLOTS.find((s) => isSlotAllowed(s) && !occupied[s] && !claimedByOtherDiscord.has(s)) ??
+          ALL_SLOTS.find((s) => isSlotAllowed(s) && !occupied[s]);
+        if (!alt) {
+          this.sendTo(ws, 'room:join_error', {
+            code: 'ROOM_FULL',
+            message: 'Apartemen sudah penuh (kamar lain sedang terisi).',
+            occupiedSlots: occupied,
+          });
+          return;
+        }
+        chosenSlot = alt;
+        wasAutoBumped = true;
+      }
+
       if (
         autoPickIfTaken &&
         !savedProfile &&
@@ -1907,7 +2218,7 @@ export class HangoutRoom extends DurableObject<Env> {
         claimedByOtherDiscord.has(chosenSlot)
       ) {
         const unclaimedFree = ALL_SLOTS.find(
-          (s) => !occupied[s] && !claimedByOtherDiscord.has(s)
+          (s) => isSlotAllowed(s) && !occupied[s] && !claimedByOtherDiscord.has(s)
         );
         if (unclaimedFree) chosenSlot = unclaimedFree;
       }
@@ -1919,23 +2230,34 @@ export class HangoutRoom extends DurableObject<Env> {
           return;
         }
         const free =
-          ALL_SLOTS.find((s) => !occupied[s] && !claimedByOtherDiscord.has(s)) ??
-          ALL_SLOTS.find((s) => !occupied[s]);
+          ALL_SLOTS.find((s) => isSlotAllowed(s) && !occupied[s] && !claimedByOtherDiscord.has(s)) ??
+          ALL_SLOTS.find((s) => isSlotAllowed(s) && !occupied[s]);
         if (!free) {
           this.sendTo(ws, 'room:join_error', { code: 'ROOM_FULL', message: 'Apartemen sudah penuh (8/8 kamar terisi).', occupiedSlots: occupied });
           return;
         }
         chosenSlot = free;
+        wasAutoBumped = true;
+        joinNotice = `Slot ${SLOT_DISPLAY_NAMES[preferredSlot]} sedang dipakai ${owner.nickname}, kamu sementara masuk ke ${SLOT_DISPLAY_NAMES[chosenSlot]}.`;
       }
 
       const finalAvatar: AvatarConfig = { ...avatar, slot: chosenSlot };
       if (profileKey) {
-        w.userProfiles[profileKey] = {
-          slot: chosenSlot,
-          avatar: finalAvatar,
-          nickname,
-          updatedAt: Date.now(),
-        };
+        // Jangan timpa slot permanen user jika ia hanya sementara tergeser karena slotnya sedang dipakai orang lain!
+        if (!wasAutoBumped || !savedProfile) {
+          w.userProfiles[profileKey] = {
+            slot: chosenSlot,
+            avatar: finalAvatar,
+            nickname,
+            updatedAt: Date.now(),
+          };
+        } else {
+          w.userProfiles[profileKey] = {
+            ...savedProfile,
+            nickname,
+            updatedAt: Date.now(),
+          };
+        }
       }
 
       const inv = this.ensureInv(w, chosenSlot);
@@ -1981,6 +2303,8 @@ export class HangoutRoom extends DurableObject<Env> {
         roomId,
         players,
         occupiedSlots,
+        isOwnerAdmin,
+        joinNotice,
         weather: w.weather,
         cats: w.cats.map(({ holdTicks: _h, ...pub }) => pub),
         coLiving: w.coLiving,
@@ -2053,12 +2377,31 @@ export class HangoutRoom extends DurableObject<Env> {
       const slotChanged = next.slot !== player.avatar.slot;
       const w = await this.ensureWorld();
       if (slotChanged) {
+        await this.pruneStaleSockets(w, ws);
+        const isOwner = this.isOwnerAdminDiscordId(player.discordUserId);
+        if (next.slot === 'ilkom_1' && this.hasConfiguredOwnerAdmin() && !isOwner) {
+          this.sendTo(ws, 'slot:rejected', {
+            slot: next.slot,
+            ownerNickname: 'Admin',
+            message: 'Slot 👑 Ilkom 1 khusus untuk Admin pemilik ruangan.',
+            occupiedSlots: this.getOccupiedSlots(),
+          });
+          return;
+        }
+        if (next.slot === 'ilkom_1' && isOwner) {
+          await this.vacateSlotForOwnerAdmin(w, 'ilkom_1', ws);
+        }
         const occupied = this.getOccupiedSlots(player.id);
         const owner = occupied[next.slot];
         if (owner) {
           this.sendTo(ws, 'slot:rejected', { slot: next.slot, ownerNickname: owner.nickname, message: `Slot ${SLOT_DISPLAY_NAMES[next.slot]} sedang dipakai oleh ${owner.nickname}.`, occupiedSlots: this.getOccupiedSlots() });
           return;
         }
+        const oldVit = this.ensureVitals(w, player.avatar.slot);
+        oldVit.hunger = player.hunger;
+        oldVit.hygiene = player.hygiene;
+        oldVit.sparkleTrail = player.sparkleTrail;
+
         const spawn = SLOT_SPAWN_SPOTS[next.slot];
         player.zoneId = 'apartment';
         player.x = spawn.x; player.y = spawn.y; player.direction = spawn.dir;
@@ -2297,23 +2640,23 @@ export class HangoutRoom extends DurableObject<Env> {
     }
 
     if (type === 'admin:kick') {
-      if (player.avatar.slot !== 'ilkom_1') {
+      if (!this.isPlayerAdmin(player)) {
         this.sendTo(ws, 'admin:error', { message: 'Hanya Admin [ILKOM 1] yang dapat mengeluarkan pemain.' });
         return;
       }
       const targetId = typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
       if (!targetId || targetId === player.id) return;
+      const w = await this.ensureWorld();
+      await this.pruneStaleSockets(w, ws);
       const targetEntry = this.findSocketByPlayerId(targetId);
       if (!targetEntry?.att.player) return;
 
       const targetNick = targetEntry.att.player.nickname;
-      this.sendTo(targetEntry.ws, 'admin:kicked', { message: 'Kamu telah dikeluarkan dari apartemen oleh Admin [ILKOM 1].' });
-      targetEntry.att.player = null;
-      this.setAttachment(targetEntry.ws, targetEntry.att);
-      try { targetEntry.ws.close(4001, 'Kicked by Admin'); } catch { /* ignore */ }
-
-      const w = await this.ensureWorld();
-      this.broadcast('player:left', { playerId: targetId });
+      await this.evictSocket(w, targetEntry.ws, targetEntry.att, 4001, 'Kicked by Admin', {
+        type: 'admin:kicked',
+        data: { message: 'Kamu telah dikeluarkan dari apartemen oleh Admin [ILKOM 1].' },
+      });
+      await this.saveWorld(w);
       this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
       await this.evaluateSleepAndSchedule(w);
       this.broadcast('coliving:updated', { coLiving: w.coLiving, notice: `👑 ${targetNick} dikeluarkan dari ruangan oleh Admin.` });
@@ -3036,7 +3379,7 @@ export class HangoutRoom extends DurableObject<Env> {
       const s = this.getSocial(w);
       const idx = s.mading.findIndex((n) => n.id === noteId);
       if (idx === -1) return;
-      if (s.mading[idx].authorSlot !== player.avatar.slot && player.avatar.slot !== 'ilkom_1') {
+      if (s.mading[idx].authorSlot !== player.avatar.slot && !this.isPlayerAdmin(player)) {
         this.sendTo(ws, 'admin:error', { message: 'Hanya penulis catatan atau Admin [ILKOM 1] yang dapat menghapus.' });
         return;
       }
@@ -3528,7 +3871,7 @@ export class HangoutRoom extends DurableObject<Env> {
 
     // === PASAR MALAM & GUA KRISTAL RAHASIA ===
     if (type === 'admin:toggle_night_market') {
-      if (player.avatar.slot !== 'ilkom_1') {
+      if (!this.isPlayerAdmin(player)) {
         this.sendTo(ws, 'admin:error', { message: 'Hanya Admin [ILKOM 1] yang dapat mengubah status Pasar Malam.' });
         return;
       }
@@ -3833,7 +4176,7 @@ export class HangoutRoom extends DurableObject<Env> {
 
     if (type === 'hideseek:stop') {
       if (!this.hideSeek?.active) return;
-      if (this.hideSeek.startedByPlayerId !== player.id && player.avatar.slot !== 'ilkom_1') {
+      if (this.hideSeek.startedByPlayerId !== player.id && !this.isPlayerAdmin(player)) {
         this.sendTo(ws, 'admin:error', { message: 'Hanya pemulai game atau Admin [ILKOM 1] yang dapat menghentikan Petak Umpet.' });
         return;
       }
@@ -3960,7 +4303,7 @@ export class HangoutRoom extends DurableObject<Env> {
 
     if (type === 'gartic:stop') {
       if (!this.gartic?.active) return;
-      if (this.gartic.drawerId !== player.id && player.avatar.slot !== 'ilkom_1') return;
+      if (this.gartic.drawerId !== player.id && !this.isPlayerAdmin(player)) return;
       const w = await this.ensureWorld();
       const revealed = this.gartic.secretWord;
       this.gartic.active = false;

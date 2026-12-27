@@ -25,6 +25,7 @@ import type {
   NightMarketToyId,
   PlayerState,
   RecipeId,
+  SlotId,
   SpecialZonesState,
   TableDishId,
   TimeOverrideMode,
@@ -931,6 +932,7 @@ export function SocialItemPickerModal({
 interface SettingsModalProps {
   runMode: AppRunMode;
   roomId: string;
+  discordUserId?: string;
   players: PlayerState[];
   selfId: string | null;
   isAdmin: boolean;
@@ -962,6 +964,7 @@ const TOUCH_OPTIONS: { id: TouchControlsMode; label: string }[] = [
 export function SettingsModal({
   runMode,
   roomId,
+  discordUserId,
   players,
   selfId,
   isAdmin,
@@ -984,6 +987,7 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const canOverrideTime = isAdmin || runMode === 'local';
+  const [copiedDcId, setCopiedDcId] = useState(false);
 
   return (
     <ModalShell
@@ -1180,6 +1184,24 @@ export function SettingsModal({
             Akuarium, Kebun, Kulkas, Mading &amp; Rekor otomatis tersimpan di server dan tidak akan
             ter-reset saat keluar/masuk lagi.
           </small>
+          {discordUserId && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 6 }}>
+              <small style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                Discord ID: <strong>{discordUserId}</strong>
+              </small>
+              <button
+                type="button"
+                className="ui-btn ui-btn-ghost compact tiny-btn"
+                onClick={() => {
+                  navigator.clipboard?.writeText(discordUserId).catch(() => {});
+                  setCopiedDcId(true);
+                  window.setTimeout(() => setCopiedDcId(false), 1800);
+                }}
+              >
+                {copiedDcId ? '✓ Tersalin' : '📋 Salin ID'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Ringkasan Penghuni Online */}
@@ -1214,20 +1236,26 @@ export function SettingsModal({
 interface AdminModalProps {
   players: PlayerState[];
   selfId: string | null;
+  selfSlot?: SlotId;
+  isOwnerAdmin?: boolean;
   special: SpecialZonesState | null;
   nightMarketOpen: boolean;
   onToggleAdminNightMarket: (open: boolean) => void;
   onAdminKick: (targetPlayerId: string) => void;
+  onReclaimIlkom1?: () => void;
   onClose: () => void;
 }
 
 export function AdminModal({
   players,
   selfId,
+  selfSlot,
+  isOwnerAdmin = false,
   special,
   nightMarketOpen,
   onToggleAdminNightMarket,
   onAdminKick,
+  onReclaimIlkom1,
   onClose,
 }: AdminModalProps) {
   const kickable = players.filter((p) => p.id !== selfId);
@@ -1246,6 +1274,24 @@ export function AdminModal({
         </button>
       }
     >
+      {isOwnerAdmin && selfSlot !== 'ilkom_1' && onReclaimIlkom1 && (
+        <div className="settings-block" style={{ marginBottom: 10 }}>
+          <div className="settings-block-head">
+            <span>👑 Kepemilikan Kamar [ILKOM 1]</span>
+          </div>
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary compact full-width"
+            onClick={() => {
+              onReclaimIlkom1();
+              onClose();
+            }}
+          >
+            👑 Ambil Alih &amp; Masuk ke Kamar [ILKOM 1]
+          </button>
+        </div>
+      )}
+
       <div className="settings-block" style={{ marginBottom: 10 }}>
         <div className="settings-block-head">
           <span>🏮 Pasar Malam (Jadwal 19:00 – 03:00)</span>
