@@ -9,6 +9,7 @@ import {
 } from '../config/roomLayout';
 import { soundManager } from '../engine/soundManager';
 import type {
+  AppRunMode,
   FramedPhotoState,
   GarticState,
   InventoryItem,
@@ -1224,12 +1225,60 @@ export function SpinWheelModal({
 }
 
 // =========================================================================
-// 7. MODAL HASIL MODE FOTO (📸 DOWNLOAD PNG + PAJANG DI BINGKAI RUANG TENGAH)
+// 7. MODAL HASIL MODE FOTO (📸 DOWNLOAD PNG + SALIN + PAJANG DI BINGKAI)
 // =========================================================================
+async function uploadPhotoForExternalSave(
+  dataUrl: string,
+  runMode: AppRunMode,
+  takenBy: string,
+  gameDay: number
+): Promise<{ pageUrl: string; downloadUrl: string } | null> {
+  const endpoint = runMode === 'discord' ? '/.proxy/api/photos' : '/api/photos';
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl, takenBy, gameDay }),
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { pageUrl?: string; downloadUrl?: string };
+  if (!data.pageUrl || !data.downloadUrl) return null;
+  return { pageUrl: data.pageUrl, downloadUrl: data.downloadUrl };
+}
+
+async function copyImageDataUrlToClipboard(dataUrl: string): Promise<boolean> {
+  try {
+    if (!navigator.clipboard || typeof ClipboardItem === 'undefined') return false;
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    // ClipboardItem umumnya mewajibkan image/png
+    let pngBlob = blob;
+    if (blob.type !== 'image/png') {
+      const bmp = await createImageBitmap(blob);
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext('2d');
+      if (!ctx) return false;
+      ctx.drawImage(bmp, 0, 0);
+      const converted = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/png'));
+      if (!converted) return false;
+      pngBlob = converted;
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface PhotoPreviewModalProps {
   fullPng: string;
   thumbJpeg: string;
   gameDay: number;
+  runMode: AppRunMode;
+  takenBy: string;
+  onOpenExternalLink?: (url: string) => Promise<boolean>;
+  onNotify?: (text: string) => void;
   onFramePhoto: (thumbJpeg: string) => void;
   onClose: () => void;
 }
@@ -1238,30 +1287,105 @@ export function PhotoPreviewModal({
   fullPng,
   thumbJpeg,
   gameDay,
+  runMode,
+  takenBy,
+  onOpenExternalLink,
+  onNotify,
   onFramePhoto,
   onClose,
 }: PhotoPreviewModalProps) {
   const [framed, setFramed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [copiedImg, setCopiedImg] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [savedPageUrl, setSavedPageUrl] = useState<string | null>(null);
+  const [saveHint, setSaveHint] = useState<string | null>(null);
 
-  const handleDownload = () => {
-    const a = document.createElement('a');
-    a.href = fullPng;
-    a.download = `apartemen-hari-${gameDay}-${Date.now().toString(36)}.png`;
-    a.click();
+  const handleDownload = async () => {
     soundManager.playUiPop();
+    if (runMode !== 'discord') {
+      const a = document.createElement('a');
+      a.href = fullPng;
+      a.download = `apartemen-hari-${gameDay}-${Date.now().toString(36)}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setSaveHint('✅ Foto terunduh ke folder Downloads perangkatmu!');
+      onNotify?.('⬇️ Foto berhasil diunduh ke Downloads!');
+      return;
+    }
+
+    // Di dalam Discord Activity (iframe sandbox memblokir <a download>), unggah sebentar lalu buka di Browser via Discord SDK!
+    setSaving(true);
+    setSaveHint(null);
+    try {
+      let pageUrl = savedPageUrl;
+      if (!pageUrl) {
+        const uploaded = await uploadPhotoForExternalSave(fullPng, runMode, takenBy, gameDay);
+        if (!uploaded) {
+          setSaveHint('⚠️ Gagal menyiapkan link unduhan foto. Coba tombol 📋 Salin Foto atau 🖼️ Pajang di Bingkai.');
+          return;
+        }
+        pageUrl = uploaded.pageUrl;
+        setSavedPageUrl(pageUrl);
+      }
+
+      if (onOpenExternalLink) {
+        const opened = await onOpenExternalLink(pageUrl);
+        if (opened) {
+          setSaveHint('✅ Halaman simpan foto dibuka di browser! Klik Download PNG (atau tahan gambar di HP → Simpan ke Galeri).');
+          onNotify?.('🌐 Halaman download foto dibuka di browser!');
+          return;
+        }
+      }
+      setSaveHint('🔗 Salin link di bawah lalu buka di Chrome/Safari untuk download PNG!');
+    } catch {
+      setSaveHint('⚠️ Gagal menyiapkan foto. Coba tombol 📋 Salin Foto atau 🖼️ Pajang di Bingkai.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCopyImage = async () => {
+    soundManager.playUiPop();
+    const ok = await copyImageDataUrlToClipboard(fullPng);
+    if (ok) {
+      setCopiedImg(true);
+      setSaveHint('✅ Foto tersalin ke clipboard! Langsung Ctrl+V di chat Discord!');
+      onNotify?.('📋 Foto tersalin! Tinggal Ctrl+V di chat Discord.');
+      window.setTimeout(() => setCopiedImg(false), 2400);
+    } else {
+      setSaveHint('💡 Browser/Discord HP belum mendukung salin gambar langsung — klik ⬇️ Download PNG di sebelah!');
+    }
   };
 
   return (
     <ModalShell
       title="📸 Hasil Jepretan Mode Foto"
-      subtitle="Foto bersih tanpa HUD — simpan ke perangkat atau pajang di Bingkai Ruang Tengah!"
+      subtitle={
+        runMode === 'discord'
+          ? 'Klik Download PNG untuk membuka di browser & simpan ke Galeri/Downloads, atau pajang di Bingkai!'
+          : 'Foto bersih tanpa HUD — simpan ke perangkat atau pajang di Bingkai Ruang Tengah!'
+      }
       ariaLabel="Hasil Mode Foto"
-      maxWidth={560}
+      maxWidth={580}
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="ui-btn ui-btn-secondary" onClick={handleDownload}>
-            ⬇️ Download PNG
+          <button
+            type="button"
+            className="ui-btn ui-btn-secondary"
+            disabled={saving}
+            onClick={() => void handleDownload()}
+          >
+            {saving ? '⏳ Menyiapkan...' : '⬇️ Download PNG'}
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn-ghost compact"
+            onClick={() => void handleCopyImage()}
+          >
+            {copiedImg ? '✅ Tersalin!' : '📋 Salin Foto'}
           </button>
           <button
             type="button"
@@ -1273,7 +1397,7 @@ export function PhotoPreviewModal({
               setFramed(true);
             }}
           >
-            {framed ? '✅ Sudah Dipajang!' : '🖼️ Pajang di Bingkai Ruang Tengah'}
+            {framed ? '✅ Dipajang!' : '🖼️ Pajang di Bingkai'}
           </button>
         </>
       }
@@ -1281,6 +1405,49 @@ export function PhotoPreviewModal({
       <div className="photo-preview-frame">
         <img src={fullPng} alt="Hasil Mode Foto" className="photo-preview-img" />
       </div>
+      {saveHint && (
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>
+          {saveHint}
+        </p>
+      )}
+      {savedPageUrl && (
+        <div
+          style={{
+            marginTop: 8,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            background: 'rgba(15, 12, 24, 0.72)',
+            border: '1px solid rgba(148, 163, 184, 0.25)',
+            borderRadius: 8,
+            padding: '6px 10px',
+          }}
+        >
+          <small
+            style={{
+              flex: 1,
+              fontSize: 11,
+              color: '#93c5fd',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {savedPageUrl}
+          </small>
+          <button
+            type="button"
+            className="ui-btn ui-btn-ghost compact tiny-btn"
+            onClick={() => {
+              navigator.clipboard?.writeText(savedPageUrl).catch(() => {});
+              setCopiedLink(true);
+              window.setTimeout(() => setCopiedLink(false), 1800);
+            }}
+          >
+            {copiedLink ? '✓ Tersalin' : '📋 Salin Link'}
+          </button>
+        </div>
+      )}
     </ModalShell>
   );
 }
@@ -1290,15 +1457,55 @@ export function PhotoPreviewModal({
 // =========================================================================
 interface FramedPhotoModalProps {
   framedPhoto: FramedPhotoState | null;
+  runMode: AppRunMode;
+  onOpenExternalLink?: (url: string) => Promise<boolean>;
+  onNotify?: (text: string) => void;
   onTakePhoto: () => void;
   onClose: () => void;
 }
 
 export function FramedPhotoModal({
   framedPhoto,
+  runMode,
+  onOpenExternalLink,
+  onNotify,
   onTakePhoto,
   onClose,
 }: FramedPhotoModalProps) {
+  const [saving, setSaving] = useState(false);
+
+  const handleSaveFramed = async () => {
+    if (!framedPhoto) return;
+    soundManager.playUiPop();
+    if (runMode !== 'discord') {
+      const a = document.createElement('a');
+      a.href = framedPhoto.dataUrl;
+      a.download = `bingkai-apartemen-hari-${framedPhoto.gameDay}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      onNotify?.('⬇️ Foto bingkai berhasil diunduh!');
+      return;
+    }
+    setSaving(true);
+    try {
+      const uploaded = await uploadPhotoForExternalSave(
+        framedPhoto.dataUrl,
+        runMode,
+        framedPhoto.takenBy,
+        framedPhoto.gameDay
+      );
+      if (uploaded && onOpenExternalLink) {
+        await onOpenExternalLink(uploaded.pageUrl);
+        onNotify?.('🌐 Foto bingkai dibuka di browser untuk disimpan!');
+      } else {
+        onNotify?.('⚠️ Gagal membuka link unduhan foto bingkai.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <ModalShell
       title="🖼️ Bingkai Foto Ruang Tengah"
@@ -1312,6 +1519,16 @@ export function FramedPhotoModal({
       onClose={onClose}
       footer={
         <>
+          {framedPhoto && (
+            <button
+              type="button"
+              className="ui-btn ui-btn-secondary"
+              disabled={saving}
+              onClick={() => void handleSaveFramed()}
+            >
+              {saving ? '⏳ Menyiapkan...' : '⬇️ Simpan Foto'}
+            </button>
+          )}
           <button
             type="button"
             className="ui-btn ui-btn-primary"
@@ -1322,7 +1539,7 @@ export function FramedPhotoModal({
           >
             📸 Ambil Foto Baru
           </button>
-          <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+          <button type="button" className="ui-btn ui-btn-ghost" onClick={onClose}>
             Tutup
           </button>
         </>

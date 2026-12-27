@@ -920,7 +920,25 @@ export function HangoutCanvas({
     capturePhotoRef.current = () => {
       const canvas = displayCanvasRef.current;
       if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
-      const fullPng = canvas.toDataURL('image/png');
+
+      // Ekspor PNG pixel art tajam (maks lebar 960px agar jernih sekaligus ringan untuk upload/download di Discord!)
+      const maxW = 960;
+      const scale = canvas.width > maxW ? maxW / canvas.width : 1;
+      const expW = Math.max(320, Math.round(canvas.width * scale));
+      const expH = Math.max(180, Math.round(canvas.height * scale));
+      const exp = document.createElement('canvas');
+      exp.width = expW;
+      exp.height = expH;
+      const ectx = exp.getContext('2d');
+      let fullPng: string;
+      if (ectx) {
+        ectx.imageSmoothingEnabled = false;
+        ectx.drawImage(canvas, 0, 0, expW, expH);
+        fullPng = exp.toDataURL('image/png');
+      } else {
+        fullPng = canvas.toDataURL('image/png');
+      }
+
       const thumb = document.createElement('canvas');
       thumb.width = 320;
       thumb.height = 180;

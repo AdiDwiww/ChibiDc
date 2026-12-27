@@ -2811,6 +2811,10 @@ export default function App() {
           fullPng={capturedPhoto.fullPng}
           thumbJpeg={capturedPhoto.thumbJpeg}
           gameDay={computedClock.gameDay}
+          runMode={session.runMode}
+          takenBy={selfPlayer?.nickname ?? session.nickname}
+          onOpenExternalLink={discordSessionRef.current?.openExternalLink}
+          onNotify={pushToast}
           onFramePhoto={handleFramePhoto}
           onClose={closeOverlay}
         />
@@ -2819,6 +2823,9 @@ export default function App() {
       {activeOverlay === 'framedPhoto' && (
         <FramedPhotoModal
           framedPhoto={socialWorld?.framedPhoto ?? null}
+          runMode={session.runMode}
+          onOpenExternalLink={discordSessionRef.current?.openExternalLink}
+          onNotify={pushToast}
           onTakePhoto={handleTakePhoto}
           onClose={closeOverlay}
         />

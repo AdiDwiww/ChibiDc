@@ -2100,6 +2100,75 @@ export class HangoutRoom extends DurableObject<Env> {
       await this.pruneStaleSockets(w);
       return jsonResponse({ occupiedSlots: this.getOccupiedSlots() });
     }
+    if (url.pathname === '/photo' && request.method === 'POST') {
+      let body: { id?: string; mime?: string; base64?: string; takenBy?: string; gameDay?: number };
+      try {
+        body = (await request.json()) as { id?: string; mime?: string; base64?: string; takenBy?: string; gameDay?: number };
+      } catch {
+        return jsonResponse({ error: 'Invalid photo JSON' }, 400);
+      }
+      const id = typeof body.id === 'string' && /^[a-z0-9_-]{6,32}$/i.test(body.id) ? body.id : '';
+      const mime = body.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+      const base64 = typeof body.base64 === 'string' ? body.base64 : '';
+      if (!id || !base64 || base64.length > 750_000) {
+        return jsonResponse({ error: 'Foto tidak valid atau terlalu besar.' }, 400);
+      }
+      const CHUNK_SIZE = 80_000;
+      const chunks: string[] = [];
+      for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
+        chunks.push(base64.slice(i, i + CHUNK_SIZE));
+      }
+      const putObj: Record<string, unknown> = {
+        [`pm_${id}`]: {
+          id,
+          mime,
+          chunks: chunks.length,
+          takenBy: typeof body.takenBy === 'string' ? body.takenBy.slice(0, 32) : 'Penghuni',
+          gameDay: typeof body.gameDay === 'number' ? Math.max(1, Math.floor(body.gameDay)) : 1,
+          createdAt: Date.now(),
+        },
+      };
+      chunks.forEach((c, idx) => {
+        putObj[`pc_${id}_${idx}`] = c;
+      });
+
+      const idxList = (await this.ctx.storage.get<string[]>('photo_vault_index')) ?? [];
+      const nextIdx = [id, ...idxList.filter((x) => x !== id)];
+      const toDelete: string[] = [];
+      while (nextIdx.length > 25) {
+        const oldId = nextIdx.pop()!;
+        const oldMeta = await this.ctx.storage.get<{ chunks?: number }>(`pm_${oldId}`);
+        toDelete.push(`pm_${oldId}`);
+        const count = oldMeta?.chunks ?? 0;
+        for (let i = 0; i < count; i++) toDelete.push(`pc_${oldId}_${i}`);
+      }
+      putObj['photo_vault_index'] = nextIdx;
+      await this.ctx.storage.put(putObj);
+      if (toDelete.length > 0) await this.ctx.storage.delete(toDelete);
+      return jsonResponse({ ok: true, id });
+    }
+    const photoGet = url.pathname.match(/^\/photo\/([a-z0-9_-]{6,32})$/i);
+    if (photoGet && request.method === 'GET') {
+      const id = photoGet[1];
+      const meta = await this.ctx.storage.get<{
+        id: string;
+        mime: string;
+        chunks: number;
+        takenBy: string;
+        gameDay: number;
+        createdAt: number;
+      }>(`pm_${id}`);
+      if (!meta || !meta.chunks) return jsonResponse({ error: 'Foto tidak ditemukan.' }, 404);
+      const keys = Array.from({ length: meta.chunks }, (_, i) => `pc_${id}_${i}`);
+      const partsMap = await this.ctx.storage.get<string>(keys);
+      let base64 = '';
+      for (const k of keys) {
+        const part = partsMap.get(k);
+        if (typeof part !== 'string') return jsonResponse({ error: 'Data foto tidak lengkap.' }, 404);
+        base64 += part;
+      }
+      return jsonResponse({ ...meta, base64 });
+    }
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
@@ -4533,6 +4602,84 @@ export class HangoutRoom extends DurableObject<Env> {
   }
 }
 
+function escapeHtmlWorker(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function base64ToUint8Array(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function renderPhotoDownloadHtml(
+  id: string,
+  ext: string,
+  takenBy: string,
+  gameDay: number
+): string {
+  const safeBy = escapeHtmlWorker(takenBy || 'Penghuni');
+  const imgSrc = `/api/photos/${id}.${ext}`;
+  const dlHref = `/api/photos/${id}.${ext}?dl=1`;
+  const fname = `apartemen-hari-${gameDay}-${id}.${ext}`;
+  return `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>📸 Foto Apartemen — Hari ${gameDay}</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;background:#120f1c;color:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .card{width:100%;max-width:720px;background:#1e1930;border:2px solid #3c3259;border-radius:16px;padding:18px;box-shadow:0 18px 42px rgba(0,0,0,.45)}
+  h1{margin:0 0 4px;font-size:18px}
+  .sub{margin:0 0 14px;color:#b8b0d0;font-size:13px}
+  .frame{background:#0f0c18;border:2px solid #352b50;border-radius:12px;padding:8px;text-align:center}
+  img{max-width:100%;height:auto;display:block;margin:0 auto;border-radius:8px;image-rendering:pixelated}
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+  .btn{flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none;border:none;cursor:pointer}
+  .btn-primary{background:#22c55e;color:#052e16}
+  .btn-sec{background:#31284a;color:#f8fafc;border:1px solid #4c3e73}
+  .hint{margin-top:12px;font-size:12px;color:#a59cc0;line-height:1.45}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>📸 Hasil Foto Apartemen Tongkrongan</h1>
+    <p class="sub">Dipotret oleh <strong>${safeBy}</strong> • Hari ke-${gameDay}</p>
+    <div class="frame">
+      <img id="photoImg" src="${imgSrc}" alt="Foto Apartemen" />
+    </div>
+    <div class="actions">
+      <a class="btn btn-primary" href="${dlHref}" download="${fname}">⬇️ Download PNG ke Perangkat</a>
+      <button id="copyBtn" type="button" class="btn btn-sec">📋 Salin Gambar</button>
+    </div>
+    <p class="hint">💡 <strong>Tips HP (Android / iPhone):</strong> Ketuk <em>Download PNG</em> di atas, atau <strong>tekan &amp; tahan gambarnya</strong> lalu pilih <em>Simpan ke Galeri / Foto</em>.</p>
+  </div>
+  <script>
+    const copyBtn = document.getElementById('copyBtn');
+    copyBtn.addEventListener('click', async () => {
+      try {
+        const res = await fetch('${imgSrc}');
+        const blob = await res.blob();
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+          copyBtn.textContent = '✅ Gambar Tersalin! (Ctrl+V di Discord)';
+          return;
+        }
+      } catch (e) {}
+      copyBtn.textContent = '⚠️ Gunakan tombol Download PNG di sebelah';
+    });
+  </script>
+</body>
+</html>`;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -4543,6 +4690,83 @@ export default {
     }
     if (pathname === '/api/config') {
       return jsonResponse({ discordClientId: env.DISCORD_CLIENT_ID || '', realtime: 'cf_ws' });
+    }
+
+    if (pathname === '/api/photos' && request.method === 'POST') {
+      let body: { dataUrl?: unknown; takenBy?: unknown; gameDay?: unknown } = {};
+      try {
+        body = (await request.json()) as { dataUrl?: unknown; takenBy?: unknown; gameDay?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Body JSON foto tidak valid.' }, 400);
+      }
+      const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl : '';
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
+      if (!match || match[2].length > 750_000) {
+        return jsonResponse({ error: 'Format foto harus PNG/JPEG dan maksimal ~550 KB.' }, 400);
+      }
+      const mime = match[1];
+      const ext = mime === 'image/jpeg' ? 'jpg' : 'png';
+      const id = `ph_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 6)}`;
+      const vault = env.HANGOUT_ROOM.get(env.HANGOUT_ROOM.idFromName('__photo_vault__'));
+      const saveRes = await vault.fetch('https://do/photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          mime,
+          base64: match[2],
+          takenBy: typeof body.takenBy === 'string' ? body.takenBy.slice(0, 32) : 'Penghuni',
+          gameDay: typeof body.gameDay === 'number' ? body.gameDay : 1,
+        }),
+      });
+      if (!saveRes.ok) {
+        return jsonResponse({ error: 'Gagal menyimpan foto sementara.' }, 500);
+      }
+      return jsonResponse({
+        id,
+        pageUrl: `${url.origin}/api/photos/${id}`,
+        imageUrl: `${url.origin}/api/photos/${id}.${ext}`,
+        downloadUrl: `${url.origin}/api/photos/${id}.${ext}?dl=1`,
+      });
+    }
+
+    const photoImgMatch = pathname.match(/^\/api\/photos\/([a-z0-9_-]{6,32})\.(png|jpg|jpeg)$/i);
+    if (photoImgMatch && request.method === 'GET') {
+      const id = photoImgMatch[1];
+      const vault = env.HANGOUT_ROOM.get(env.HANGOUT_ROOM.idFromName('__photo_vault__'));
+      const res = await vault.fetch(`https://do/photo/${id}`);
+      if (!res.ok) return new Response('Foto tidak ditemukan atau sudah kedaluwarsa.', { status: 404 });
+      const meta = (await res.json()) as { mime: string; base64: string; gameDay?: number };
+      const bytes = base64ToUint8Array(meta.base64);
+      const ext = meta.mime === 'image/jpeg' ? 'jpg' : 'png';
+      const isDownload = url.searchParams.get('dl') === '1';
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': meta.mime || 'image/png',
+          'Cache-Control': 'public, max-age=86400',
+          'Content-Disposition': isDownload
+            ? `attachment; filename="apartemen-hari-${meta.gameDay ?? 1}-${id}.${ext}"`
+            : 'inline',
+        },
+      });
+    }
+
+    const photoPageMatch = pathname.match(/^\/api\/photos\/([a-z0-9_-]{6,32})$/i);
+    if (photoPageMatch && request.method === 'GET') {
+      const id = photoPageMatch[1];
+      const vault = env.HANGOUT_ROOM.get(env.HANGOUT_ROOM.idFromName('__photo_vault__'));
+      const res = await vault.fetch(`https://do/photo/${id}`);
+      if (!res.ok) return new Response('Foto tidak ditemukan atau sudah kedaluwarsa.', { status: 404 });
+      const meta = (await res.json()) as { mime: string; takenBy?: string; gameDay?: number };
+      const ext = meta.mime === 'image/jpeg' ? 'jpg' : 'png';
+      return new Response(
+        renderPhotoDownloadHtml(id, ext, meta.takenBy ?? 'Penghuni', meta.gameDay ?? 1),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+        }
+      );
     }
 
     const slotsMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/slots$/);

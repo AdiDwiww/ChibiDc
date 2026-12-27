@@ -86,7 +86,26 @@ const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
 const app = express();
 app.set('trust proxy', 1);
 app.use(cors({ origin: true, credentials: true }));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
+
+interface StoredTempPhoto {
+  id: string;
+  mime: string;
+  buffer: Buffer;
+  takenBy: string;
+  gameDay: number;
+  createdAt: number;
+}
+const tempPhotoVault = new Map<string, StoredTempPhoto>();
+const tempPhotoOrder: string[] = [];
+
+function escapeHtmlServer(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 const roomManager = new RoomManager();
 
@@ -111,6 +130,70 @@ app.get('/api/rooms/:roomId/slots', (req, res) => {
     roomId,
     occupiedSlots: roomManager.getOccupiedSlots(roomId),
   });
+});
+
+app.post('/api/photos', (req, res) => {
+  const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+  const match = dataUrl.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match || match[2].length > 750_000) {
+    res.status(400).json({ error: 'Format foto harus PNG/JPEG dan maksimal ~550 KB.' });
+    return;
+  }
+  const mime = match[1];
+  const ext = mime === 'image/jpeg' ? 'jpg' : 'png';
+  const id = `ph_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const entry: StoredTempPhoto = {
+    id,
+    mime,
+    buffer: Buffer.from(match[2], 'base64'),
+    takenBy: typeof req.body?.takenBy === 'string' ? req.body.takenBy.slice(0, 32) : 'Penghuni',
+    gameDay: typeof req.body?.gameDay === 'number' ? Math.max(1, Math.floor(req.body.gameDay)) : 1,
+    createdAt: Date.now(),
+  };
+  tempPhotoVault.set(id, entry);
+  tempPhotoOrder.unshift(id);
+  while (tempPhotoOrder.length > 25) {
+    const oldId = tempPhotoOrder.pop();
+    if (oldId) tempPhotoVault.delete(oldId);
+  }
+  const origin = `${req.protocol}://${req.get('host')}`;
+  res.json({
+    id,
+    pageUrl: `${origin}/api/photos/${id}`,
+    imageUrl: `${origin}/api/photos/${id}.${ext}`,
+    downloadUrl: `${origin}/api/photos/${id}.${ext}?dl=1`,
+  });
+});
+
+app.get('/api/photos/:photoFile', (req, res) => {
+  const raw = String(req.params.photoFile || '');
+  const imgMatch = raw.match(/^([a-z0-9_-]{6,32})\.(png|jpg|jpeg)$/i);
+  if (imgMatch) {
+    const photo = tempPhotoVault.get(imgMatch[1]);
+    if (!photo) {
+      res.status(404).send('Foto tidak ditemukan atau sudah kedaluwarsa.');
+      return;
+    }
+    const ext = photo.mime === 'image/jpeg' ? 'jpg' : 'png';
+    res.setHeader('Content-Type', photo.mime);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    if (req.query.dl === '1') {
+      res.setHeader('Content-Disposition', `attachment; filename="apartemen-hari-${photo.gameDay}-${photo.id}.${ext}"`);
+    } else {
+      res.setHeader('Content-Disposition', 'inline');
+    }
+    res.send(photo.buffer);
+    return;
+  }
+  const photo = tempPhotoVault.get(raw);
+  if (!photo) {
+    res.status(404).send('Foto tidak ditemukan atau sudah kedaluwarsa.');
+    return;
+  }
+  const ext = photo.mime === 'image/jpeg' ? 'jpg' : 'png';
+  const safeBy = escapeHtmlServer(photo.takenBy);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html><html lang="id"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Foto Apartemen — Hari ${photo.gameDay}</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;background:#120f1c;color:#f8fafc;font-family:system-ui,sans-serif}.card{width:100%;max-width:720px;background:#1e1930;border:2px solid #3c3259;border-radius:16px;padding:18px}.frame{background:#0f0c18;border:2px solid #352b50;border-radius:12px;padding:8px;text-align:center}img{max-width:100%;height:auto;display:block;margin:0 auto;border-radius:8px;image-rendering:pixelated}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.btn{flex:1;min-width:160px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none;border:none;cursor:pointer}.btn-primary{background:#22c55e;color:#052e16}</style></head><body><div class="card"><h1>📸 Hasil Foto Apartemen Tongkrongan</h1><p>Dipotret oleh <strong>${safeBy}</strong> • Hari ke-${photo.gameDay}</p><div class="frame"><img src="/api/photos/${photo.id}.${ext}" alt="Foto Apartemen"/></div><div class="actions"><a class="btn btn-primary" href="/api/photos/${photo.id}.${ext}?dl=1" download="apartemen-hari-${photo.gameDay}-${photo.id}.${ext}">⬇️ Download PNG ke Perangkat</a></div></div></body></html>`);
 });
 
 app.post('/api/token', async (req, res) => {

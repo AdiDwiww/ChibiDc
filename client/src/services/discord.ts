@@ -7,6 +7,7 @@ export interface DiscordSession {
   userId: string;
   nickname: string;
   sdk: DiscordSDK;
+  openExternalLink: (url: string) => Promise<boolean>;
   subscribeSpeaking: (
     onSpeakingChange: (discordUserId: string, isSpeaking: boolean) => void
   ) => Promise<() => void>;
@@ -140,6 +141,16 @@ export async function initDiscordActivity(): Promise<DiscordSession> {
     };
   };
 
+  const openExternalLink = async (url: string): Promise<boolean> => {
+    try {
+      const res = await discordSdk.commands.openExternalLink({ url });
+      return res?.opened !== false;
+    } catch (err) {
+      console.warn('[DiscordSDK] openExternalLink gagal:', err);
+      return false;
+    }
+  };
+
   return {
     mode: 'discord',
     roomId,
@@ -147,6 +158,7 @@ export async function initDiscordActivity(): Promise<DiscordSession> {
     userId: auth.user.id,
     nickname,
     sdk: discordSdk,
+    openExternalLink,
     subscribeSpeaking,
   };
 }
