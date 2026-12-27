@@ -86,7 +86,7 @@ const ALLOWED_EMOTES = new Set(['😂', '🔥', '❤️', '💀', '💤']);
 const app = express();
 app.set('trust proxy', 1);
 app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '3mb' }));
 
 interface StoredTempPhoto {
   id: string;
@@ -135,8 +135,8 @@ app.get('/api/rooms/:roomId/slots', (req, res) => {
 app.post('/api/photos', (req, res) => {
   const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
   const match = dataUrl.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
-  if (!match || match[2].length > 750_000) {
-    res.status(400).json({ error: 'Format foto harus PNG/JPEG dan maksimal ~550 KB.' });
+  if (!match || match[2].length > 2_000_000) {
+    res.status(400).json({ error: 'Format foto harus PNG/JPEG dan maksimal ~1.5 MB.' });
     return;
   }
   const mime = match[1];

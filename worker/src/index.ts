@@ -2110,7 +2110,7 @@ export class HangoutRoom extends DurableObject<Env> {
       const id = typeof body.id === 'string' && /^[a-z0-9_-]{6,32}$/i.test(body.id) ? body.id : '';
       const mime = body.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
       const base64 = typeof body.base64 === 'string' ? body.base64 : '';
-      if (!id || !base64 || base64.length > 750_000) {
+      if (!id || !base64 || base64.length > 2_000_000) {
         return jsonResponse({ error: 'Foto tidak valid atau terlalu besar.' }, 400);
       }
       const CHUNK_SIZE = 80_000;
@@ -4656,7 +4656,7 @@ function renderPhotoDownloadHtml(
       <img id="photoImg" src="${imgSrc}" alt="Foto Apartemen" />
     </div>
     <div class="actions">
-      <a class="btn btn-primary" href="${dlHref}" download="${fname}">⬇️ Download PNG ke Perangkat</a>
+      <a class="btn btn-primary" href="${dlHref}" download="${fname}">⬇️ Download Foto (${ext.toUpperCase()})</a>
       <button id="copyBtn" type="button" class="btn btn-sec">📋 Salin Gambar</button>
     </div>
     <p class="hint">💡 <strong>Tips HP (Android / iPhone):</strong> Ketuk <em>Download PNG</em> di atas, atau <strong>tekan &amp; tahan gambarnya</strong> lalu pilih <em>Simpan ke Galeri / Foto</em>.</p>
@@ -4701,8 +4701,8 @@ export default {
       }
       const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl : '';
       const match = dataUrl.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
-      if (!match || match[2].length > 750_000) {
-        return jsonResponse({ error: 'Format foto harus PNG/JPEG dan maksimal ~550 KB.' }, 400);
+      if (!match || match[2].length > 2_000_000) {
+        return jsonResponse({ error: 'Format foto harus PNG/JPEG dan maksimal ~1.5 MB.' }, 400);
       }
       const mime = match[1];
       const ext = mime === 'image/jpeg' ? 'jpg' : 'png';

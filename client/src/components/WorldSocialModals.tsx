@@ -1227,22 +1227,78 @@ export function SpinWheelModal({
 // =========================================================================
 // 7. MODAL HASIL MODE FOTO (📸 DOWNLOAD PNG + SALIN + PAJANG DI BINGKAI)
 // =========================================================================
+async function prepareUploadablePhotoDataUrl(dataUrl: string): Promise<string> {
+  // Jika ukuran PNG sudah ringan (<= 480 KB base64), kirim PNG lossless langsung!
+  if (dataUrl.length <= 480_000) return dataUrl;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load failed'));
+      el.src = dataUrl;
+    });
+    const w = img.naturalWidth || 960;
+    const h = img.naturalHeight || 540;
+
+    // Coba PNG 640px tajam dulu (sering cukup ringan di siang hari)
+    const c1 = document.createElement('canvas');
+    const s1 = w > 640 ? 640 / w : 1;
+    c1.width = Math.max(320, Math.round(w * s1));
+    c1.height = Math.max(180, Math.round(h * s1));
+    const ctx1 = c1.getContext('2d');
+    if (ctx1) {
+      ctx1.imageSmoothingEnabled = false;
+      ctx1.drawImage(img, 0, 0, c1.width, c1.height);
+      const smallerPng = c1.toDataURL('image/png');
+      if (smallerPng.length <= 480_000) return smallerPng;
+    }
+
+    // Jika malam hari (lightmap radial gradasi halus membuat PNG besar), pakai JPEG kualitas tinggi 94% di resolusi penuh!
+    const c2 = document.createElement('canvas');
+    c2.width = w;
+    c2.height = h;
+    const ctx2 = c2.getContext('2d');
+    if (ctx2) {
+      ctx2.imageSmoothingEnabled = false;
+      ctx2.drawImage(img, 0, 0, w, h);
+      const crispJpg = c2.toDataURL('image/jpeg', 0.94);
+      if (crispJpg.length <= 480_000) return crispJpg;
+      return c2.toDataURL('image/jpeg', 0.85);
+    }
+  } catch {
+    // fallback ke dataUrl asli
+  }
+  return dataUrl;
+}
+
 async function uploadPhotoForExternalSave(
   dataUrl: string,
   runMode: AppRunMode,
   takenBy: string,
   gameDay: number
-): Promise<{ pageUrl: string; downloadUrl: string } | null> {
+): Promise<{ ok: true; pageUrl: string; downloadUrl: string } | { ok: false; error: string }> {
+  const prepared = await prepareUploadablePhotoDataUrl(dataUrl);
   const endpoint = runMode === 'discord' ? '/.proxy/api/photos' : '/api/photos';
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ dataUrl, takenBy, gameDay }),
+    body: JSON.stringify({ dataUrl: prepared, takenBy, gameDay }),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody?.error) errMsg = `${errMsg}: ${errBody.error}`;
+    } catch {
+      // ignore
+    }
+    return { ok: false, error: errMsg };
+  }
   const data = (await res.json()) as { pageUrl?: string; downloadUrl?: string };
-  if (!data.pageUrl || !data.downloadUrl) return null;
-  return { pageUrl: data.pageUrl, downloadUrl: data.downloadUrl };
+  if (!data.pageUrl || !data.downloadUrl) {
+    return { ok: false, error: 'Respons server tidak berisi link foto.' };
+  }
+  return { ok: true, pageUrl: data.pageUrl, downloadUrl: data.downloadUrl };
 }
 
 async function copyImageDataUrlToClipboard(dataUrl: string): Promise<boolean> {
@@ -1322,8 +1378,8 @@ export function PhotoPreviewModal({
       let pageUrl = savedPageUrl;
       if (!pageUrl) {
         const uploaded = await uploadPhotoForExternalSave(fullPng, runMode, takenBy, gameDay);
-        if (!uploaded) {
-          setSaveHint('⚠️ Gagal menyiapkan link unduhan foto. Coba tombol 📋 Salin Foto atau 🖼️ Pajang di Bingkai.');
+        if (!uploaded.ok) {
+          setSaveHint(`⚠️ Gagal menyiapkan link foto (${uploaded.error}). Coba tombol 📋 Salin Foto atau 🖼️ Pajang di Bingkai.`);
           return;
         }
         pageUrl = uploaded.pageUrl;
@@ -1495,11 +1551,11 @@ export function FramedPhotoModal({
         framedPhoto.takenBy,
         framedPhoto.gameDay
       );
-      if (uploaded && onOpenExternalLink) {
+      if (uploaded.ok && onOpenExternalLink) {
         await onOpenExternalLink(uploaded.pageUrl);
         onNotify?.('🌐 Foto bingkai dibuka di browser untuk disimpan!');
       } else {
-        onNotify?.('⚠️ Gagal membuka link unduhan foto bingkai.');
+        onNotify?.(`⚠️ Gagal membuka link unduhan foto (${uploaded.ok ? 'link diblokir' : uploaded.error}).`);
       }
     } finally {
       setSaving(false);
