@@ -326,6 +326,11 @@ io.on('connection', (socket) => {
 
     if (slotChanged) {
       socket.emit('inventory:updated', { inventory });
+      io.to(player.roomId).emit('player:stats_updated', {
+        playerId: player.id,
+        hunger: player.hunger,
+        hygiene: player.hygiene,
+      });
       io.to(player.roomId).emit('room:slots_updated', { occupiedSlots });
       io.to(player.roomId).emit('player:held_updated', {
         playerId: player.id,

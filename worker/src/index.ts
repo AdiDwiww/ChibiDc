@@ -346,6 +346,19 @@ interface SocialWorldState {
   framedPhoto: FramedPhotoState | null;
 }
 
+interface PersistedUserProfile {
+  slot: SlotId;
+  avatar: AvatarConfig;
+  nickname: string;
+  updatedAt: number;
+}
+
+interface SlotVitalsState {
+  hunger: number;
+  hygiene: number;
+  sparkleTrail?: boolean;
+}
+
 interface WorkerWorldState {
   coLiving: CoLivingState;
   social?: SocialWorldState;
@@ -353,6 +366,8 @@ interface WorkerWorldState {
   nature?: NatureWorldState;
   special?: SpecialZonesState;
   raceLeaderboards?: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+  userProfiles?: Record<string, PersistedUserProfile>;
+  slotVitals?: Partial<Record<SlotId, SlotVitalsState>>;
   lastStapleRestockAt: number;
   gameDay: number;
   gameMinutes: number;
@@ -363,6 +378,11 @@ interface WorkerWorldState {
   progress: Partial<Record<SlotId, SlotProgressState>>;
   sleepCountdownEndsAt: number | null;
 }
+
+const STORAGE_KEY_PROGRESS = 'progress_v1';
+const STORAGE_KEY_WORLD = 'world_core_v1';
+const STORAGE_KEY_SOCIAL = 'social_board_v1';
+const STORAGE_KEY_PHOTO = 'framed_photo_v1';
 
 type CharacterState =
   | 'idle'
@@ -1015,6 +1035,10 @@ function createInitialWorld(): WorkerWorldState {
     social: createInitialSocial(),
     economy: createInitialEconomy(),
     nature: createInitialNature(),
+    special: createInitialSpecial(),
+    raceLeaderboards: { street: [], beach: [] },
+    userProfiles: {},
+    slotVitals: {},
     lastStapleRestockAt: now,
     gameDay: 1,
     gameMinutes: 540,
@@ -1151,31 +1175,183 @@ export class HangoutRoom extends DurableObject<Env> {
 
   private async ensureWorld(): Promise<WorkerWorldState> {
     if (!this.worldCache) {
-      const saved = await this.ctx.storage.get<WorkerWorldState>('world_v2');
-      if (saved && saved.coLiving && Array.isArray(saved.coLiving.diningTable) && saved.coLiving.diningTable.length === 8) {
-        if (!saved.social) saved.social = createInitialSocial();
-        if (!saved.social.whiteboardGrid || saved.social.whiteboardGrid.length !== WHITEBOARD_LEN) {
-          saved.social.whiteboardGrid = '0'.repeat(WHITEBOARD_LEN);
+      const base = createInitialWorld();
+      const map = await this.ctx.storage.get<unknown>([
+        STORAGE_KEY_PROGRESS,
+        STORAGE_KEY_WORLD,
+        STORAGE_KEY_SOCIAL,
+        STORAGE_KEY_PHOTO,
+      ]);
+
+      const progPack = map.get(STORAGE_KEY_PROGRESS) as
+        | {
+            progress?: Partial<Record<SlotId, SlotProgressState>>;
+            inventories?: Partial<Record<SlotId, InventoryItem[]>>;
+            economy?: EconomyWorldState;
+            userProfiles?: Record<string, PersistedUserProfile>;
+            slotVitals?: Partial<Record<SlotId, SlotVitalsState>>;
+          }
+        | undefined;
+      const worldPack = map.get(STORAGE_KEY_WORLD) as
+        | {
+            coLiving?: CoLivingState;
+            nature?: NatureWorldState;
+            special?: SpecialZonesState;
+            raceLeaderboards?: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+            gameDay?: number;
+            gameMinutes?: number;
+            lastClockAt?: number;
+            lastStapleRestockAt?: number;
+            weather?: WeatherMode;
+            cats?: CatRuntime[];
+          }
+        | undefined;
+      const socialPack = map.get(STORAGE_KEY_SOCIAL) as
+        | Omit<SocialWorldState, 'framedPhoto'>
+        | undefined;
+      const photoPack = map.get(STORAGE_KEY_PHOTO) as FramedPhotoState | null | undefined;
+
+      let migratedFromLegacy = false;
+      let legacy: WorkerWorldState | undefined;
+      if (!progPack && !worldPack) {
+        legacy = await this.ctx.storage.get<WorkerWorldState>('world_v2');
+        if (legacy && typeof legacy === 'object') {
+          migratedFromLegacy = true;
         }
-        if (!Array.isArray(saved.social.mading)) saved.social.mading = [];
-        if (!saved.social.wheel || !Array.isArray(saved.social.wheel.options)) {
-          saved.social.wheel = createInitialSocial().wheel;
-        }
-        if (!saved.social.pomodoro) saved.social.pomodoro = createInitialSocial().pomodoro;
-        if (!saved.economy) saved.economy = createInitialEconomy();
-        if (!saved.economy.coins) saved.economy.coins = {};
-        if (!saved.economy.ownedDecor) saved.economy.ownedDecor = {};
-        if (!saved.economy.roomDecor) saved.economy.roomDecor = {};
-        if (!saved.economy.aquariums) saved.economy.aquariums = {};
-        if (!saved.nature || !Array.isArray(saved.nature.forageSpots) || saved.nature.forageSpots.length !== 8) {
-          saved.nature = createInitialNature();
-        } else if (!saved.nature.boat) {
-          saved.nature.boat = createInitialNature().boat;
-        }
-        if (!saved.special) saved.special = createInitialSpecial();
-        this.worldCache = saved;
-      } else {
-        this.worldCache = createInitialWorld();
+      }
+
+      const srcCo = worldPack?.coLiving ?? legacy?.coLiving;
+      const mergedCo: CoLivingState = {
+        garden:
+          Array.isArray(srcCo?.garden) && srcCo.garden.length === 8
+            ? srcCo.garden
+            : base.coLiving.garden,
+        coop:
+          srcCo?.coop && Array.isArray(srcCo.coop.chickens)
+            ? {
+                ...base.coLiving.coop,
+                ...srcCo.coop,
+                chickens:
+                  srcCo.coop.chickens.length === 3
+                    ? srcCo.coop.chickens
+                    : base.coLiving.coop.chickens,
+              }
+            : base.coLiving.coop,
+        fridge: srcCo?.fridge
+          ? {
+              ingredients: { ...base.coLiving.fridge.ingredients, ...srcCo.fridge.ingredients },
+              cookedDishes: Array.isArray(srcCo.fridge.cookedDishes)
+                ? srcCo.fridge.cookedDishes
+                : [],
+            }
+          : base.coLiving.fridge,
+        diningTable:
+          Array.isArray(srcCo?.diningTable) && srcCo.diningTable.length === 8
+            ? srcCo.diningTable
+            : base.coLiving.diningTable,
+        fishingRecords: Array.isArray(srcCo?.fishingRecords)
+          ? srcCo.fishingRecords.slice(0, 3)
+          : [],
+      };
+
+      const srcSocial = socialPack ?? legacy?.social;
+      const baseSocial = createInitialSocial();
+      const mergedSocial: SocialWorldState = {
+        pomodoro: srcSocial?.pomodoro ?? baseSocial.pomodoro,
+        whiteboardGrid:
+          typeof srcSocial?.whiteboardGrid === 'string' &&
+          srcSocial.whiteboardGrid.length === WHITEBOARD_LEN
+            ? srcSocial.whiteboardGrid
+            : baseSocial.whiteboardGrid,
+        mading: Array.isArray(srcSocial?.mading) ? srcSocial.mading.slice(0, 16) : [],
+        wheel:
+          srcSocial?.wheel && Array.isArray(srcSocial.wheel.options) && srcSocial.wheel.options.length >= 2
+            ? srcSocial.wheel
+            : baseSocial.wheel,
+        framedPhoto:
+          photoPack !== undefined
+            ? photoPack
+            : legacy?.social?.framedPhoto?.dataUrl
+              ? legacy.social.framedPhoto
+              : null,
+      };
+
+      const srcEcon = progPack?.economy ?? legacy?.economy;
+      const mergedEcon: EconomyWorldState = {
+        coins: srcEcon?.coins && typeof srcEcon.coins === 'object' ? { ...srcEcon.coins } : {},
+        ownedDecor:
+          srcEcon?.ownedDecor && typeof srcEcon.ownedDecor === 'object'
+            ? { ...srcEcon.ownedDecor }
+            : {},
+        roomDecor:
+          srcEcon?.roomDecor && typeof srcEcon.roomDecor === 'object'
+            ? { ...srcEcon.roomDecor }
+            : {},
+        aquariums:
+          srcEcon?.aquariums && typeof srcEcon.aquariums === 'object'
+            ? { ...srcEcon.aquariums }
+            : {},
+      };
+
+      const srcNat = worldPack?.nature ?? legacy?.nature;
+      const mergedNat: NatureWorldState = {
+        forageSpots:
+          Array.isArray(srcNat?.forageSpots) && srcNat.forageSpots.length === 8
+            ? srcNat.forageSpots
+            : createInitialForageSpots(),
+        boat: srcNat?.boat
+          ? { ...srcNat.boat, seats: [null, null, null, null] }
+          : createInitialNature().boat,
+      };
+
+      const srcSp = worldPack?.special ?? legacy?.special;
+      const mergedSp: SpecialZonesState = {
+        crystalCaveDiscovered: Boolean(srcSp?.crystalCaveDiscovered),
+        discoveredBy: typeof srcSp?.discoveredBy === 'string' ? srcSp.discoveredBy : undefined,
+        adminForceNightMarketOpen: Boolean(srcSp?.adminForceNightMarketOpen),
+      };
+
+      const srcLb = worldPack?.raceLeaderboards ?? legacy?.raceLeaderboards;
+      const mergedLb: Record<RaceTrackId, RaceLeaderboardEntry[]> = {
+        street: Array.isArray(srcLb?.street) ? srcLb.street.slice(0, 5) : [],
+        beach: Array.isArray(srcLb?.beach) ? srcLb.beach.slice(0, 5) : [],
+      };
+
+      const srcProg = progPack?.progress ?? legacy?.progress;
+      const srcInv = progPack?.inventories ?? legacy?.inventories;
+      const srcProfiles = progPack?.userProfiles ?? legacy?.userProfiles;
+      const srcVitals = progPack?.slotVitals ?? legacy?.slotVitals;
+      const srcDay = worldPack?.gameDay ?? legacy?.gameDay;
+      const srcMins = worldPack?.gameMinutes ?? legacy?.gameMinutes;
+      const srcClockAt = worldPack?.lastClockAt ?? legacy?.lastClockAt;
+      const srcRestock = worldPack?.lastStapleRestockAt ?? legacy?.lastStapleRestockAt;
+      const srcWeather = worldPack?.weather ?? legacy?.weather;
+      const srcCats = worldPack?.cats ?? legacy?.cats;
+
+      this.worldCache = {
+        coLiving: mergedCo,
+        social: mergedSocial,
+        economy: mergedEcon,
+        nature: mergedNat,
+        special: mergedSp,
+        raceLeaderboards: mergedLb,
+        userProfiles: srcProfiles && typeof srcProfiles === 'object' ? { ...srcProfiles } : {},
+        slotVitals: srcVitals && typeof srcVitals === 'object' ? { ...srcVitals } : {},
+        inventories: srcInv && typeof srcInv === 'object' ? { ...srcInv } : {},
+        progress: srcProg && typeof srcProg === 'object' ? { ...srcProg } : {},
+        gameDay: typeof srcDay === 'number' && srcDay >= 1 ? srcDay : 1,
+        gameMinutes:
+          typeof srcMins === 'number' ? ((Math.floor(srcMins) % 1440) + 1440) % 1440 : 540,
+        lastClockAt: typeof srcClockAt === 'number' && srcClockAt > 0 ? srcClockAt : Date.now(),
+        lastStapleRestockAt:
+          typeof srcRestock === 'number' && srcRestock > 0 ? srcRestock : Date.now(),
+        weather: srcWeather === 'rain' ? 'rain' : 'clear',
+        cats: Array.isArray(srcCats) && srcCats.length === 2 ? srcCats : createInitialCats(),
+        sleepCountdownEndsAt: null,
+      };
+
+      if (migratedFromLegacy) {
+        await this.saveWorld(this.worldCache);
       }
     }
     this.advanceClock(this.worldCache);
@@ -1259,7 +1435,46 @@ export class HangoutRoom extends DurableObject<Env> {
   }
 
   private async saveWorld(w: WorkerWorldState): Promise<void> {
-    await this.ctx.storage.put('world_v2', w);
+    const social = this.getSocial(w);
+    const { framedPhoto, ...socialWithoutPhoto } = social;
+    // Pisahkan ke 4 key mandiri agar TIDAK PERNAH melampaui limit 128 KiB per key di Cloudflare DO!
+    await this.ctx.storage.put({
+      [STORAGE_KEY_PROGRESS]: {
+        progress: w.progress ?? {},
+        inventories: w.inventories ?? {},
+        economy: this.getEconomy(w),
+        userProfiles: w.userProfiles ?? {},
+        slotVitals: w.slotVitals ?? {},
+      },
+      [STORAGE_KEY_WORLD]: {
+        coLiving: w.coLiving,
+        nature: this.getNature(w),
+        special: this.getSpecial(w),
+        raceLeaderboards: this.getRaceLeaderboards(w),
+        gameDay: w.gameDay,
+        gameMinutes: w.gameMinutes,
+        lastClockAt: w.lastClockAt,
+        lastStapleRestockAt: w.lastStapleRestockAt,
+        weather: w.weather,
+        cats: w.cats,
+      },
+      [STORAGE_KEY_SOCIAL]: socialWithoutPhoto,
+    });
+    try {
+      await this.ctx.storage.put(STORAGE_KEY_PHOTO, framedPhoto ?? null);
+    } catch {
+      // Abaikan jika foto bingkai terlalu besar — progress/EXP/koin tetap 100% tersimpan aman!
+    }
+  }
+
+  private ensureVitals(w: WorkerWorldState, slot: SlotId): SlotVitalsState {
+    if (!w.slotVitals) w.slotVitals = {};
+    let v = w.slotVitals[slot];
+    if (!v || typeof v.hunger !== 'number' || typeof v.hygiene !== 'number') {
+      v = { hunger: 85, hygiene: 85, sparkleTrail: true };
+      w.slotVitals[slot] = v;
+    }
+    return v;
   }
 
   private ensureInv(w: WorkerWorldState, slot: SlotId): InventoryItem[] {
@@ -1652,16 +1867,60 @@ export class HangoutRoom extends DurableObject<Env> {
       const nickname = sanitizeNickname(payload.nickname);
       const avatar = sanitizeAvatar(payload.avatar as Partial<AvatarConfig> | undefined);
       const autoPickIfTaken = Boolean(payload.autoPickIfTaken);
+      const cleanDiscordId =
+        typeof payload.discordUserId === 'string' && payload.discordUserId.trim()
+          ? payload.discordUserId.trim().slice(0, 64)
+          : undefined;
       const occupied = this.getOccupiedSlots(att.playerId);
 
+      const w = await this.ensureWorld();
+      if (!w.userProfiles) w.userProfiles = {};
+      const profileKey = cleanDiscordId ? `dc_${cleanDiscordId}` : null;
+      const savedProfile = profileKey ? w.userProfiles[profileKey] : undefined;
+
+      // Pulihkan avatar & slot terakhir akun Discord ini secara otomatis (sync HP <-> Laptop!)
+      if (autoPickIfTaken && savedProfile?.avatar) {
+        const restored = sanitizeAvatar(savedProfile.avatar);
+        avatar.hairStyle = restored.hairStyle;
+        avatar.outfitStyle = restored.outfitStyle;
+        avatar.hairColor = restored.hairColor;
+        avatar.shirtColor = restored.shirtColor;
+        avatar.skinColor = restored.skinColor;
+        avatar.accessory = restored.accessory;
+        avatar.slot = restored.slot;
+      }
+
+      const claimedByOtherDiscord = new Set<SlotId>();
+      if (profileKey) {
+        for (const [pk, prof] of Object.entries(w.userProfiles)) {
+          if (pk !== profileKey && prof?.slot && VALID_SLOTS.has(prof.slot)) {
+            claimedByOtherDiscord.add(prof.slot);
+          }
+        }
+      }
+
       let chosenSlot: SlotId = avatar.slot;
+      if (
+        autoPickIfTaken &&
+        !savedProfile &&
+        !occupied[chosenSlot] &&
+        claimedByOtherDiscord.has(chosenSlot)
+      ) {
+        const unclaimedFree = ALL_SLOTS.find(
+          (s) => !occupied[s] && !claimedByOtherDiscord.has(s)
+        );
+        if (unclaimedFree) chosenSlot = unclaimedFree;
+      }
+
       const owner = occupied[chosenSlot];
       if (owner) {
         if (!autoPickIfTaken) {
           this.sendTo(ws, 'room:join_error', { code: 'SLOT_TAKEN', message: `Slot ${SLOT_DISPLAY_NAMES[chosenSlot]} sudah dipakai oleh ${owner.nickname}.`, occupiedSlots: occupied });
           return;
         }
-        const free = ALL_SLOTS.find((s) => !occupied[s]);
+        const free =
+          ALL_SLOTS.find((s) => !occupied[s] && !claimedByOtherDiscord.has(s)) ??
+          ALL_SLOTS.find((s) => !occupied[s]);
         if (!free) {
           this.sendTo(ws, 'room:join_error', { code: 'ROOM_FULL', message: 'Apartemen sudah penuh (8/8 kamar terisi).', occupiedSlots: occupied });
           return;
@@ -1669,10 +1928,21 @@ export class HangoutRoom extends DurableObject<Env> {
         chosenSlot = free;
       }
 
-      const w = await this.ensureWorld();
+      const finalAvatar: AvatarConfig = { ...avatar, slot: chosenSlot };
+      if (profileKey) {
+        w.userProfiles[profileKey] = {
+          slot: chosenSlot,
+          avatar: finalAvatar,
+          nickname,
+          updatedAt: Date.now(),
+        };
+      }
+
       const inv = this.ensureInv(w, chosenSlot);
       const prog = this.ensureProg(w, chosenSlot);
       const coins = this.ensureCoins(w, chosenSlot);
+      const vitals = this.ensureVitals(w, chosenSlot);
+      await this.saveWorld(w);
       const spawn = SLOT_SPAWN_SPOTS[chosenSlot];
 
       const player: PlayerState = {
@@ -1680,7 +1950,7 @@ export class HangoutRoom extends DurableObject<Env> {
         roomId,
         zoneId: 'apartment',
         nickname,
-        discordUserId: typeof payload.discordUserId === 'string' && payload.discordUserId ? payload.discordUserId : undefined,
+        discordUserId: cleanDiscordId,
         x: spawn.x,
         y: spawn.y,
         direction: spawn.dir,
@@ -1690,15 +1960,15 @@ export class HangoutRoom extends DurableObject<Env> {
         heldItemId: null,
         heldItem: null,
         fishingBobber: null,
-        hunger: 85,
-        hygiene: 85,
+        hunger: vitals.hunger,
+        hygiene: vitals.hygiene,
         level: prog.level,
         exp: prog.exp,
         coins,
         onScooter: false,
-        sparkleTrail: prog.level >= 8,
+        sparkleTrail: prog.level >= 8 && vitals.sparkleTrail !== false,
         isSpeaking: false,
-        avatar: { ...avatar, slot: chosenSlot },
+        avatar: finalAvatar,
       };
 
       att.player = player;
@@ -1795,16 +2065,30 @@ export class HangoutRoom extends DurableObject<Env> {
         player.state = 'idle'; player.sleepBedId = null; player.seatId = null;
         player.heldItem = null; player.heldItemId = null;
         const prog = this.ensureProg(w, next.slot);
+        const vit = this.ensureVitals(w, next.slot);
         player.level = prog.level; player.exp = prog.exp;
         player.coins = this.ensureCoins(w, next.slot);
+        player.hunger = vit.hunger;
+        player.hygiene = vit.hygiene;
         player.onScooter = false;
-        player.sparkleTrail = prog.level >= 8;
+        player.sparkleTrail = prog.level >= 8 && vit.sparkleTrail !== false;
       }
       player.avatar = next;
+      if (player.discordUserId) {
+        if (!w.userProfiles) w.userProfiles = {};
+        w.userProfiles[`dc_${player.discordUserId}`] = {
+          slot: next.slot,
+          avatar: { ...next },
+          nickname: player.nickname,
+          updatedAt: Date.now(),
+        };
+      }
       this.setAttachment(ws, att);
+      await this.saveWorld(w);
       this.broadcast('player:avatar_updated', { playerId: player.id, avatar: player.avatar, level: player.level, exp: player.exp, coins: player.coins });
       if (slotChanged) {
         this.sendTo(ws, 'inventory:updated', { inventory: this.ensureInv(w, next.slot) });
+        this.broadcast('player:stats_updated', { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene });
         this.broadcast('room:slots_updated', { occupiedSlots: this.getOccupiedSlots() });
         this.broadcast('player:held_updated', { playerId: player.id, heldItem: null });
         this.broadcast('player:zone_changed', { playerId: player.id, nickname: player.nickname, zoneId: player.zoneId, x: player.x, y: player.y, direction: player.direction });
@@ -2060,9 +2344,18 @@ export class HangoutRoom extends DurableObject<Env> {
     if (type === 'player:stats') {
       const h = Number(payload.hunger);
       const hy = Number(payload.hygiene);
+      const prevH = player.hunger;
+      const prevHy = player.hygiene;
       if (Number.isFinite(h)) player.hunger = Math.max(0, Math.min(100, Math.round(h)));
       if (Number.isFinite(hy)) player.hygiene = Math.max(0, Math.min(100, Math.round(hy)));
       this.setAttachment(ws, att);
+      const w = await this.ensureWorld();
+      const vit = this.ensureVitals(w, player.avatar.slot);
+      vit.hunger = player.hunger;
+      vit.hygiene = player.hygiene;
+      if (Math.abs(player.hunger - prevH) >= 2 || Math.abs(player.hygiene - prevHy) >= 2 || player.hygiene === 100 || player.hunger === 100) {
+        await this.saveWorld(w);
+      }
       this.broadcast('player:stats_updated', { playerId: player.id, hunger: player.hunger, hygiene: player.hygiene }, ws);
       return;
     }
@@ -3826,7 +4119,8 @@ export class HangoutRoom extends DurableObject<Env> {
   private async handleDisconnect(ws: WebSocket): Promise<void> {
     const att = this.getAttachment(ws);
     if (!att?.player) return;
-    const leftId = att.player.id;
+    const leavingPlayer = att.player;
+    const leftId = leavingPlayer.id;
     att.player = null;
     this.setAttachment(ws, att);
 
@@ -3834,6 +4128,10 @@ export class HangoutRoom extends DurableObject<Env> {
     this.broadcast('player:left', { playerId: leftId }, ws);
     this.broadcast('room:slots_updated', { occupiedSlots }, ws);
     const w = await this.ensureWorld();
+    const vit = this.ensureVitals(w, leavingPlayer.avatar.slot);
+    vit.hunger = leavingPlayer.hunger;
+    vit.hygiene = leavingPlayer.hygiene;
+    vit.sparkleTrail = leavingPlayer.sparkleTrail;
     if (this.removeFromBoat(w, leftId)) {
       this.broadcast('nature:updated', { nature: this.getNature(w) }, ws);
     }
@@ -3879,6 +4177,7 @@ export class HangoutRoom extends DurableObject<Env> {
     if (mgDirty) {
       this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w), notice: mgNotice }, ws);
     }
+    await this.saveWorld(w);
     await this.evaluateSleepAndSchedule(w);
   }
 

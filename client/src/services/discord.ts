@@ -96,8 +96,17 @@ export async function initDiscordActivity(): Promise<DiscordSession> {
   }
 
   const nickname = auth.user.global_name || auth.user.username || 'Member';
-  const roomId = discordSdk.instanceId || 'discord-room';
+  const guildId = discordSdk.guildId ?? null;
   const channelId = discordSdk.channelId ?? null;
+  // Gunakan guildId (permanen per Server Discord) atau channelId (permanen per DM/Grup)
+  // sebagai Room ID agar progres EXP, Koin, Tas, Dekorasi & Dunia TIDAK PERNAH reset saat Activity dibuka ulang!
+  const roomId = guildId
+    ? `guild_${guildId}`
+    : channelId
+      ? `ch_${channelId}`
+      : discordSdk.locationId
+        ? `loc_${discordSdk.locationId}`
+        : discordSdk.instanceId || 'discord-room';
 
   const subscribeSpeaking = async (
     onSpeakingChange: (discordUserId: string, isSpeaking: boolean) => void

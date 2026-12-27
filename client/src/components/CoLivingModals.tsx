@@ -1169,6 +1169,19 @@ export function SettingsModal({
           </button>
         </div>
 
+        {/* Status Auto-Save Permanen */}
+        <div className="settings-block">
+          <div className="settings-block-head">
+            <span>💾 Auto-Save Progres Permanen</span>
+            <span className="settings-pill on">AKTIF</span>
+          </div>
+          <small style={{ color: 'var(--text-muted)', fontSize: 11, lineHeight: 1.4, display: 'block' }}>
+            ID Simpanan: <strong>{roomId}</strong> • EXP, Level, Koin, Tas, Avatar, Dekorasi Kamar,
+            Akuarium, Kebun, Kulkas, Mading &amp; Rekor otomatis tersimpan di server dan tidak akan
+            ter-reset saat keluar/masuk lagi.
+          </small>
+        </div>
+
         {/* Ringkasan Penghuni Online */}
         <div className="settings-block">
           <div className="settings-block-head">

@@ -56,6 +56,7 @@ import type {
   OccupiedSlotsMap,
   OutfitStyle,
   PersistedRoomData,
+  PersistedUserProfile,
   PlayerState,
   RaceLeaderboardEntry,
   RaceTrackId,
@@ -67,6 +68,7 @@ import type {
   SleepVoteState,
   SlotId,
   SlotProgressState,
+  SlotVitalsState,
   SocialActionKind,
   SocialWorldState,
   SpecialZonesState,
@@ -899,6 +901,8 @@ interface RoomWorldRuntime {
   cats: CatRuntime[];
   inventories: Partial<Record<SlotId, InventoryItem[]>>;
   progress: Partial<Record<SlotId, SlotProgressState>>;
+  userProfiles: Record<string, PersistedUserProfile>;
+  slotVitals: Partial<Record<SlotId, SlotVitalsState>>;
   sleepCountdownEndsAt: number | null;
 }
 
@@ -1277,6 +1281,10 @@ export class RoomManager {
         cats: createInitialCats(),
         inventories: saved.inventories && typeof saved.inventories === 'object' ? saved.inventories : {},
         progress: saved.progress && typeof saved.progress === 'object' ? saved.progress : {},
+        userProfiles:
+          saved.userProfiles && typeof saved.userProfiles === 'object' ? saved.userProfiles : {},
+        slotVitals:
+          saved.slotVitals && typeof saved.slotVitals === 'object' ? saved.slotVitals : {},
         sleepCountdownEndsAt: null,
       });
     }
@@ -1295,6 +1303,8 @@ export class RoomManager {
           street: w.raceLeaderboards.street.map((e) => ({ ...e })),
           beach: w.raceLeaderboards.beach.map((e) => ({ ...e })),
         },
+        userProfiles: { ...w.userProfiles },
+        slotVitals: { ...w.slotVitals },
         gameDay: w.gameDay,
         gameMinutes: w.gameMinutes,
         weather: w.weather,
@@ -1334,11 +1344,22 @@ export class RoomManager {
         cats: createInitialCats(),
         inventories: {},
         progress: {},
+        userProfiles: {},
+        slotVitals: {},
         sleepCountdownEndsAt: null,
       };
       this.worlds.set(roomId, w);
     }
     return w;
+  }
+
+  private ensureSlotVitals(world: RoomWorldRuntime, slotId: SlotId): SlotVitalsState {
+    let v = world.slotVitals[slotId];
+    if (!v || typeof v.hunger !== 'number' || typeof v.hygiene !== 'number') {
+      v = { hunger: 85, hygiene: 85, sparkleTrail: true };
+      world.slotVitals[slotId] = v;
+    }
+    return v;
   }
 
   private ensureSlotInventory(world: RoomWorldRuntime, slotId: SlotId): InventoryItem[] {
@@ -2574,11 +2595,20 @@ export class RoomManager {
   updateStats(socketId: string, hunger: number, hygiene: number): PlayerState | null {
     const player = this.getPlayer(socketId);
     if (!player) return null;
+    const prevH = player.hunger;
+    const prevHy = player.hygiene;
     if (Number.isFinite(hunger)) {
       player.hunger = Math.max(0, Math.min(100, Math.round(hunger)));
     }
     if (Number.isFinite(hygiene)) {
       player.hygiene = Math.max(0, Math.min(100, Math.round(hygiene)));
+    }
+    const w = this.ensureWorld(player.roomId);
+    const vitals = this.ensureSlotVitals(w, player.avatar.slot);
+    vitals.hunger = player.hunger;
+    vitals.hygiene = player.hygiene;
+    if (player.hunger !== prevH || player.hygiene !== prevHy) {
+      this.markDirty();
     }
     player.lastUpdated = Date.now();
     return player;
@@ -3688,11 +3718,53 @@ export class RoomManager {
       this.roomSlots.set(roomId, slotMap);
     }
 
+    const world = this.ensureWorld(roomId);
+    const cleanDiscordId = discordUserId ? String(discordUserId).trim().slice(0, 64) : undefined;
+    const profileKey = cleanDiscordId ? `dc_${cleanDiscordId}` : null;
+    const savedProfile = profileKey ? world.userProfiles[profileKey] : undefined;
+
+    // Jika akun Discord ini pernah bermain di ruangan ini, pulihkan avatar & slot terakhirnya otomatis (sync HP <-> Laptop)!
+    if (autoPickIfTaken && savedProfile?.avatar) {
+      const restored = sanitizeAvatar(savedProfile.avatar);
+      avatar.hairStyle = restored.hairStyle;
+      avatar.outfitStyle = restored.outfitStyle;
+      avatar.hairColor = restored.hairColor;
+      avatar.shirtColor = restored.shirtColor;
+      avatar.skinColor = restored.skinColor;
+      avatar.accessory = restored.accessory;
+      avatar.slot = restored.slot;
+    }
+
+    // Cek slot yang sudah diklaim akun Discord lain (agar pendatang baru tidak menyerobot kamar teman yang offline)
+    const claimedByOtherDiscord = new Set<SlotId>();
+    if (profileKey) {
+      for (const [pk, prof] of Object.entries(world.userProfiles)) {
+        if (pk !== profileKey && prof?.slot && VALID_SLOTS.has(prof.slot)) {
+          claimedByOtherDiscord.add(prof.slot);
+        }
+      }
+    }
+
     let assignedSlot: SlotId | null = avatar.slot;
     const existingOwnerId = slotMap.get(assignedSlot);
+    if (
+      autoPickIfTaken &&
+      !savedProfile &&
+      !existingOwnerId &&
+      claimedByOtherDiscord.has(assignedSlot)
+    ) {
+      const unclaimedFree = ALL_SLOTS.find(
+        (s) => !slotMap!.has(s) && !claimedByOtherDiscord.has(s)
+      );
+      if (unclaimedFree) assignedSlot = unclaimedFree;
+    }
+
     if (existingOwnerId && existingOwnerId !== socketId) {
       if (autoPickIfTaken) {
-        assignedSlot = ALL_SLOTS.find((s) => !slotMap!.has(s)) ?? null;
+        assignedSlot =
+          ALL_SLOTS.find((s) => !slotMap!.has(s) && !claimedByOtherDiscord.has(s)) ??
+          ALL_SLOTS.find((s) => !slotMap!.has(s)) ??
+          null;
         if (!assignedSlot) {
           return {
             ok: false,
@@ -3715,15 +3787,25 @@ export class RoomManager {
     avatar.slot = assignedSlot;
     slotMap.set(assignedSlot, socketId);
 
-    const world = this.ensureWorld(roomId);
+    if (profileKey) {
+      world.userProfiles[profileKey] = {
+        slot: assignedSlot,
+        avatar: { ...avatar },
+        nickname,
+        updatedAt: Date.now(),
+      };
+    }
+
     const slotInv = this.ensureSlotInventory(world, assignedSlot);
     const slotProg = this.ensureSlotProgress(world, assignedSlot);
     const slotCoins = this.ensureSlotCoins(world, assignedSlot);
+    const slotVitals = this.ensureSlotVitals(world, assignedSlot);
+    this.markDirty();
 
     const spawn = SLOT_SPAWN_SPOTS[assignedSlot];
     const player: PlayerState = {
       id: socketId,
-      discordUserId: discordUserId ? String(discordUserId).slice(0, 64) : undefined,
+      discordUserId: cleanDiscordId,
       nickname,
       roomId,
       zoneId: 'apartment',
@@ -3736,13 +3818,13 @@ export class RoomManager {
       heldItemId: null,
       heldItem: null,
       fishingBobber: null,
-      hunger: 85,
-      hygiene: 85,
+      hunger: slotVitals.hunger,
+      hygiene: slotVitals.hygiene,
       level: slotProg.level,
       exp: slotProg.exp,
       coins: slotCoins,
       onScooter: false,
-      sparkleTrail: slotProg.level >= 8,
+      sparkleTrail: slotProg.level >= 8 && slotVitals.sparkleTrail !== false,
       isSpeaking: false,
       avatar,
       lastUpdated: Date.now(),
@@ -3793,6 +3875,13 @@ export class RoomManager {
 
     if (room) {
       const p = room.get(socketId);
+      if (p && wLeft) {
+        const vit = this.ensureSlotVitals(wLeft, p.avatar.slot);
+        vit.hunger = p.hunger;
+        vit.hygiene = p.hygiene;
+        vit.sparkleTrail = p.sparkleTrail;
+        this.markDirty();
+      }
       if (p && slotMap && slotMap.get(p.avatar.slot) === socketId) {
         slotMap.delete(p.avatar.slot);
       }
@@ -3813,6 +3902,8 @@ export class RoomManager {
           }
           w.activeRaces = {};
         }
+        // Flush langsung ke disk saat pemain terakhir keluar agar progres 100% aman!
+        this.flushPersistence();
       }
     }
 
@@ -4050,16 +4141,28 @@ export class RoomManager {
       player.heldItem = null;
       player.heldItemId = null;
       const newProg = this.ensureSlotProgress(world, newSlot);
+      const newVitals = this.ensureSlotVitals(world, newSlot);
       player.level = newProg.level;
       player.exp = newProg.exp;
       player.coins = this.ensureSlotCoins(world, newSlot);
+      player.hunger = newVitals.hunger;
+      player.hygiene = newVitals.hygiene;
       player.onScooter = false;
-      player.sparkleTrail = newProg.level >= 8;
+      player.sparkleTrail = newProg.level >= 8 && newVitals.sparkleTrail !== false;
       slotChanged = true;
     }
 
     player.avatar = sanitized;
     player.lastUpdated = Date.now();
+    if (player.discordUserId) {
+      world.userProfiles[`dc_${player.discordUserId}`] = {
+        slot: player.avatar.slot,
+        avatar: { ...sanitized },
+        nickname: player.nickname,
+        updatedAt: Date.now(),
+      };
+    }
+    this.markDirty();
     const inv = this.ensureSlotInventory(world, player.avatar.slot).map((it) => ({ ...it }));
 
     return {

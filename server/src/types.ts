@@ -403,6 +403,19 @@ export interface MinigameWorldState {
   raceLeaderboards: Record<RaceTrackId, RaceLeaderboardEntry[]>;
 }
 
+export interface PersistedUserProfile {
+  slot: SlotId;
+  avatar: AvatarConfig;
+  nickname: string;
+  updatedAt: number;
+}
+
+export interface SlotVitalsState {
+  hunger: number;
+  hygiene: number;
+  sparkleTrail?: boolean;
+}
+
 export interface PersistedRoomData {
   coLiving: CoLivingState;
   social?: SocialWorldState;
@@ -410,6 +423,8 @@ export interface PersistedRoomData {
   nature?: NatureWorldState;
   special?: SpecialZonesState;
   raceLeaderboards?: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+  userProfiles?: Record<string, PersistedUserProfile>;
+  slotVitals?: Partial<Record<SlotId, SlotVitalsState>>;
   gameDay: number;
   gameMinutes: number;
   weather: WeatherMode;

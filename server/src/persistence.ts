@@ -50,7 +50,7 @@ export function flushWorldStateNow(provider?: () => WorldStateSnapshot): void {
   }
 }
 
-/** Auto-save debounced 2 detik setiap kali ada perubahan state bersama / inventory / EXP */
+/** Auto-save debounced 500ms setiap kali ada perubahan state bersama / inventory / EXP / koin */
 export function scheduleWorldStateSave(provider: () => WorldStateSnapshot): void {
   latestProvider = provider;
   if (saveTimer) {
@@ -59,7 +59,7 @@ export function scheduleWorldStateSave(provider: () => WorldStateSnapshot): void
   saveTimer = setTimeout(() => {
     saveTimer = null;
     flushWorldStateNow(provider);
-  }, 2000);
+  }, 500);
 }
 
 export function getWorldStateFilePath(): string {
