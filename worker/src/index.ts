@@ -1,4 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
+import {
+  pickStarterForMode,
+  validateWordChainSubmission,
+  WORD_CHAIN_STARTERS,
+} from '../../server/src/wordChainDict';
 
 type Direction = 'down_left' | 'down_right' | 'up_left' | 'up_right';
 type SlotId =
@@ -205,11 +210,62 @@ interface ActiveRaceState {
   startedAt: number;
   finished: Array<{ playerId: string; nickname: string; timeMs: number }>;
 }
+type WordChainMode = 'last_letter' | 'syllable';
+interface WordChainPlayerState {
+  playerId: string;
+  nickname: string;
+  slot: SlotId;
+  lives: number;
+  wordsCount: number;
+  eliminated: boolean;
+}
+interface WordChainHistoryEntry {
+  word: string;
+  nickname: string;
+  prompt: string;
+  timestamp: number;
+  isDict?: boolean;
+}
+interface WordChainRecordEntry {
+  nickname: string;
+  slot: SlotId;
+  streak: number;
+  mode: WordChainMode;
+  recordedAt: number;
+}
+interface WordChainState {
+  active: boolean;
+  roundId: string;
+  mode: WordChainMode;
+  isSolo: boolean;
+  startedByPlayerId: string;
+  startedByNickname: string;
+  players: WordChainPlayerState[];
+  currentTurnIndex: number;
+  currentWord: string;
+  currentPrompt: string;
+  turnDurationMs: number;
+  turnEndsAt: number;
+  totalChain: number;
+  history: WordChainHistoryEntry[];
+  lastEvent?: {
+    kind: 'start' | 'accept' | 'boom' | 'win';
+    text: string;
+    playerId?: string;
+    timestamp: number;
+  };
+  winnerNickname?: string | null;
+}
+interface WordChainRuntime extends WordChainState {
+  usedWords: Set<string>;
+}
 interface MinigameWorldState {
   hideSeek: HideSeekState | null;
   gartic: GarticState | null;
+  wordChain?: WordChainState | null;
   activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>>;
   raceLeaderboards: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+  wordChainRecords?: WordChainRecordEntry[];
 }
 
 interface InventoryItem {
@@ -366,6 +422,7 @@ interface WorkerWorldState {
   nature?: NatureWorldState;
   special?: SpecialZonesState;
   raceLeaderboards?: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+  wordChainRecords?: WordChainRecordEntry[];
   userProfiles?: Record<string, PersistedUserProfile>;
   slotVitals?: Partial<Record<SlotId, SlotVitalsState>>;
   lastStapleRestockAt: number;
@@ -1042,6 +1099,7 @@ function createInitialWorld(): WorkerWorldState {
     nature: createInitialNature(),
     special: createInitialSpecial(),
     raceLeaderboards: { street: [], beach: [] },
+    wordChainRecords: [],
     userProfiles: {},
     slotVitals: {},
     lastStapleRestockAt: now,
@@ -1069,6 +1127,7 @@ export class HangoutRoom extends DurableObject<Env> {
   private fireflyCooldown = new Map<string, number>();
   private hideSeek: HideSeekState | null = null;
   private gartic: GarticRuntime | null = null;
+  private wordChain: WordChainRuntime | null = null;
   private activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>> = {};
 
   private getRaceLeaderboards(w: WorkerWorldState): Record<RaceTrackId, RaceLeaderboardEntry[]> {
@@ -1078,8 +1137,116 @@ export class HangoutRoom extends DurableObject<Env> {
     return w.raceLeaderboards;
   }
 
+  private getWordChainRecords(w: WorkerWorldState): WordChainRecordEntry[] {
+    if (!Array.isArray(w.wordChainRecords)) w.wordChainRecords = [];
+    return w.wordChainRecords;
+  }
+
+  private recordWordChainStreak(w: WorkerWorldState, entry: WordChainRecordEntry): boolean {
+    if (entry.streak < 3) return false;
+    const cur = this.getWordChainRecords(w);
+    const merged = [...cur, entry]
+      .sort((a, b) => b.streak - a.streak || a.recordedAt - b.recordedAt)
+      .slice(0, 5);
+    const madeTop = merged.includes(entry);
+    w.wordChainRecords = merged;
+    return madeTop;
+  }
+
+  private findNextAliveWcIdx(wc: WordChainRuntime, fromIdx: number): number {
+    const n = wc.players.length;
+    for (let step = 1; step <= n; step++) {
+      const idx = (fromIdx + step) % n;
+      if (!wc.players[idx].eliminated) return idx;
+    }
+    return fromIdx;
+  }
+
+  private finishWordChainWorker(
+    w: WorkerWorldState,
+    winner: WordChainPlayerState | null,
+    now: number
+  ): { notice: string; econChanged: boolean } {
+    const wc = this.wordChain!;
+    wc.active = false;
+    let econChanged = false;
+
+    if (wc.isSolo) {
+      const soloP = wc.players[0];
+      const streak = wc.totalChain;
+      wc.winnerNickname = streak >= 5 ? soloP.nickname : null;
+      const entry = this.findSocketByPlayerId(soloP.playerId);
+      if (entry?.att.player) {
+        const expAmt = streak >= 15 ? 40 : streak >= 5 ? 20 : 5;
+        const coinAmt = streak >= 15 ? 35 : streak >= 5 ? 15 : 0;
+        if (coinAmt > 0) {
+          const nextCoins = this.ensureCoins(w, entry.att.player.avatar.slot) + coinAmt;
+          this.getEconomy(w).coins[entry.att.player.avatar.slot] = nextCoins;
+          entry.att.player.coins = nextCoins;
+          this.setAttachment(entry.ws, entry.att);
+          econChanged = true;
+        }
+        this.awardExp(w, entry.ws, entry.att, expAmt);
+      }
+      const madeTop = this.recordWordChainStreak(w, {
+        nickname: soloP.nickname,
+        slot: soloP.slot,
+        streak,
+        mode: wc.mode,
+        recordedAt: now,
+      });
+      const summary = madeTop
+        ? `🏆 REKOR BARU! ${soloP.nickname} bertahan ${streak} kata di Sambung Kata Bom!`
+        : `💥 Latihan Sambung Kata ${soloP.nickname} selesai (${streak} kata)!`;
+      wc.lastEvent = { kind: 'win', text: summary, playerId: soloP.playerId, timestamp: now };
+      return { notice: summary, econChanged };
+    }
+
+    wc.winnerNickname = winner?.nickname ?? null;
+    if (winner) {
+      const winEntry = this.findSocketByPlayerId(winner.playerId);
+      if (winEntry?.att.player) {
+        const nextCoins = this.ensureCoins(w, winEntry.att.player.avatar.slot) + 45;
+        this.getEconomy(w).coins[winEntry.att.player.avatar.slot] = nextCoins;
+        winEntry.att.player.coins = nextCoins;
+        this.setAttachment(winEntry.ws, winEntry.att);
+        this.awardExp(w, winEntry.ws, winEntry.att, 50);
+        econChanged = true;
+      }
+    }
+    for (const wp of wc.players) {
+      if (winner && wp.playerId === winner.playerId) continue;
+      if (wp.wordsCount < 2) continue;
+      const entry = this.findSocketByPlayerId(wp.playerId);
+      if (!entry?.att.player) continue;
+      const nextCoins = this.ensureCoins(w, entry.att.player.avatar.slot) + 15;
+      this.getEconomy(w).coins[entry.att.player.avatar.slot] = nextCoins;
+      entry.att.player.coins = nextCoins;
+      this.setAttachment(entry.ws, entry.att);
+      this.awardExp(w, entry.ws, entry.att, 15);
+      econChanged = true;
+    }
+
+    const best = [...wc.players].sort((a, b) => b.wordsCount - a.wordsCount)[0];
+    if (best && best.wordsCount >= 3) {
+      this.recordWordChainStreak(w, {
+        nickname: best.nickname,
+        slot: best.slot,
+        streak: best.wordsCount,
+        mode: wc.mode,
+        recordedAt: now,
+      });
+    }
+    const summary = winner
+      ? `🏆 ${winner.nickname} MENANG Sambung Kata Bom (${wc.totalChain} rantai kata)! (+50 EXP, +45 🪙)`
+      : `💥 Ronde Sambung Kata Bom berakhir (${wc.totalChain} kata)!`;
+    wc.lastEvent = { kind: 'win', text: summary, playerId: winner?.playerId, timestamp: now };
+    return { notice: summary, econChanged };
+  }
+
   private getPublicMinigames(w: WorkerWorldState): MinigameWorldState {
     const lb = this.getRaceLeaderboards(w);
+    const wcRecs = this.getWordChainRecords(w);
     const garticPub: GarticState | null = this.gartic
       ? {
           active: this.gartic.active,
@@ -1095,6 +1262,26 @@ export class HangoutRoom extends DurableObject<Env> {
           feed: this.gartic.feed.map((f) => ({ ...f })),
         }
       : null;
+    const wcPub: WordChainState | null = this.wordChain
+      ? {
+          active: this.wordChain.active,
+          roundId: this.wordChain.roundId,
+          mode: this.wordChain.mode,
+          isSolo: this.wordChain.isSolo,
+          startedByPlayerId: this.wordChain.startedByPlayerId,
+          startedByNickname: this.wordChain.startedByNickname,
+          players: this.wordChain.players.map((p) => ({ ...p })),
+          currentTurnIndex: this.wordChain.currentTurnIndex,
+          currentWord: this.wordChain.currentWord,
+          currentPrompt: this.wordChain.currentPrompt,
+          turnDurationMs: this.wordChain.turnDurationMs,
+          turnEndsAt: this.wordChain.turnEndsAt,
+          totalChain: this.wordChain.totalChain,
+          history: this.wordChain.history.map((h) => ({ ...h })),
+          lastEvent: this.wordChain.lastEvent ? { ...this.wordChain.lastEvent } : undefined,
+          winnerNickname: this.wordChain.winnerNickname ?? null,
+        }
+      : null;
     const activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>> = {};
     for (const tk of ['street', 'beach'] as RaceTrackId[]) {
       const r = this.activeRaces[tk];
@@ -1103,8 +1290,10 @@ export class HangoutRoom extends DurableObject<Env> {
     return {
       hideSeek: this.hideSeek ? { ...this.hideSeek, hiderIds: [...this.hideSeek.hiderIds], foundIds: [...this.hideSeek.foundIds] } : null,
       gartic: garticPub,
+      wordChain: wcPub,
       activeRaces,
       raceLeaderboards: { street: lb.street.map((e) => ({ ...e })), beach: lb.beach.map((e) => ({ ...e })) },
+      wordChainRecords: wcRecs.map((e) => ({ ...e })),
     };
   }
 
@@ -1171,6 +1360,45 @@ export class HangoutRoom extends DurableObject<Env> {
       }
     }
 
+    if (this.wordChain?.active && now >= this.wordChain.turnEndsAt) {
+      const wc = this.wordChain;
+      const victim = wc.players[wc.currentTurnIndex];
+      if (!victim) {
+        wc.active = false;
+        dirty = true;
+      } else {
+        victim.lives = Math.max(0, victim.lives - 1);
+        if (victim.lives === 0) victim.eliminated = true;
+        const alive = wc.players.filter((p) => !p.eliminated);
+        if ((wc.isSolo && victim.eliminated) || (!wc.isSolo && alive.length <= 1)) {
+          const fin = this.finishWordChainWorker(w, alive[0] ?? null, now);
+          notice = notice ?? fin.notice;
+          if (fin.econChanged) econChanged = true;
+        } else {
+          const fresh = pickStarterForMode(wc.mode);
+          if (wc.mode === 'last_letter') {
+            const unused = WORD_CHAIN_STARTERS.find((sw) => !wc.usedWords.has(sw)) ?? fresh.word;
+            wc.currentWord = unused;
+            wc.usedWords.add(unused);
+            wc.currentPrompt = unused.slice(-1);
+          } else {
+            wc.currentWord = '';
+            wc.currentPrompt = fresh.prompt;
+          }
+          if (!wc.isSolo) {
+            wc.currentTurnIndex = this.findNextAliveWcIdx(wc, wc.currentTurnIndex);
+          }
+          wc.turnEndsAt = now + wc.turnDurationMs;
+          const boomMsg = victim.eliminated
+            ? `💥 BOOM! ${victim.nickname} GUGUR! Giliran ${wc.players[wc.currentTurnIndex].nickname}!`
+            : `💥 BOOM! ${victim.nickname} kehilangan 1 nyawa (sisa ${victim.lives} ❤️)!`;
+          wc.lastEvent = { kind: 'boom', text: boomMsg, playerId: victim.playerId, timestamp: now };
+          notice = notice ?? boomMsg;
+        }
+        dirty = true;
+      }
+    }
+
     if (dirty) {
       this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w), notice });
       if (econChanged) this.broadcast('economy:updated', { economy: this.getEconomy(w) });
@@ -1203,6 +1431,7 @@ export class HangoutRoom extends DurableObject<Env> {
             nature?: NatureWorldState;
             special?: SpecialZonesState;
             raceLeaderboards?: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+            wordChainRecords?: WordChainRecordEntry[];
             gameDay?: number;
             gameMinutes?: number;
             lastClockAt?: number;
@@ -1321,6 +1550,8 @@ export class HangoutRoom extends DurableObject<Env> {
         street: Array.isArray(srcLb?.street) ? srcLb.street.slice(0, 5) : [],
         beach: Array.isArray(srcLb?.beach) ? srcLb.beach.slice(0, 5) : [],
       };
+      const srcWcRecs = worldPack?.wordChainRecords ?? legacy?.wordChainRecords;
+      const mergedWcRecs: WordChainRecordEntry[] = Array.isArray(srcWcRecs) ? srcWcRecs.slice(0, 5) : [];
 
       const srcProg = progPack?.progress ?? legacy?.progress;
       const srcInv = progPack?.inventories ?? legacy?.inventories;
@@ -1340,6 +1571,7 @@ export class HangoutRoom extends DurableObject<Env> {
         nature: mergedNat,
         special: mergedSp,
         raceLeaderboards: mergedLb,
+        wordChainRecords: mergedWcRecs,
         userProfiles: srcProfiles && typeof srcProfiles === 'object' ? { ...srcProfiles } : {},
         slotVitals: srcVitals && typeof srcVitals === 'object' ? { ...srcVitals } : {},
         inventories: srcInv && typeof srcInv === 'object' ? { ...srcInv } : {},
@@ -1456,6 +1688,7 @@ export class HangoutRoom extends DurableObject<Env> {
         nature: this.getNature(w),
         special: this.getSpecial(w),
         raceLeaderboards: this.getRaceLeaderboards(w),
+        wordChainRecords: this.getWordChainRecords(w),
         gameDay: w.gameDay,
         gameMinutes: w.gameMinutes,
         lastClockAt: w.lastClockAt,
@@ -1609,13 +1842,14 @@ export class HangoutRoom extends DurableObject<Env> {
   private async scheduleNextAlarm(w: WorkerWorldState): Promise<void> {
     if (this.getActivePlayers().length === 0) return;
     const now = Date.now();
-    const fastTick = Boolean(this.hideSeek?.active || this.gartic?.active);
+    const fastTick = Boolean(this.hideSeek?.active || this.gartic?.active || this.wordChain?.active);
     let target = now + (fastTick ? 1000 : 4500);
     if (w.sleepCountdownEndsAt) target = Math.min(target, w.sleepCountdownEndsAt);
     if (this.hideSeek?.active) {
       target = Math.min(target, this.hideSeek.phase === 'hiding' ? this.hideSeek.hideEndsAt : this.hideSeek.endsAt);
     }
     if (this.gartic?.active) target = Math.min(target, this.gartic.endsAt);
+    if (this.wordChain?.active) target = Math.min(target, this.wordChain.turnEndsAt);
     await this.ctx.storage.setAlarm(Math.max(now + 250, target));
   }
 
@@ -1879,6 +2113,24 @@ export class HangoutRoom extends DurableObject<Env> {
       this.gartic.lastRevealedWord = rev;
       mgDirty = true;
       mgNotice = mgNotice ?? `🎨 Penggambar keluar! Jawaban ronde tadi: ${rev.toUpperCase()}.`;
+    }
+    if (this.wordChain?.active) {
+      const wc = this.wordChain;
+      const pIdx = wc.players.findIndex((p) => p.playerId === leftId);
+      if (pIdx !== -1 && !wc.players[pIdx].eliminated) {
+        wc.players[pIdx].eliminated = true;
+        wc.players[pIdx].lives = 0;
+        mgDirty = true;
+        const alive = wc.players.filter((p) => !p.eliminated);
+        if (wc.isSolo || alive.length <= 1) {
+          const fin = this.finishWordChainWorker(w, alive[0] ?? null, Date.now());
+          mgNotice = mgNotice ?? fin.notice;
+          if (fin.econChanged) this.broadcast('economy:updated', { economy: this.getEconomy(w) }, targetWs);
+        } else if (wc.currentTurnIndex === pIdx) {
+          wc.currentTurnIndex = this.findNextAliveWcIdx(wc, pIdx);
+          wc.turnEndsAt = Date.now() + wc.turnDurationMs;
+        }
+      }
     }
     for (const tk of ['street', 'beach'] as RaceTrackId[]) {
       const r = this.activeRaces[tk];
@@ -4526,6 +4778,124 @@ export class HangoutRoom extends DurableObject<Env> {
       this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w) });
       return;
     }
+
+    // === MINI-GAME 5: 💣 SAMBUNG KATA BOM (WORD CHAIN BOMB) ===
+    if (type === 'wordchain:start') {
+      const mode: WordChainMode = payload.mode === 'syllable' ? 'syllable' : 'last_letter';
+      const isSolo = Boolean(payload.solo);
+      if (this.wordChain?.active) {
+        this.sendTo(ws, 'inventory:full', { message: 'Ronde Sambung Kata Bom sedang berlangsung!' });
+        return;
+      }
+      const allOnline = this.getActivePlayers();
+      if (!isSolo && allOnline.length < 2) {
+        this.sendTo(ws, 'inventory:full', { message: 'Butuh minimal 2 pemain online untuk Multiplayer! Coba mode Latihan Solo.' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const participants = isSolo ? [player] : [...allOnline].sort(() => Math.random() - 0.5);
+      const wcPlayers: WordChainPlayerState[] = participants.map((p) => ({
+        playerId: p.id,
+        nickname: p.nickname,
+        slot: p.avatar.slot,
+        lives: 3,
+        wordsCount: 0,
+        eliminated: false,
+      }));
+      const init = pickStarterForMode(mode);
+      const usedWords = new Set<string>();
+      if (init.word) usedWords.add(init.word);
+      const now = Date.now();
+      const turnDurationMs = 12_000;
+      const startMsg = isSolo
+        ? `💣 Latihan Sambung Kata Bom dimulai oleh ${player.nickname}!`
+        : `💣 SAMBUNG KATA BOM dimulai (${wcPlayers.length} pemain)! Giliran ${wcPlayers[0].nickname}!`;
+
+      this.wordChain = {
+        active: true,
+        roundId: `wc_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        mode,
+        isSolo,
+        startedByPlayerId: player.id,
+        startedByNickname: player.nickname,
+        players: wcPlayers,
+        currentTurnIndex: 0,
+        currentWord: init.word,
+        currentPrompt: init.prompt,
+        turnDurationMs,
+        turnEndsAt: now + turnDurationMs,
+        totalChain: 0,
+        history: init.word
+          ? [{ word: init.word, nickname: 'Mulai', prompt: init.prompt, timestamp: now, isDict: true }]
+          : [],
+        lastEvent: { kind: 'start', text: startMsg, playerId: wcPlayers[0].playerId, timestamp: now },
+        winnerNickname: null,
+        usedWords,
+      };
+      this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w), notice: startMsg });
+      await this.scheduleNextAlarm(w);
+      return;
+    }
+
+    if (type === 'wordchain:submit') {
+      const rawWord = typeof payload.word === 'string' ? payload.word : '';
+      const wc = this.wordChain;
+      if (!wc?.active) return;
+      const activeP = wc.players[wc.currentTurnIndex];
+      if (!activeP || activeP.playerId !== player.id || activeP.eliminated) {
+        this.sendTo(ws, 'wordchain:rejected', { reason: 'Belum giliranmu!' });
+        return;
+      }
+      const val = validateWordChainSubmission(rawWord, wc.mode, wc.currentPrompt, wc.usedWords);
+      if (!val.ok) {
+        this.sendTo(ws, 'wordchain:rejected', { reason: val.reason });
+        return;
+      }
+      const w = await this.ensureWorld();
+      const now = Date.now();
+      wc.usedWords.add(val.word);
+      activeP.wordsCount += 1;
+      wc.totalChain += 1;
+      wc.currentWord = val.word;
+      wc.currentPrompt = val.nextPrompt;
+      wc.turnDurationMs = Math.max(5000, 12_000 - Math.floor(wc.totalChain / 3) * 1000);
+      wc.history.push({
+        word: val.word,
+        nickname: player.nickname,
+        prompt: val.nextPrompt,
+        timestamp: now,
+        isDict: val.isDict,
+      });
+      if (wc.history.length > 14) wc.history.splice(0, wc.history.length - 14);
+      if (!wc.isSolo) {
+        wc.currentTurnIndex = this.findNextAliveWcIdx(wc, wc.currentTurnIndex);
+      }
+      wc.turnEndsAt = now + wc.turnDurationMs;
+      wc.lastEvent = {
+        kind: 'accept',
+        text: `✅ ${player.nickname}: ${val.word.toUpperCase()}!`,
+        playerId: player.id,
+        timestamp: now,
+      };
+      this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w) });
+      await this.scheduleNextAlarm(w);
+      return;
+    }
+
+    if (type === 'wordchain:stop') {
+      const wc = this.wordChain;
+      if (!wc?.active) return;
+      if (wc.startedByPlayerId !== player.id && !this.isPlayerAdmin(player)) {
+        this.sendTo(ws, 'admin:error', { message: 'Hanya pemulai game atau Admin [ILKOM 1] yang dapat menghentikan Sambung Kata Bom.' });
+        return;
+      }
+      const w = await this.ensureWorld();
+      wc.active = false;
+      const stopMsg = `⏹️ Sambung Kata Bom dihentikan oleh ${player.nickname}.`;
+      wc.lastEvent = { kind: 'boom', text: stopMsg, timestamp: Date.now() };
+      this.broadcast('minigames:updated', { minigames: this.getPublicMinigames(w), notice: stopMsg });
+      return;
+    }
   }
 
   private async handleDisconnect(ws: WebSocket): Promise<void> {
@@ -4575,6 +4945,24 @@ export class HangoutRoom extends DurableObject<Env> {
       this.gartic.lastRevealedWord = rev;
       mgDirty = true;
       mgNotice = mgNotice ?? `🎨 Penggambar keluar! Jawaban ronde tadi: ${rev.toUpperCase()}.`;
+    }
+    if (this.wordChain?.active) {
+      const wc = this.wordChain;
+      const pIdx = wc.players.findIndex((p) => p.playerId === leftId);
+      if (pIdx !== -1 && !wc.players[pIdx].eliminated) {
+        wc.players[pIdx].eliminated = true;
+        wc.players[pIdx].lives = 0;
+        mgDirty = true;
+        const alive = wc.players.filter((p) => !p.eliminated);
+        if (wc.isSolo || alive.length <= 1) {
+          const fin = this.finishWordChainWorker(w, alive[0] ?? null, Date.now());
+          mgNotice = mgNotice ?? fin.notice;
+          if (fin.econChanged) this.broadcast('economy:updated', { economy: this.getEconomy(w) }, ws);
+        } else if (wc.currentTurnIndex === pIdx) {
+          wc.currentTurnIndex = this.findNextAliveWcIdx(wc, pIdx);
+          wc.turnEndsAt = Date.now() + wc.turnDurationMs;
+        }
+      }
     }
     for (const tk of ['street', 'beach'] as RaceTrackId[]) {
       const r = this.activeRaces[tk];

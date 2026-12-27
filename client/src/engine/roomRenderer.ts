@@ -1698,22 +1698,52 @@ function buildLayer3StandingObjects(
         shadowAlpha: 0.24,
       });
       if (id === 'coffee_1') {
+        // Cangkir kopi + Permainan Bom Sambung Kata (💣🔤) di atas Meja Kopi 1!
         drawIsoPrism(ctx, {
-          baseGrid: makeGridOctagon(cx + 0.5, 15.72, 0.16),
+          baseGrid: makeGridOctagon(cx + 0.42, 15.72, 0.15),
           gz: 8,
           dh: 3,
           topColor: '#5c3520',
           leftColor: '#f8fafc',
           rightColor: '#cbd5e1',
         });
-        drawIsoPrism(ctx, {
-          baseGrid: makeGridOctagon(cx + 1.2, 15.78, 0.24),
+        // Tumpukan kartu huruf kuning-putih
+        drawIsoBox(ctx, {
+          gx: cx + 1.18,
+          gy: 15.58,
           gz: 8,
-          dh: 2,
-          topColor: '#fbbf24',
-          leftColor: '#e2e8f0',
+          dw: 0.38,
+          dd: 0.34,
+          dh: 2.5,
+          topColor: '#fef08a',
+          leftColor: '#f8fafc',
           rightColor: '#cbd5e1',
+          shadowAlpha: 0,
         });
+        // Bom pixel hitam + kilau + sumbu api berkedip!
+        const bp = gridToIso(cx + 0.92, 15.78, 12);
+        const bx = Math.round(bp.x);
+        const by = Math.round(bp.y);
+        ctx.fillStyle = ISO_OUTLINE;
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#27273a';
+        ctx.beginPath();
+        ctx.arc(bx, by, 4.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(bx - 2, by - 2, 2, 2); // kilau bom
+        // Leher sumbu & percikan api
+        ctx.fillStyle = '#9ca3af';
+        ctx.fillRect(bx - 1, by - 6, 3, 2);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(bx + 1, by - 8, 2, 2);
+        const sparkOn = Math.floor(nowMs / 180) % 2 === 0;
+        ctx.fillStyle = sparkOn ? '#fde047' : '#ef4444';
+        ctx.fillRect(bx + 2, by - 10, 3, 3);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bx + 3, by - 9, 1, 1);
       } else {
         // Spin the Wheel di atas Meja Kopi 2!
         const wheelState = social?.wheel;

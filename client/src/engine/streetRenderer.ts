@@ -633,7 +633,7 @@ export function renderStreetWorldFrame(
     },
   });
 
-  // 2 Meja Nongkrong Kafe
+  // 2 Meja Nongkrong Kafe (Meja 2 di kanan punya Permainan 💣 Sambung Kata Bom!)
   for (const [mx, my] of [
     [7.2, 9.2],
     [10.8, 9.2],
@@ -643,14 +643,36 @@ export function renderStreetWorldFrame(
       tieBreak: 3,
       draw: () => {
         drawBox(ctx, mx, my, 1.35, 0.95, 0, 10, '#f8fafc', '#cbd5e1', '#94a3b8');
-        drawIsoPrism(ctx, {
-          baseGrid: makeGridOctagon(mx + 0.65, my + 0.45, 0.16),
-          gz: 10,
-          dh: 3,
-          topColor: '#5c3520',
-          leftColor: '#fef3c7',
-          rightColor: '#fde68a',
-        });
+        if (mx > 10) {
+          // Kartu huruf + Bom Kata pixel di atas Meja Kafe 2
+          drawBox(ctx, mx + 0.82, my + 0.34, 0.36, 0.32, 10, 2.5, '#fef08a', '#f8fafc', '#cbd5e1', 0);
+          const bp = gridToIso(mx + 0.54, my + 0.5, 14);
+          const bx = Math.round(bp.x);
+          const by = Math.round(bp.y);
+          ctx.fillStyle = ISO_OUTLINE;
+          ctx.beginPath();
+          ctx.arc(bx, by, 4.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#27273a';
+          ctx.beginPath();
+          ctx.arc(bx, by, 3.7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(bx - 2, by - 2, 2, 1);
+          ctx.fillStyle = '#d97706';
+          ctx.fillRect(bx + 1, by - 7, 2, 2);
+          ctx.fillStyle = Math.floor(nowMs / 180) % 2 === 0 ? '#fde047' : '#ef4444';
+          ctx.fillRect(bx + 2, by - 9, 3, 3);
+        } else {
+          drawIsoPrism(ctx, {
+            baseGrid: makeGridOctagon(mx + 0.65, my + 0.45, 0.16),
+            gz: 10,
+            dh: 3,
+            topColor: '#5c3520',
+            leftColor: '#fef3c7',
+            rightColor: '#fde68a',
+          });
+        }
       },
     });
   }

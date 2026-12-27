@@ -335,6 +335,8 @@ export type ContextActionTarget =
   | { kind: 'hide_seek_catch'; id: string; nickname: string; label: string; icon: string; color: string }
   | { kind: 'race_board_street'; id: 'race_board_street'; label: string; icon: string; color: string }
   | { kind: 'race_board_beach'; id: 'race_board_beach'; label: string; icon: string; color: string }
+  | { kind: 'word_chain_lounge'; id: 'word_chain_lounge'; label: string; icon: string; color: string }
+  | { kind: 'word_chain_cafe'; id: 'word_chain_cafe'; label: string; icon: string; color: string }
   | { kind: 'player'; id: string; nickname: string; label: string; icon: string; color: string };
 
 interface HangoutCanvasProps {
@@ -456,6 +458,7 @@ interface HangoutCanvasProps {
   onOpenHideSeek: () => void;
   onCatchHideSeek: (targetPlayerId: string) => void;
   onOpenRace: (trackId: RaceTrackId) => void;
+  onOpenWordChain: () => void;
   onPlayBandNote: (instrument: BandInstrumentId, noteIndex: number) => void;
   onCheckpointReached: (nextIdx: number) => void;
   onRaceFinished: (trackId: RaceTrackId, raceId: string, timeMs: number) => void;
@@ -511,7 +514,9 @@ interface WalkPlan {
     | 'cave_exit'
     | 'hide_seek_bell'
     | 'race_board_street'
-    | 'race_board_beach';
+    | 'race_board_beach'
+    | 'word_chain_lounge'
+    | 'word_chain_cafe';
   arrivalAquariumSlot?: SlotId;
   arrivalBeachPierFish?: boolean;
   arrivalBeachBoat?: boolean;
@@ -694,6 +699,7 @@ export function HangoutCanvas({
   onOpenHideSeek,
   onCatchHideSeek,
   onOpenRace,
+  onOpenWordChain,
   onPlayBandNote,
   onCheckpointReached,
   onRaceFinished,
@@ -845,6 +851,7 @@ export function HangoutCanvas({
   const onOpenHideSeekRef = useRef(onOpenHideSeek);
   const onCatchHideSeekRef = useRef(onCatchHideSeek);
   const onOpenRaceRef = useRef(onOpenRace);
+  const onOpenWordChainRef = useRef(onOpenWordChain);
   const onPlayBandNoteRef = useRef(onPlayBandNote);
   const onCheckpointReachedRef = useRef(onCheckpointReached);
   const onRaceFinishedRef = useRef(onRaceFinished);
@@ -900,6 +907,7 @@ export function HangoutCanvas({
   onOpenHideSeekRef.current = onOpenHideSeek;
   onCatchHideSeekRef.current = onCatchHideSeek;
   onOpenRaceRef.current = onOpenRace;
+  onOpenWordChainRef.current = onOpenWordChain;
   onPlayBandNoteRef.current = onPlayBandNote;
   onCheckpointReachedRef.current = onCheckpointReached;
   onRaceFinishedRef.current = onRaceFinished;
@@ -2158,7 +2166,9 @@ export function HangoutCanvas({
         target.kind === 'cave_exit' ||
         target.kind === 'hide_seek_bell' ||
         target.kind === 'race_board_street' ||
-        target.kind === 'race_board_beach') &&
+        target.kind === 'race_board_beach' ||
+        target.kind === 'word_chain_lounge' ||
+        target.kind === 'word_chain_cafe') &&
       self
     ) {
       const triggerArrival = (kind: typeof target.kind) => {
@@ -2200,6 +2210,7 @@ export function HangoutCanvas({
         else if (kind === 'hide_seek_bell') onOpenHideSeekRef.current();
         else if (kind === 'race_board_street') onOpenRaceRef.current('street');
         else if (kind === 'race_board_beach') onOpenRaceRef.current('beach');
+        else if (kind === 'word_chain_lounge' || kind === 'word_chain_cafe') onOpenWordChainRef.current();
       };
       const metaMap = {
         rooftop_lift: APARTMENT_PORTALS.rooftopLift,
@@ -2233,6 +2244,8 @@ export function HangoutCanvas({
         hide_seek_bell: LOUNGE_SOCIAL_PROPS.hideSeekBell,
         race_board_street: STREET_PROPS.raceStartBoard,
         race_board_beach: BEACH_PROPS.raceStartBoard,
+        word_chain_lounge: LOUNGE_SOCIAL_PROPS.wordChainTable,
+        word_chain_cafe: STREET_PROPS.wordChainTable,
       };
       const meta = metaMap[target.kind];
       const sp = meta.interactSpot;
@@ -3072,6 +3085,7 @@ export function HangoutCanvas({
                   else if (spKind === 'hide_seek_bell') onOpenHideSeekRef.current();
                   else if (spKind === 'race_board_street') onOpenRaceRef.current('street');
                   else if (spKind === 'race_board_beach') onOpenRaceRef.current('beach');
+                  else if (spKind === 'word_chain_lounge' || spKind === 'word_chain_cafe') onOpenWordChainRef.current();
                 } else if (plan.arrivalBeachPierFish || plan.arrivalCavePoolFish) {
                   startOrReelFishingNow(selfPlayer);
                 } else if (plan.arrivalCarousel) {
@@ -3750,6 +3764,19 @@ export function HangoutCanvas({
                 icon: '🏁',
                 color: '#facc15',
               };
+            } else if (
+              Math.hypot(
+                selfPlayer.renderGx - STREET_PROPS.wordChainTable.interactSpot.gx,
+                selfPlayer.renderGy - STREET_PROPS.wordChainTable.interactSpot.gy
+              ) <= STREET_PROPS.wordChainTable.interactRadius
+            ) {
+              nextContext = {
+                kind: 'word_chain_cafe',
+                id: 'word_chain_cafe',
+                label: 'Sambung Kata Bom 💣',
+                icon: '💣',
+                color: '#f97316',
+              };
             } else {
               let nearFriend: RenderablePlayer | null = null;
               let nearFriendDist = 2.6;
@@ -4417,6 +4444,19 @@ export function HangoutCanvas({
                   };
                 } else if (
                   Math.hypot(
+                    selfPlayer.renderGx - LOUNGE_SOCIAL_PROPS.wordChainTable.interactSpot.gx,
+                    selfPlayer.renderGy - LOUNGE_SOCIAL_PROPS.wordChainTable.interactSpot.gy
+                  ) <= LOUNGE_SOCIAL_PROPS.wordChainTable.interactRadius
+                ) {
+                  nextContext = {
+                    kind: 'word_chain_lounge',
+                    id: 'word_chain_lounge',
+                    label: 'Sambung Kata Bom 💣',
+                    icon: '💣',
+                    color: '#f97316',
+                  };
+                } else if (
+                  Math.hypot(
                     selfPlayer.renderGx - LOUNGE_SOCIAL_PROPS.wheel.interactSpot.gx,
                     selfPlayer.renderGy - LOUNGE_SOCIAL_PROPS.wheel.interactSpot.gy
                   ) <= LOUNGE_SOCIAL_PROPS.wheel.interactRadius
@@ -5072,6 +5112,10 @@ export function HangoutCanvas({
         highlightBox = { box: STREET_PROPS.raceStartBoard.footprint, color: '#facc15' };
       } else if (promptTarget?.kind === 'race_board_beach') {
         highlightBox = { box: BEACH_PROPS.raceStartBoard.footprint, color: '#facc15' };
+      } else if (promptTarget?.kind === 'word_chain_lounge') {
+        highlightBox = { box: LOUNGE_SOCIAL_PROPS.wordChainTable.footprint, color: '#f97316' };
+      } else if (promptTarget?.kind === 'word_chain_cafe') {
+        highlightBox = { box: STREET_PROPS.wordChainTable.footprint, color: '#f97316' };
       }
 
       // 4. Render World
@@ -5580,6 +5624,12 @@ export function HangoutCanvas({
         } else if (promptTarget.kind === 'race_board_beach') {
           const ap = BEACH_PROPS.raceStartBoard.promptAnchor;
           anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'word_chain_lounge') {
+          const ap = LOUNGE_SOCIAL_PROPS.wordChainTable.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
+        } else if (promptTarget.kind === 'word_chain_cafe') {
+          const ap = STREET_PROPS.wordChainTable.promptAnchor;
+          anchor = gridToIso(ap.gx, ap.gy, ap.gz);
         } else if (promptTarget.kind === 'hide_seek_catch') {
           const targetP = map.get(promptTarget.id);
           if (targetP) anchor = gridToIso(targetP.renderGx, targetP.renderGy, 42);
@@ -5738,6 +5788,15 @@ export function HangoutCanvas({
           label: 'Mulai Balap Skuter 🏁',
           icon: '🏁',
           color: '#facc15',
+        };
+      }
+      if (inBox(STREET_PROPS.wordChainTable.footprint, 0.25)) {
+        return {
+          kind: 'word_chain_cafe',
+          id: 'word_chain_cafe',
+          label: 'Sambung Kata Bom 💣',
+          icon: '💣',
+          color: '#f97316',
         };
       }
       return null;
@@ -5950,6 +6009,10 @@ export function HangoutCanvas({
     const madMid = gridToIso(28.95, 10.3, 15);
     if (Math.hypot(wx - madMid.x, wy - madMid.y) <= 22 || inBox(LOUNGE_SOCIAL_PROPS.mading.footprint, 0.25)) {
       return { kind: 'mading', id: 'mading', label: 'Papan Mading', icon: '📌', color: '#fde047' };
+    }
+    const wcMid = gridToIso(20.1, 15.75, 14);
+    if (Math.hypot(wx - wcMid.x, wy - wcMid.y) <= 18 || inBox(LOUNGE_SOCIAL_PROPS.wordChainTable.footprint, 0.16)) {
+      return { kind: 'word_chain_lounge', id: 'word_chain_lounge', label: 'Sambung Kata Bom 💣', icon: '💣', color: '#f97316' };
     }
     const whMid = gridToIso(22.9, 15.75, 15);
     if (Math.hypot(wx - whMid.x, wy - whMid.y) <= 18 || inBox(LOUNGE_SOCIAL_PROPS.wheel.footprint, 0.16)) {

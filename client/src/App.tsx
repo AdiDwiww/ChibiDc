@@ -19,7 +19,7 @@ import {
 } from './components/HangoutCanvas';
 import { HudOverlay, type LocalRaceHudState } from './components/HudOverlay';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
-import { HideSeekModal, RaceModal } from './components/MinigameModals';
+import { HideSeekModal, RaceModal, WordChainModal } from './components/MinigameModals';
 import type { JoystickVector } from './components/MobileTouchControls';
 import { ModalShell } from './components/ModalShell';
 import {
@@ -180,6 +180,7 @@ import type {
   TimeOverrideMode,
   TouchControlsMode,
   WeatherMode,
+  WordChainMode,
   WorldZoneId,
 } from './types';
 
@@ -290,10 +291,16 @@ export default function App() {
   const [minigames, setMinigames] = useState<MinigameWorldState>({
     hideSeek: null,
     gartic: null,
+    wordChain: null,
     activeRaces: {},
     raceLeaderboards: { street: [], beach: [] },
+    wordChainRecords: [],
   });
   const [garticSecretWord, setGarticSecretWord] = useState<GarticSecretWordEvent | null>(null);
+  const [wordChainReject, setWordChainReject] = useState<{ reason: string; nonce: number } | null>(
+    null
+  );
+  const lastWordChainEventTsRef = useRef<number>(0);
   const [activeRaceModalTrack, setActiveRaceModalTrack] = useState<RaceTrackId>('street');
   const [localRaceHud, setLocalRaceHud] = useState<LocalRaceHudState | null>(null);
   const [lastMusicNoteEvent, setLastMusicNoteEvent] = useState<
@@ -1164,6 +1171,20 @@ export default function App() {
       if (!data?.minigames) return;
       setMinigames(data.minigames);
 
+      const wcEv = data.minigames.wordChain?.lastEvent;
+      if (wcEv && wcEv.timestamp > lastWordChainEventTsRef.current) {
+        lastWordChainEventTsRef.current = wcEv.timestamp;
+        if (wcEv.kind === 'accept') {
+          soundManager.playWordChainAccept(data.minigames.wordChain?.totalChain ?? 1);
+        } else if (wcEv.kind === 'boom') {
+          soundManager.playBombExplode();
+        } else if (wcEv.kind === 'win') {
+          soundManager.playWordChainWin();
+        } else if (wcEv.kind === 'start') {
+          soundManager.playHideSeekBell();
+        }
+      }
+
       const myId = socket.id;
       if (myId) {
         let myActive: { raceId: string; trackId: RaceTrackId; startedAt: number; countdownEndsAt: number } | null = null;
@@ -1196,6 +1217,12 @@ export default function App() {
 
     socket.on('gartic:secret_word', (data: GarticSecretWordEvent) => {
       if (data?.word) setGarticSecretWord(data);
+    });
+
+    socket.on('wordchain:rejected', (data: { reason?: string }) => {
+      if (data?.reason) {
+        setWordChainReject({ reason: data.reason, nonce: Date.now() + Math.random() });
+      }
     });
 
     socket.on('music:note_played', (data: MusicNotePlayedEvent) => {
@@ -1942,6 +1969,23 @@ export default function App() {
     },
     [openOverlay]
   );
+  const handleOpenWordChain = useCallback(() => {
+    setWordChainReject(null);
+    openOverlay('wordChain');
+  }, [openOverlay]);
+  const handleStartWordChain = useCallback((mode: WordChainMode, solo: boolean) => {
+    setWordChainReject(null);
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('wordchain:start', { mode, solo });
+  }, []);
+  const handleSubmitWordChain = useCallback((word: string) => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('wordchain:submit', { word });
+  }, []);
+  const handleStopWordChain = useCallback(() => {
+    if (!socketRef.current?.connected) return;
+    socketRef.current.emit('wordchain:stop', {});
+  }, []);
   const handleStartRace = useCallback((trackId: RaceTrackId, mode: 'solo' | 'multi') => {
     if (!socketRef.current?.connected) return;
     socketRef.current.emit('race:start', { trackId, mode });
@@ -2470,6 +2514,7 @@ export default function App() {
         onOpenHideSeek={handleOpenHideSeek}
         onCatchHideSeek={handleCatchHideSeek}
         onOpenRace={handleOpenRace}
+        onOpenWordChain={handleOpenWordChain}
         onPlayBandNote={handlePlayBandNote}
         onCheckpointReached={handleCheckpointReached}
         onRaceFinished={handleRaceFinished}
@@ -2783,6 +2828,21 @@ export default function App() {
           nearbyRacersCount={nearbyRacersCount}
           onStartRace={handleStartRace}
           onCancelRace={handleCancelRace}
+          onClose={closeOverlay}
+        />
+      )}
+
+      {activeOverlay === 'wordChain' && (
+        <WordChainModal
+          wordChain={minigames.wordChain ?? null}
+          records={minigames.wordChainRecords ?? []}
+          selfId={selfId}
+          isAdmin={isAdmin}
+          playersCount={players.length}
+          rejectNotice={wordChainReject}
+          onStart={handleStartWordChain}
+          onSubmitWord={handleSubmitWordChain}
+          onStop={handleStopWordChain}
           onClose={closeOverlay}
         />
       )}

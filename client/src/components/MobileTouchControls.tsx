@@ -216,6 +216,9 @@ export function getMobileActionMeta(
   if (prompt.kind === 'race_board_street' || prompt.kind === 'race_board_beach') {
     return { icon: '🏁', label: 'Balap', color: '#facc15' };
   }
+  if (prompt.kind === 'word_chain_lounge' || prompt.kind === 'word_chain_cafe') {
+    return { icon: '💣', label: 'Bom Kata', color: '#f97316' };
+  }
   const short = SHORT_STATION_LABELS[prompt.id];
   return {
     icon: short?.icon ?? prompt.icon,

@@ -79,6 +79,13 @@ export const STREET_PROPS = {
     promptAnchor: { gx: 18.0, gy: 12.25, gz: 34 },
     interactRadius: 2.55,
   },
+  wordChainTable: {
+    // Meja Sambung Kata Bom di atas Meja Kafe 2 (10.8..12.2, 9.2..10.2) Cozy Corner!
+    footprint: { minX: 10.8, maxX: 12.2, minY: 9.2, maxY: 10.2 } as GridBox,
+    interactSpot: { gx: 11.5, gy: 10.8, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 11.5, gy: 9.7, gz: 22 },
+    interactRadius: 2.05,
+  },
   bandStageBounds: { minX: 6.4, maxX: 12.1, minY: 20.5, maxY: 22.3 } as GridBox,
   cafeBounds: { minX: 4.5, maxX: 14.8, minY: 4.5, maxY: 11.8 } as GridBox,
   martBounds: { minX: 21.2, maxX: 31.5, minY: 4.5, maxY: 11.8 } as GridBox,

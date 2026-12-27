@@ -573,6 +573,13 @@ export const LOUNGE_SOCIAL_PROPS = {
     promptAnchor: { gx: 22.9, gy: 15.75, gz: 22 },
     interactRadius: 2.0,
   },
+  wordChainTable: {
+    // Ditaruh tepat di atas Meja Kopi 1 (19.2..21.0, 15.2..16.3) di Ruang Tengah!
+    footprint: { minX: 19.2, maxX: 21.0, minY: 15.2, maxY: 16.3 } as GridBox,
+    interactSpot: { gx: 20.1, gy: 16.85, direction: 'up_right' as Direction },
+    promptAnchor: { gx: 20.1, gy: 15.75, gz: 22 },
+    interactRadius: 2.0,
+  },
   photoFrame: {
     // Bingkai foto Ruang Tengah di dinding kanan antara pintu Geografi & B. Inggris
     footprint: { minX: 34.45, maxX: 34.88, minY: 14.1, maxY: 15.9 } as GridBox,

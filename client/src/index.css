@@ -4369,3 +4369,320 @@ a,
     max-height: 34dvh;
   }
 }
+
+/* =========================================================================
+   MINI-GAME 5: SAMBUNG KATA BOM (WORD CHAIN BOMB)
+   ========================================================================= */
+.hud-banner.wordchain-banner {
+  background: rgba(30, 22, 46, 0.92);
+  border: 1.5px solid #f59e0b;
+  color: #fef3c7;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-banner.wordchain-banner.my-turn {
+  background: rgba(153, 27, 27, 0.94);
+  border-color: #fde047;
+  color: #ffffff;
+  animation: wcPulseGlow 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes wcPulseGlow {
+  from { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.4); }
+  to { box-shadow: 0 0 14px 2px rgba(239, 68, 68, 0.75); }
+}
+
+.wc-active-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wc-bomb-stage {
+  background: linear-gradient(135deg, rgba(35, 24, 58, 0.92), rgba(22, 16, 38, 0.96));
+  border: 2px solid rgba(250, 204, 21, 0.45);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.wc-bomb-stage.urgent {
+  border-color: #ef4444;
+  background: linear-gradient(135deg, rgba(90, 20, 32, 0.92), rgba(38, 14, 28, 0.96));
+}
+
+.wc-bomb-stage.boom-flash {
+  animation: wcShake 0.42s ease-in-out;
+  border-color: #fde047;
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.95), rgba(124, 45, 18, 0.95));
+}
+
+@keyframes wcShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px) rotate(-1deg); }
+  40% { transform: translateX(6px) rotate(1deg); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.wc-bomb-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wc-bomb-icon {
+  font-size: 40px;
+  line-height: 1;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+}
+
+.wc-bomb-icon.shake {
+  animation: wcShake 0.26s linear infinite;
+}
+
+.wc-prompt-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wc-prompt-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.wc-prompt-big {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #fde047;
+  line-height: 1.05;
+  text-shadow: 0 2px 0 #1b1624;
+}
+
+.wc-prev-line {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.wc-prev-word {
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.wc-prev-highlight {
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.18);
+  padding: 0 3px;
+  border-radius: 4px;
+}
+
+.wc-timer-badge {
+  font-size: 18px;
+  font-weight: 900;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 11, 26, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  color: #86efac;
+  min-width: 58px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.wc-timer-badge.urgent {
+  color: #fecaca;
+  border-color: #ef4444;
+  background: rgba(153, 27, 27, 0.78);
+}
+
+.wc-timer-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.wc-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e, #facc15);
+  transition: width 0.1s linear;
+}
+
+.wc-timer-fill.urgent {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
+.wc-event-line {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+  text-align: center;
+}
+
+.wc-event-line.kind-boom {
+  color: #fca5a5;
+}
+
+.wc-event-line.kind-accept {
+  color: #86efac;
+}
+
+.wc-input-form {
+  display: flex;
+  gap: 8px;
+}
+
+.wc-input-form.has-error {
+  animation: wcShake 0.3s ease-in-out;
+}
+
+.wc-word-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.wc-wait-bar {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+.wc-error-banner {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.wc-players-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 7px;
+}
+
+.wc-player-card {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wc-player-card.active-turn {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: #facc15;
+}
+
+.wc-player-card.eliminated {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.wc-player-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.wc-player-name {
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-player-words {
+  font-size: 10.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.wc-hearts {
+  display: flex;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.wc-hearts .heart-off {
+  opacity: 0.35;
+}
+
+.wc-history-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.wc-history-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.wc-history-chips {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.wc-history-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wc-history-chip small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+@media (max-height: 450px) {
+  .wc-bomb-stage {
+    padding: 8px 10px;
+    gap: 5px;
+  }
+  .wc-bomb-icon {
+    font-size: 30px;
+  }
+  .wc-prompt-big {
+    font-size: 22px;
+  }
+}

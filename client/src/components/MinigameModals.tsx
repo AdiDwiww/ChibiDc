@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BAND_INSTRUMENTS, formatRaceTime, RACE_TRACKS } from '../config/minigameConfig';
 import { SLOTS } from '../config/roomLayout';
 import { soundManager } from '../engine/soundManager';
@@ -9,6 +9,9 @@ import type {
   HideSeekState,
   RaceLeaderboardEntry,
   RaceTrackId,
+  WordChainMode,
+  WordChainRecordEntry,
+  WordChainState,
 } from '../types';
 import { ModalShell } from './ModalShell';
 
@@ -410,5 +413,423 @@ export function BandKeyBar({
         ))}
       </div>
     </div>
+  );
+}
+
+// =========================================================================
+// 4. MODAL SAMBUNG KATA BOM (WORD CHAIN BOMB — MULTIPLAYER & LATIHAN SOLO)
+// =========================================================================
+interface WordChainModalProps {
+  wordChain: WordChainState | null;
+  records: WordChainRecordEntry[];
+  selfId: string | null;
+  isAdmin: boolean;
+  playersCount: number;
+  rejectNotice: { reason: string; nonce: number } | null;
+  onStart: (mode: WordChainMode, solo: boolean) => void;
+  onSubmitWord: (word: string) => void;
+  onStop: () => void;
+  onClose: () => void;
+}
+
+export function WordChainModal({
+  wordChain,
+  records,
+  selfId,
+  isAdmin,
+  playersCount,
+  rejectNotice,
+  onStart,
+  onSubmitWord,
+  onStop,
+  onClose,
+}: WordChainModalProps) {
+  const [selectedMode, setSelectedMode] = useState<WordChainMode>('last_letter');
+  const [draft, setDraft] = useState('');
+  const [now, setNow] = useState(() => Date.now());
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [shakeTick, setShakeTick] = useState(0);
+  const [boomFlash, setBoomFlash] = useState(false);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const lastTickSecRef = useRef<number>(-1);
+  const lastEventTsRef = useRef<number>(0);
+
+  const isActive = Boolean(wordChain?.active);
+  const activePlayer =
+    isActive && wordChain ? wordChain.players[wordChain.currentTurnIndex] ?? null : null;
+  const selfEntry = wordChain?.players.find((p) => p.playerId === selfId) ?? null;
+  const isMyTurn = Boolean(isActive && activePlayer && activePlayer.playerId === selfId && !activePlayer.eliminated);
+  const canStop = Boolean(isActive && wordChain && (wordChain.startedByPlayerId === selfId || isAdmin));
+
+  // Timer halus 100ms + SFX detak bom saat countdown berlangsung!
+  useEffect(() => {
+    if (!isActive || !wordChain) {
+      lastTickSecRef.current = -1;
+      return;
+    }
+    const id = window.setInterval(() => {
+      const curNow = Date.now();
+      setNow(curNow);
+      const remSec = Math.ceil(Math.max(0, wordChain.turnEndsAt - curNow) / 1000);
+      if (remSec > 0 && remSec <= 5 && remSec !== lastTickSecRef.current) {
+        lastTickSecRef.current = remSec;
+        soundManager.playBombTick(remSec <= 3);
+      }
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isActive, wordChain?.turnEndsAt, wordChain?.roundId]);
+
+  // Auto-fokus input saat giliranmu tiba
+  useEffect(() => {
+    if (isMyTurn) {
+      setLocalError(null);
+      window.setTimeout(() => inputRef.current?.focus(), 40);
+    }
+  }, [isMyTurn, wordChain?.totalChain, wordChain?.currentPrompt]);
+
+  // Feedback penolakan kata (shake + pesan singkat)
+  useEffect(() => {
+    if (!rejectNotice) return;
+    setLocalError(rejectNotice.reason);
+    setShakeTick((t) => t + 1);
+    soundManager.playWordChainReject();
+  }, [rejectNotice]);
+
+  // Efek flash boom saat terjadi ledakan baru
+  useEffect(() => {
+    const ev = wordChain?.lastEvent;
+    if (!ev || ev.timestamp === lastEventTsRef.current) return;
+    lastEventTsRef.current = ev.timestamp;
+    if (ev.kind === 'boom') {
+      setBoomFlash(true);
+      const t = window.setTimeout(() => setBoomFlash(false), 520);
+      return () => window.clearTimeout(t);
+    }
+    if (ev.kind === 'accept') {
+      setLocalError(null);
+    }
+  }, [wordChain?.lastEvent]);
+
+  const remMs = isActive && wordChain ? Math.max(0, wordChain.turnEndsAt - now) : 0;
+  const durMs = Math.max(1000, wordChain?.turnDurationMs ?? 12000);
+  const pct = Math.max(0, Math.min(100, (remMs / durMs) * 100));
+  const isUrgent = isActive && remMs <= 4000;
+  const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isMyTurn) return;
+    const clean = draft.trim();
+    if (!clean) return;
+    onSubmitWord(clean);
+    setDraft('');
+  };
+
+  const renderHighlightedWord = (word: string, prompt: string, mode: WordChainMode) => {
+    const up = word.toUpperCase();
+    if (!up) return null;
+    if (mode === 'last_letter') {
+      return (
+        <span className="wc-prev-word">
+          {up.slice(0, -1)}
+          <span className="wc-prev-highlight">{up.slice(-1)}</span>
+        </span>
+      );
+    }
+    const idx = up.indexOf(prompt.toUpperCase());
+    if (idx === -1) return <span className="wc-prev-word">{up}</span>;
+    return (
+      <span className="wc-prev-word">
+        {up.slice(0, idx)}
+        <span className="wc-prev-highlight">{up.slice(idx, idx + prompt.length)}</span>
+        {up.slice(idx + prompt.length)}
+      </span>
+    );
+  };
+
+  return (
+    <ModalShell
+      title="💣 Sambung Kata Bom (Word Chain)"
+      subtitle={
+        isActive && wordChain
+          ? `Rantai: ${wordChain.totalChain} kata • Timer: ${(wordChain.turnDurationMs / 1000).toFixed(0)}d • ${
+              wordChain.mode === 'syllable' ? 'Mode Suku Kata' : 'Mode Huruf Terakhir'
+            }`
+          : 'Bergiliran ketik kata Bahasa Indonesia sebelum bom meledak — 3 nyawa, makin lama makin cepat!'
+      }
+      ariaLabel="Mini-Game Sambung Kata Bom"
+      maxWidth={560}
+      onClose={onClose}
+      footer={
+        isActive ? (
+          <>
+            {canStop && (
+              <button
+                type="button"
+                className="ui-btn ui-btn-danger compact"
+                onClick={() => {
+                  soundManager.playUiPop();
+                  onStop();
+                }}
+              >
+                ⏹️ Stop Game
+              </button>
+            )}
+            <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+              Tutup (Tetap Jalan)
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="ui-btn ui-btn-primary"
+              disabled={playersCount < 2}
+              onClick={() => {
+                soundManager.playHideSeekBell();
+                onStart(selectedMode, false);
+              }}
+            >
+              💣 Mulai Bareng ({playersCount})
+            </button>
+            <button
+              type="button"
+              className="ui-btn ui-btn-accent"
+              onClick={() => {
+                soundManager.playHideSeekBell();
+                onStart(selectedMode, true);
+              }}
+            >
+              🎯 Latihan Solo
+            </button>
+            <button type="button" className="ui-btn ui-btn-secondary compact" onClick={onClose}>
+              Tutup
+            </button>
+          </>
+        )
+      }
+    >
+      {isActive && wordChain ? (
+        <div className="wc-active-stack">
+          {/* KARTU BOM AKTIF */}
+          <div className={`wc-bomb-stage ${isUrgent ? 'urgent' : ''} ${boomFlash ? 'boom-flash' : ''}`}>
+            <div className="wc-bomb-top">
+              <div className={`wc-bomb-icon ${isUrgent ? 'shake' : ''}`}>
+                {boomFlash ? '💥' : '💣'}
+              </div>
+              <div className="wc-prompt-col">
+                <span className="wc-prompt-label">
+                  {wordChain.mode === 'syllable'
+                    ? 'Ketik kata yang MENGANDUNG:'
+                    : 'Ketik kata DIAWALI huruf:'}
+                </span>
+                <div className="wc-prompt-big">{wordChain.currentPrompt.toUpperCase()}</div>
+                {wordChain.currentWord && (
+                  <div className="wc-prev-line">
+                    Kata sebelumnya:{' '}
+                    {renderHighlightedWord(
+                      wordChain.currentWord,
+                      wordChain.currentPrompt,
+                      wordChain.mode
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className={`wc-timer-badge ${isUrgent ? 'urgent' : ''}`}>
+                {(remMs / 1000).toFixed(1)}d
+              </div>
+            </div>
+
+            <div className="wc-timer-track">
+              <div
+                className={`wc-timer-fill ${isUrgent ? 'urgent' : ''}`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+
+            {wordChain.lastEvent?.text && (
+              <div className={`wc-event-line kind-${wordChain.lastEvent.kind}`}>
+                {wordChain.lastEvent.text}
+              </div>
+            )}
+          </div>
+
+          {/* INPUT KATA (POSISI ATAS AGAR AMAN DARI KEYBOARD VIRTUAL HP!) */}
+          {isMyTurn ? (
+            <form
+              key={shakeTick}
+              className={`wc-input-form ${localError ? 'has-error' : ''}`}
+              onSubmit={handleSubmit}
+            >
+              <input
+                ref={inputRef}
+                type="text"
+                className="ui-input wc-word-input"
+                value={draft}
+                maxLength={24}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="send"
+                placeholder={
+                  wordChain.mode === 'syllable'
+                    ? `Giliranmu! Kata mengandung "${wordChain.currentPrompt.toUpperCase()}"...`
+                    : `Giliranmu! Kata berawalan "${wordChain.currentPrompt.toUpperCase()}"...`
+                }
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (localError) setLocalError(null);
+                }}
+              />
+              <button type="submit" className="ui-btn ui-btn-primary">
+                Kirim ⏎
+              </button>
+            </form>
+          ) : (
+            <div className="wc-wait-bar">
+              {selfEntry?.eliminated
+                ? '💀 Nyawamu habis! Kamu sedang menonton ronde.'
+                : activePlayer
+                  ? `⏳ Giliran ${activePlayer.nickname} mengetik... (Siap-siap!)`
+                  : '⏳ Memuat giliran...'}
+            </div>
+          )}
+
+          {localError && <div className="wc-error-banner">❌ {localError}</div>}
+
+          {/* DAFTAR PEMAIN & NYAWA */}
+          <div className="wc-players-grid">
+            {wordChain.players.map((p, idx) => {
+              const isTurn = idx === wordChain.currentTurnIndex && !p.eliminated;
+              const sm = SLOTS[p.slot] ?? SLOTS.ilkom_1;
+              return (
+                <div
+                  key={p.playerId}
+                  className={`wc-player-card ${isTurn ? 'active-turn' : ''} ${p.eliminated ? 'eliminated' : ''}`}
+                >
+                  <div className="wc-player-head">
+                    <span className="wc-player-name">
+                      {isTurn ? '💣 ' : p.eliminated ? '💀 ' : ''}
+                      {p.nickname}
+                      {p.playerId === selfId ? ' (Kamu)' : ''}
+                    </span>
+                    <span className="wc-player-words" style={{ color: sm.color }}>
+                      {p.wordsCount} kata
+                    </span>
+                  </div>
+                  <div className="wc-hearts">
+                    {Array.from({ length: 3 }, (_, hi) => (
+                      <span key={hi} className={hi < p.lives ? 'heart-on' : 'heart-off'}>
+                        {hi < p.lives ? '❤️' : '🖤'}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* RIWAYAT KATA TERAKHIR */}
+          {wordChain.history.length > 0 && (
+            <div className="wc-history-strip">
+              <span className="wc-history-label">Riwayat:</span>
+              <div className="wc-history-chips">
+                {[...wordChain.history].reverse().map((h, i) => (
+                  <span key={`${h.word}_${h.timestamp}_${i}`} className="wc-history-chip">
+                    <strong>{h.word.toUpperCase()}</strong>
+                    <small>{h.nickname}</small>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="minigame-setup-stack">
+          {wordChain && !wordChain.active && wordChain.lastEvent?.text && (
+            <div className="mg-winner-banner">{wordChain.lastEvent.text}</div>
+          )}
+
+          <div className="settings-block">
+            <div className="settings-block-head">
+              <span>🎮 Pilih Mode Sambung Kata</span>
+            </div>
+            <div className="settings-two-btn-row">
+              <button
+                type="button"
+                className={`ui-btn compact ${selectedMode === 'last_letter' ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+                onClick={() => setSelectedMode('last_letter')}
+              >
+                🔤 Huruf Terakhir
+              </button>
+              <button
+                type="button"
+                className={`ui-btn compact ${selectedMode === 'syllable' ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+                onClick={() => setSelectedMode('syllable')}
+              >
+                🔥 Suku Kata (BombParty)
+              </button>
+            </div>
+          </div>
+
+          <div className="mg-hint-card">
+            {selectedMode === 'last_letter' ? (
+              <>
+                • Ketik 1 kata Bahasa Indonesia yang <strong>diawali huruf terakhir</strong> kata
+                sebelumnya (contoh: <code>KUCIN<strong>G</strong></code> → <code><strong>G</strong>AJAH</code> → <code><strong>H</strong>UJAN</code>).
+              </>
+            ) : (
+              <>
+                • Ketik 1 kata Bahasa Indonesia yang <strong>mengandung potongan 2 huruf</strong> di layar
+                (contoh: <code>MA</code> → <code><strong>MA</strong>KAN</code> / <code>RU<strong>MA</strong>H</code>).
+              </>
+            )}
+            <br />• Setiap pemain punya <strong>3 nyawa ❤️❤️❤️</strong>; timer dimulai <strong>12 detik</strong> dan makin cepat sampai <strong>5 detik</strong>!
+            <br />• Tidak boleh mengulang kata yang sudah dipakai. Juara Multiplayer dapat <strong>+50 EXP &amp; +45 🪙</strong>!
+          </div>
+
+          {playersCount < 2 && (
+            <div className="mg-warn-note">
+              💡 Saat ini baru <strong>1 pemain online</strong> — kamu bisa langsung tes lewat tombol{' '}
+              <strong>🎯 Latihan Solo</strong>!
+            </div>
+          )}
+
+          {/* TOP 5 REKOR SAMBUNG KATA */}
+          <div className="settings-block">
+            <div className="settings-block-head">
+              <span>🏆 Top 5 Rekor Kata Terbanyak</span>
+            </div>
+            {records.length === 0 ? (
+              <div className="coliving-empty-note">
+                Belum ada rekor! Rangkai minimal 3 kata untuk masuk papan rekor permanen.
+              </div>
+            ) : (
+              <div className="race-lb-list">
+                {records.map((entry, idx) => {
+                  const sm = SLOTS[entry.slot] ?? SLOTS.ilkom_1;
+                  return (
+                    <div key={`${entry.nickname}_${entry.recordedAt}_${idx}`} className="race-lb-row">
+                      <span className="race-lb-rank">{medals[idx] ?? `#${idx + 1}`}</span>
+                      <span
+                        className="hud-major-badge"
+                        style={{ color: sm.color, backgroundColor: sm.bg, borderColor: sm.color }}
+                      >
+                        {sm.badge}
+                      </span>
+                      <strong className="race-lb-name">{entry.nickname}</strong>
+                      <span className="race-lb-time">
+                        {entry.streak} kata {entry.mode === 'syllable' ? '🔥' : '🔤'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </ModalShell>
   );
 }

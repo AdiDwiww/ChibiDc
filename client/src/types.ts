@@ -517,7 +517,8 @@ export type ActiveOverlay =
   | 'ringToss'
   | 'fireworksShop'
   | 'hideSeek'
-  | 'race';
+  | 'race'
+  | 'wordChain';
 
 export interface HudToast {
   id: string;
@@ -710,9 +711,62 @@ export interface ActiveRaceState {
   startedAt: number;
 }
 
+export type WordChainMode = 'last_letter' | 'syllable';
+
+export interface WordChainPlayerState {
+  playerId: string;
+  nickname: string;
+  slot: SlotId;
+  lives: number;
+  wordsCount: number;
+  eliminated: boolean;
+}
+
+export interface WordChainHistoryEntry {
+  word: string;
+  nickname: string;
+  prompt: string;
+  timestamp: number;
+  isDict?: boolean;
+}
+
+export interface WordChainRecordEntry {
+  nickname: string;
+  slot: SlotId;
+  streak: number;
+  mode: WordChainMode;
+  recordedAt: number;
+}
+
+export interface WordChainState {
+  active: boolean;
+  roundId: string;
+  mode: WordChainMode;
+  isSolo: boolean;
+  startedByPlayerId: string;
+  startedByNickname: string;
+  players: WordChainPlayerState[];
+  currentTurnIndex: number;
+  currentWord: string;
+  currentPrompt: string;
+  turnDurationMs: number;
+  turnEndsAt: number;
+  totalChain: number;
+  history: WordChainHistoryEntry[];
+  lastEvent?: {
+    kind: 'start' | 'accept' | 'boom' | 'win';
+    text: string;
+    playerId?: string;
+    timestamp: number;
+  };
+  winnerNickname?: string | null;
+}
+
 export interface MinigameWorldState {
   hideSeek: HideSeekState | null;
   gartic: GarticState | null;
+  wordChain?: WordChainState | null;
   activeRaces: Partial<Record<RaceTrackId, ActiveRaceState>>;
   raceLeaderboards: Record<RaceTrackId, RaceLeaderboardEntry[]>;
+  wordChainRecords?: WordChainRecordEntry[];
 }

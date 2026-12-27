@@ -194,15 +194,16 @@ export function HudOverlay({
   const chatInputRef = useRef<HTMLInputElement | null>(null);
 
   const hideSeekActive = Boolean(minigames?.hideSeek?.active);
+  const wordChainActive = Boolean(minigames?.wordChain?.active);
   const raceActive = Boolean(localRaceHud);
 
   useEffect(() => {
-    if (!hideSeekActive && !raceActive) return;
+    if (!hideSeekActive && !raceActive && !wordChainActive) return;
     setLiveNow(Date.now());
-    const ms = raceActive ? 100 : 500;
+    const ms = raceActive ? 100 : 350;
     const id = window.setInterval(() => setLiveNow(Date.now()), ms);
     return () => window.clearInterval(id);
-  }, [hideSeekActive, raceActive]);
+  }, [hideSeekActive, raceActive, wordChainActive]);
 
   const isLargeScreen = viewportSize.w >= 1024 && viewportSize.h >= 600;
   const isCompactTop = viewportSize.h <= 480 || viewportSize.w <= 820;
@@ -510,6 +511,35 @@ export function HudOverlay({
                   </button>
                 )}
               </div>
+            );
+          })()}
+
+          {/* Banner Sambung Kata Bom Aktif (1 klik buka panel game dari mana pun!) */}
+          {minigames?.wordChain?.active && (() => {
+            const wc = minigames.wordChain;
+            const curP = wc.players[wc.currentTurnIndex];
+            const isMine = curP?.playerId === selfId;
+            const secs = Math.max(0, Math.ceil((wc.turnEndsAt - liveNow) / 1000));
+            return (
+              <button
+                type="button"
+                className={`hud-banner wordchain-banner ${isMine ? 'my-turn' : ''}`}
+                role="status"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleOverlay('wordChain');
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                title="Klik untuk membuka panel Sambung Kata Bom"
+              >
+                <span>💣</span>
+                <strong>
+                  {isMine
+                    ? `GILIRANMU! "${wc.currentPrompt.toUpperCase()}" (${secs}d)`
+                    : `Sambung Kata • ${curP?.nickname ?? '...'} (${secs}d)`}
+                </strong>
+                <span className="hs-role-chip">Buka</span>
+              </button>
             );
           })()}
 

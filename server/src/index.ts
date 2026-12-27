@@ -70,6 +70,8 @@ import type {
   WeatherPayload,
   WheelUpdatePayload,
   WhiteboardStrokePayload,
+  WordChainStartPayload,
+  WordChainSubmitPayload,
   WorldZoneId,
   ZoneTravelPayload,
 } from './types.js';
@@ -1865,6 +1867,51 @@ io.on('connection', (socket) => {
       onScooter: Boolean(res.player.onScooter),
     });
     io.to(res.roomId).emit('minigames:updated', { minigames: res.minigames });
+  });
+
+  // Mini-game 5: 💣 Sambung Kata Bom (Word Chain Bomb)
+  socket.on('wordchain:start', (payload: WordChainStartPayload) => {
+    if (!payload) return;
+    const res = roomManager.startWordChain(
+      socket.id,
+      payload.mode === 'syllable' ? 'syllable' : 'last_letter',
+      Boolean(payload.solo)
+    );
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('inventory:full', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
+  });
+
+  socket.on('wordchain:submit', (payload: WordChainSubmitPayload) => {
+    if (!payload || typeof payload.word !== 'string') return;
+    const res = roomManager.submitWordChain(socket.id, payload.word);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('wordchain:rejected', { reason: res.reason });
+      return;
+    }
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+    });
+  });
+
+  socket.on('wordchain:stop', () => {
+    const res = roomManager.stopWordChain(socket.id);
+    if (!res) return;
+    if (!res.ok) {
+      socket.emit('admin:error', { message: res.message });
+      return;
+    }
+    io.to(res.roomId).emit('minigames:updated', {
+      minigames: res.minigames,
+      notice: res.notice,
+    });
   });
 
   socket.on('disconnect', () => {

@@ -1309,6 +1309,35 @@ class SoundManager {
       this.playTone(n, n, 0.24, 'triangle', 0.18, i * 0.06)
     );
   }
+
+  public playBombTick(urgent = false): void {
+    const freq = urgent ? 980 : 620;
+    this.playTone(freq, freq * 0.82, 0.055, 'square', urgent ? 0.11 : 0.075, 0);
+  }
+
+  public playWordChainAccept(combo = 1): void {
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const base = scale[Math.min(scale.length - 1, Math.max(0, combo - 1) % scale.length)];
+    this.playTone(base, base * 1.25, 0.11, 'triangle', 0.19, 0);
+    this.playTone(base * 1.5, base * 1.5, 0.14, 'sine', 0.14, 0.05);
+  }
+
+  public playWordChainReject(): void {
+    this.playTone(210, 170, 0.11, 'sawtooth', 0.14, 0);
+    this.playTone(170, 140, 0.12, 'sawtooth', 0.12, 0.09);
+  }
+
+  public playBombExplode(): void {
+    this.playNoiseBurst('lowpass', 950, 120, 0.8, 0.55, 0.34, 0);
+    this.playTone(135, 34, 0.42, 'sawtooth', 0.26, 0);
+    this.playTone(95, 28, 0.48, 'sine', 0.32, 0.02);
+  }
+
+  public playWordChainWin(): void {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) =>
+      this.playTone(n, n, 0.22, 'triangle', 0.19, i * 0.07)
+    );
+  }
 }
 
 export const soundManager = new SoundManager();
